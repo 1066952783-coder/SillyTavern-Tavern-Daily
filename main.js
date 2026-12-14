@@ -1,20 +1,20 @@
-/* 酒馆日报 v0.2.1
+/* 酒馆日报 v0.2.2
  * 像年度总结一样看自己在酒馆的日子：几点在聊、和哪张卡聊、聊了多久、
  * 推进了几条剧情线、关键词、题材占比、称号。
- * 日/周/月/年四档，七套美化主题。
+ * 日/周/月/年四档，八套美化主题。
  * 数据全部本地计算：读聊天记录里每条消息的时间，分支复制的旧消息会去重，
  * 不重复算时长和楼数。历史陪伴时长是按消息间隔估算的；在线时长从安装后
  * 开始真实记录。插件版与酒馆助手脚本版二选一，不要双开。
  */
 (function () {
   'use strict';
-  var VERSION = '0.2.1';
+  var VERSION = '0.2.2';
   var DEFAULT_PK_SERVER = 'https://tavern-pk.mary123456abcat.workers.dev'; // 官方榜（公开地址）
   var SUMMARY_SCHEMA = 4; // 摘要结构版本：升级不触发全量补扫，缺字段用默认值
   var SCAN_FETCH_LIMIT = 300; // 首次/补扫单次最多拉全文条数，防 1643 条线卡死
   var SCAN_RECENT_DAYS = 90; // 常规扫描只拉近 90 天有活动的线全文
   var BACKFILL_BATCH = 100; // 待补线后台每批上限，空闲分批补完不卡
-  var CHANGELOG = 'v0.2.1：时长算法校准（间隔合并默认 60 分钟；AI 长回复按生成等待+阅读字数保底，尾巴按最后一轮阅读算，今日不再明显低估；旧缓存直接重算不重扫）；待补线面板关掉/空闲时也后台每批 100 条慢慢补完，设置里看补全进度，含估算会标注；段位累计与 PK 上报累计统一同一口径（全部年份去重陪伴）；排行榜隐私，别人的最长陪伴对象不再露出，只看自己的；榜单行布局重排，名字不截断、差值单独一行；PK 同步提速（10 分钟上报、榜单缓存 2 分钟）；总览显示已扫实算+待补估算构成；剧情线页换成回忆页（那年今日/随机重温/纪念日/年度热力图）；划不动修复（滚动手势/重渲染保位置）；UI 去波点杂装饰、主题干净纯色；榜单段位色点与距下一段位；最长陪伴彻底隐藏；排行榜分日榜/月榜/综合榜。v0.2.0：紧急修扫描卡死。首次/补扫只拉最近 90 天有活动的线全文、单次上限 300 条，更早的线先用元数据估算并标记待补，切到年档/全部年份再后台分批补；指纹放宽，文件大小或楼数任一对上就算没变，摘要结构升级不再全量补扫；同角色同最后时间同楼数的分支副本只拉一条；右下角独立「强制退出」防卡死；排行榜加冠军皇冠与蝉联天数、自己与上一名/冠军的分钟差；性能验收优化统计缓存与扫描分片。v0.1.9：扫描换架构，一次拉最近聊天发现全部线、只读有变化的全文，日常打开请求个位数，不再逐卡扫 1182 张；tab 下划线跟随修复；滚动更顺；排行扫描中明示数据不全；PK 榜单玩家显示修复（打开/切回总览立即拉榜、自己行高亮）；模型细分类只显示前 5、其余合并，百分比口径标注，归族校准认不出归其他；雾蓝主题对比加深。v0.1.8：扫描大提速（没聊过的卡直接跳过不发请求、最近聊的先扫、进度与写缓存节流、关键词限量），1325 张卡不再逐张扫；作息只看最近 30 天、疑似睡眠只算 3-14 小时的夜，不再凑几个月前的数据；总览重排，大数字→段位流体球→称号→PK 榜单前两屏看完，PK 打开即拉榜、关着有一键开启；UI 重做，干净暖白高对比、标题收敛、空状态紧凑，七主题不发灰；模型两级显示，大类占比可展开含站名的细分类（如昙花 克4.6 Opus、哈基咪），每月最常用显示原名。v0.1.7：UI 动效打磨（参照 Rare UI 的弹簧触感）：段位卡加纯 CSS 流体球，颜色随段位变、缓慢呼吸；按钮卡片按压弹簧回弹，开关和 tab 指示器弹性滑动，排行榜逐行入场。全部 transform/opacity，无 canvas、无持续动画帧，不卡。v0.1.6：删掉心潮海岸线页（太卡），蓝眼泪主题保留静态配色。缓存改存 IndexedDB 大仓库，不再被本地空间满挤掉、不用每次打开全量重扫 1325 张；扫描分片让出主线程，退出按钮独立固定、渲染崩了扫描中都能关；排行榜拉取独立于扫描、失败显示原因可重试；联动抽卡分类加诊断（读到多少条、匹配多少张）；设置页字号留白和控件精致化。v0.1.5：自动 PK 官方榜地址已预填（开关仍默认关，自己打开才上榜，地址可改可清空），上榜昵称可自己设定，排行榜精美化（前三奖牌、段位标签、自己高亮）。v0.1.4：自动 PK 省免费额度（排行榜改单键聚合、30 分钟同步一次、榜单缓存 5 分钟），人多也不容易把免费额度用爆。v0.1.3：时段页新增作息（每晚最后活动、熬夜冠军、起床估计），排行页新增每个阶段最喜欢的模型（只显示型号不显示站子名），关键词按词频×稀有度×搭配度重算去泛词，年档可切今年/去年/前年/全部年份，没聊过的卡不再刷屏报错，段位系统、PK 码/自动排行榜、抽卡联动开关。v0.1.2：新增心潮页，蓝眼泪海岸线会动了，十二条测线是你的真实数据，拖动小方块海会跟着漫，沙滩能划，夜里泛蓝光。题材直接读抽卡插件分类，关键词不再混角色名和虚词，排行页和设置页能展开看「这是怎么算的」。v0.1.1：修聊天记录提取不到的问题（多路提取、失败自动重试、设置里能看扫描日志），七套主题视觉打磨（新增蓝眼泪）。v0.1.0：第一版。';
+  var CHANGELOG = 'v0.2.2：设置新增「重新计算所有时间」（先补全待补线再用最新算法重算，进度可见可停）；段位卡列全七档门槛并高亮自己，排行榜每行明确段位；关键词外貌衣服颜色词降权停用、剧情情绪词加权、你说的话权重更高并带出处；题材占比拆细到前八类，联动调试信息收进日志；排行长名字单行省略、樱粉主题对比加深；回忆页兜底最近回忆日、随机重温不重复、热力图点格即时反馈；七主题主色辅色点缀三色体系，图表热力段位关键词配色有层次；PK 码默认隐藏只留复制按钮，导入折叠，小榜单行布局重排；新增夜曲粉主题（粉色玻璃、大圆角、衬线标题、爱心点缀，置顶推荐）。v0.2.1：时长算法校准（间隔合并默认 60 分钟；AI 长回复按生成等待+阅读字数保底，尾巴按最后一轮阅读算，今日不再明显低估；旧缓存直接重算不重扫）；待补线面板关掉/空闲时也后台每批 100 条慢慢补完，设置里看补全进度，含估算会标注；段位累计与 PK 上报累计统一同一口径（全部年份去重陪伴）；排行榜隐私，别人的最长陪伴对象不再露出，只看自己的；榜单行布局重排，名字不截断、差值单独一行；PK 同步提速（10 分钟上报、榜单缓存 2 分钟）；总览显示已扫实算+待补估算构成；剧情线页换成回忆页（那年今日/随机重温/纪念日/年度热力图）；划不动修复（滚动手势/重渲染保位置）；UI 去波点杂装饰、主题干净纯色；榜单段位色点与距下一段位；最长陪伴彻底隐藏；排行榜分日榜/月榜/综合榜。v0.2.0：紧急修扫描卡死。首次/补扫只拉最近 90 天有活动的线全文、单次上限 300 条，更早的线先用元数据估算并标记待补，切到年档/全部年份再后台分批补；指纹放宽，文件大小或楼数任一对上就算没变，摘要结构升级不再全量补扫；同角色同最后时间同楼数的分支副本只拉一条；右下角独立「强制退出」防卡死；排行榜加冠军皇冠与蝉联天数、自己与上一名/冠军的分钟差；性能验收优化统计缓存与扫描分片。v0.1.9：扫描换架构，一次拉最近聊天发现全部线、只读有变化的全文，日常打开请求个位数，不再逐卡扫 1182 张；tab 下划线跟随修复；滚动更顺；排行扫描中明示数据不全；PK 榜单玩家显示修复（打开/切回总览立即拉榜、自己行高亮）；模型细分类只显示前 5、其余合并，百分比口径标注，归族校准认不出归其他；雾蓝主题对比加深。v0.1.8：扫描大提速（没聊过的卡直接跳过不发请求、最近聊的先扫、进度与写缓存节流、关键词限量），1325 张卡不再逐张扫；作息只看最近 30 天、疑似睡眠只算 3-14 小时的夜，不再凑几个月前的数据；总览重排，大数字→段位流体球→称号→PK 榜单前两屏看完，PK 打开即拉榜、关着有一键开启；UI 重做，干净暖白高对比、标题收敛、空状态紧凑，七主题不发灰；模型两级显示，大类占比可展开含站名的细分类（如昙花 克4.6 Opus、哈基咪），每月最常用显示原名。v0.1.7：UI 动效打磨（参照 Rare UI 的弹簧触感）：段位卡加纯 CSS 流体球，颜色随段位变、缓慢呼吸；按钮卡片按压弹簧回弹，开关和 tab 指示器弹性滑动，排行榜逐行入场。全部 transform/opacity，无 canvas、无持续动画帧，不卡。v0.1.6：删掉心潮海岸线页（太卡），蓝眼泪主题保留静态配色。缓存改存 IndexedDB 大仓库，不再被本地空间满挤掉、不用每次打开全量重扫 1325 张；扫描分片让出主线程，退出按钮独立固定、渲染崩了扫描中都能关；排行榜拉取独立于扫描、失败显示原因可重试；联动抽卡分类加诊断（读到多少条、匹配多少张）；设置页字号留白和控件精致化。v0.1.5：自动 PK 官方榜地址已预填（开关仍默认关，自己打开才上榜，地址可改可清空），上榜昵称可自己设定，排行榜精美化（前三奖牌、段位标签、自己高亮）。v0.1.4：自动 PK 省免费额度（排行榜改单键聚合、30 分钟同步一次、榜单缓存 5 分钟），人多也不容易把免费额度用爆。v0.1.3：时段页新增作息（每晚最后活动、熬夜冠军、起床估计），排行页新增每个阶段最喜欢的模型（只显示型号不显示站子名），关键词按词频×稀有度×搭配度重算去泛词，年档可切今年/去年/前年/全部年份，没聊过的卡不再刷屏报错，段位系统、PK 码/自动排行榜、抽卡联动开关。v0.1.2：新增心潮页，蓝眼泪海岸线会动了，十二条测线是你的真实数据，拖动小方块海会跟着漫，沙滩能划，夜里泛蓝光。题材直接读抽卡插件分类，关键词不再混角色名和虚词，排行页和设置页能展开看「这是怎么算的」。v0.1.1：修聊天记录提取不到的问题（多路提取、失败自动重试、设置里能看扫描日志），七套主题视觉打磨（新增蓝眼泪）。v0.1.0：第一版。';
   var REPO = '1066952783-coder/SillyTavern-Tavern-Daily';
   var SETTINGS_KEY = 'tavern_daily_settings_v1';
   var CACHE_KEY = 'tavern_daily_cache_v2';
@@ -67,13 +67,14 @@
 
   // ---------- 设置 ----------
   var THEMES = [
-    { id: 'cream', name: '奶油日报', desc: '奶油纸面 · 衬线标题', sw: ['#fdfbf7', '#4f9278', '#d97f63'] },
-    { id: 'mist', name: '雾蓝玻璃', desc: '雾蓝灰 · 磨砂清透', sw: ['#eef2f6', '#7d9bb8', '#a8c3d9'] },
-    { id: 'sakura', name: '樱粉手账', desc: '樱粉 · 缝边手账感', sw: ['#fdf1f3', '#e59bb0', '#f3c6d3'] },
-    { id: 'night', name: '夜读墨色', desc: '墨色夜读 · 一点金', sw: ['#23211f', '#c9a86a', '#8a8178'] },
-    { id: 'celadon', name: '青瓷宣纸', desc: '青瓷釉 · 宣纸 · 朱砂印', sw: ['#f4f1e6', '#7fa393', '#c0533f'] },
-    { id: 'peach', name: '蜜桃汽水', desc: '蜜桃薄荷 · 圆润活泼', sw: ['#fff4ec', '#f2a183', '#7fc8ae'] },
-    { id: 'bluetears', name: '蓝眼泪', desc: '星辰大海 · 沙滩细线', sw: ['#123a5f', '#e8e6df', '#7fb2d9'] }
+    { id: 'nocturne', name: '夜曲粉 · 推荐', desc: '粉色玻璃 · 衬线标题 · 爱心蝴蝶结', sw: ['#fdeef4', '#e58bb1', '#f2b183'] },
+    { id: 'cream', name: '奶油日报', desc: '奶油纸面 · 薄荷蜜桃', sw: ['#fdfbf7', '#4f9278', '#e08a63'] },
+    { id: 'mist', name: '雾蓝玻璃', desc: '雾蓝 · 青柠珊瑚', sw: ['#eef2f6', '#2f6da3', '#e58a6d'] },
+    { id: 'sakura', name: '樱粉手账', desc: '樱粉 · 莓果薄荷', sw: ['#fdf1f3', '#b84f78', '#5da88c'] },
+    { id: 'night', name: '夜读墨色', desc: '墨色夜读 · 金与青', sw: ['#23211f', '#c9a86a', '#6fae9d'] },
+    { id: 'celadon', name: '青瓷宣纸', desc: '青瓷釉 · 朱砂 · 赭石', sw: ['#f4f1e6', '#4f8271', '#bb4f3a'] },
+    { id: 'peach', name: '蜜桃汽水', desc: '蜜桃薄荷 · 莓果点缀', sw: ['#fff4ec', '#e8784f', '#3d9b7a'] },
+    { id: 'bluetears', name: '蓝眼泪', desc: '星辰大海 · 沙滩珊瑚', sw: ['#123a5f', '#2e7bab', '#e58a6d'] }
   ];
   function defaultSettings() { return { theme: 'cream', gapMin: 60, sleepDays: 7, motion: true, gachaLink: true, pkAuto: false, pkServer: DEFAULT_PK_SERVER, pkServerCleared: false }; }
   function loadSettings() {
@@ -278,17 +279,28 @@
   var STOP_CHARS = '的了是我你他她它这那就都也还又很把被让给对和与或但如果因为所以什么怎么没有一个自己知道觉得可以不是不要会能要去来上下里中时后前过着地得啊呢吧吗呀哦嗯哈哎么之其为以于从到而及等';
   var STOP_WORDS = {};
   ('我们 你们 他们 她们 自己 什么 怎么 为什么 没有 可以 不是 不要 知道 觉得 认为 以为 一个 这个 那个 时候 现在 已经 还是 就是 这样 那样 因为 所以 但是 如果 虽然 而且 或者 然后 于是 真的 好像 应该 可能 需要 开始 继续 突然 慢慢 轻轻 看着 听着 想着 说着 笑着 走着 站着 坐着 躺着 眼睛 心里 手里 脸上 身上 头上 嘴里 声音 样子 感觉 事情 东西 地方 问题 情况 关系 方式 方法 结果 原因 过程 状态 程度 部分 方面 之间 以后 以前 之前 之后 发生 出现 存在 成为 变成 看起来 听起来 说起来 想到 看到 听到 说到 做到 找到 得到 不知道 没想到 忍不住 不由得 下意识 无意识 不知不觉 轻声 低声 沉声 淡淡 缓缓 微微 悄悄 默默 静静 深深 紧紧 死死 牢牢 狠狠 重重 渐渐 逐渐 终于 终究 到底 究竟 简直 几乎 差点 险些 幸好 幸亏 难怪 原来 果然 竟然 居然 偏偏 恰恰 刚刚 刚才 正在 曾经 一直 始终 从来 永远 迟早 早晚 像是 直接 手机 电脑 今天 明天 昨天 晚上 早上 中午 下午 只是 只有 还有 当然 反正 毕竟 甚至 尤其 特别 非常 十分 相当 比较 更加 越来越 一下 一下子 一会儿 一点 一些 这种 那种 哪里 这里 那里 哪个 别人 大家 有人 没人 面前 身边 周围 空气 时间 世界 生活 日子 手指 眼睛 东西 地方 事情 样子 感觉 心里 脸上 手里 头上 身上 嘴里 目光 呼吸 心跳 身体 房间 门口 窗外 声音 指尖 掌心 耳边 鼻尖 唇边 肩膀 手臂 腿上 脚下 怀里 膝盖 脖子 下巴 额头 眉眼 眼眸 瞳孔 睫毛 皮肤 骨头 血液 脉搏 体温 气息 味道 香味 影子 灯光 阳光 月光 星光 夜色 天色 云层 雨声 风声 水声 脚步声 开门声 关门声 桌子 椅子 床上 沙发 地板 墙壁 天花板 窗户 窗帘 楼梯 走廊 客厅 卧室 厨房 浴室 阳台 街道 路边 车里 店里 学校里 公司里 家里 外面 里面 前面 后面 旁边 对面 角落 中央 边缘 深处 远处 近处 高处 低处').split(' ').forEach(function (w) { STOP_WORDS[w] = 1; });
+  // 外貌/衣服/颜色/房间/星期类描写词：每张卡都写，停用或强降权，免得关键词全是衬衫领带
+  ('深灰 浅灰 灰色 黑色 白色 红色 蓝色 绿色 粉色 紫色 黄色 棕色 金色 银色 衬衫 西装 领带 眼镜 裙子 外套 大衣 毛衣 卫衣 牛仔裤 长裤 短裤 鞋子 靴子 袜子 帽子 围巾 手套 衣服 衣角 袖口 领口 纽扣 拉链 口袋 头发 发丝 刘海 眼眸 瞳孔 睫毛 眉毛 鼻梁 嘴唇 脸颊 下巴 脖子 肩膀 手指 指尖 掌心 手腕 胸口 腰间 长腿 皮肤 主卧 卧室 客厅 厨房 浴室 阳台 书房 走廊 楼梯 窗帘 沙发 桌子 椅子 床边 床上 星期 周一 周二 周三 周四 周五 周六 周日 月份 日期').split(' ').forEach(function (w) { STOP_WORDS[w] = 1; });
+  var APPEARANCE_WORDS = {};
+  ('深灰 衬衫 灰色 黑色 西装 领带 眼镜 白色 主卧 星期 衣服 裙子 外套 头发 颜色 房间 窗外 灯光 影子').split(' ').forEach(function (w) { APPEARANCE_WORDS[w] = 1; });
+  var EMOTION_WORDS = {};
+  ('心动 吃醋 告白 吵架 和好 拥抱 亲吻 喜欢 爱你 想你 眼泪 哭了 笑了 生气 害羞 紧张 温柔 陪伴 约定 秘密 梦里 晚安 早安 牵手 靠近 心跳 脸红 委屈 安慰 守护 等待 重逢 分别 思念 幸福 难过 开心 害怕 勇气 真相 选择 命运 故事 冒险 战斗 胜利 失败 希望 绝望 暧昧 宠溺 撒娇 黏人 哄你 占有 偏执 救赎 遗憾 错过 后悔 原谅 挽回 暗恋 表白 求婚 结婚 离婚 分手 复合 信任 背叛 谎言 坦白 坦诚 依赖 孤独 温暖 安心 心疼 舍不得 放不下 忘不了 在乎 介意 嫉妒 羡慕 惊喜 感动 期待 失望 崩溃 疲惫 治愈 心安').split(' ').forEach(function (w) { EMOTION_WORDS[w] = 1; });
+  function kwWeight(word) {
+    if (EMOTION_WORDS[word]) return 2.4;
+    if (APPEARANCE_WORDS[word] || STOP_WORDS[word]) return 0.12;
+    return 1;
+  }
   // 关键词提取：词频 × 搭配度（PMI 思路），用户说的话权重更高。
   // texts 可以是字符串数组，也可以是 {text,isUser} 数组。
   function extractKeywords(texts, excludeNames, topN) {
-    var counts = {}, rawCounts = {}, charCounts = {}, pairCounts = {};
+    var counts = {}, rawCounts = {}, charCounts = {}, pairCounts = {}, badCache = {};
     var totalChars = 0;
     var excl = (excludeNames || []).filter(Boolean);
     var fragSet = nameFragments(excl);
     (texts || []).forEach(function (item) {
       var raw = typeof item === 'string' ? item : (item && item.text) || '';
-      var weight = (item && item.isUser) ? 2 : 1;
-      var t = cleanText(raw);
+      var weight = (item && item.isUser) ? 3 : 1; // 你说的话权重更高
+      var t = (item && item.clean) ? raw : cleanText(raw);
       excl.forEach(function (n) { if (n) t = t.split(n).join(' '); });
       var runs = t.match(/[一-鿿]{2,}/g) || [];
       runs.forEach(function (run) {
@@ -303,7 +315,9 @@
         for (var len = 2; len <= 3; len++) {
           for (var i = 0; i + len <= run.length; i++) {
             var w = run.substr(i, len);
-            if (isBadKeyword(w, fragSet)) continue;
+            var badKw = badCache[w];
+            if (badKw === undefined) badKw = badCache[w] = isBadKeyword(w, fragSet);
+            if (badKw) continue;
             var bad = false;
             for (var j = 0; j < w.length; j++) {
               if (STOP_CHARS.indexOf(w[j]) >= 0 && !(len >= 3 && j > 0 && j < w.length - 1)) { bad = true; break; }
@@ -328,7 +342,7 @@
       .filter(function (w) { return rawCounts[w] >= 2; })
       .map(function (w) {
         var lenW = w.length === 2 ? 1.15 : 1.0;
-        return { word: w, count: counts[w], score: Math.sqrt(counts[w]) * lenW * collocation(w) };
+        return { word: w, count: counts[w], score: Math.sqrt(counts[w]) * lenW * collocation(w) * kwWeight(w) };
       });
     scored.sort(function (a, b) { return b.word.length - a.word.length || b.score - a.score; });
     var kept = [];
@@ -428,6 +442,7 @@
     if (!s || typeof s !== 'object') return s;
     if (!Array.isArray(s.msgs)) s.msgs = [];
     if (!s.kwByDay) s.kwByDay = {};
+    if (!s.kwCtxByDay) s.kwCtxByDay = {};
     if (!s.modelByDay) s.modelByDay = {};
     if (!s.totalFloors) s.totalFloors = s.msgs.length;
     if (!s.firstTs && s.msgs.length) s.firstTs = s.msgs[0][0] || 0;
@@ -448,7 +463,7 @@
     var createTs = parseTs(header.create_date);
     var mainChat = !!(header.chat_metadata && header.chat_metadata.main_chat);
     var userName = header.user_name || '';
-    var msgs = [], kwByDay = {}, modelByDay = {};
+    var msgs = [], kwByDay = {}, kwCtxByDay = {}, modelByDay = {};
     var textsByDay = {};
     var lastTs = 0;
     msgsRaw.forEach(function (m) {
@@ -462,7 +477,8 @@
       if (!ts) { ts = lastTs; actTs = lastTs; } // 缺时间的老消息先借上一条，之后插值
       if (ts) lastTs = Math.max(lastTs, ts, actTs);
       var mes = String(m.mes || '');
-      var len = cleanText(mes).replace(/\s/g, '').length;
+      var cleanedMes = cleanText(mes);
+      var len = cleanedMes.replace(/\s/g, '').length;
       var rerollN = Array.isArray(m.swipes) ? Math.max(0, m.swipes.length - 1) : 0;
       var gs0 = genStartTs, gf0 = genFinTs;
       var genWaitN = (gs0 && gf0 && gf0 > gs0 && gf0 - gs0 < 10 * 60 * 1000) ? gf0 - gs0 : 0;
@@ -476,9 +492,9 @@
       msgs.push(tuple);
       if (ts) {
         var dk = dateKey(ts);
-        // 关键词限量：单条截断 600 字、每卡每天最多喂 80 条，超长聊天不拖慢摘要
+        // 关键词限量：单条截断 500 字、每卡每天最多喂 40 条，超长聊天不拖慢摘要
         var dayTexts = textsByDay[dk] = textsByDay[dk] || [];
-        if (dayTexts.length < 80) dayTexts.push({ text: mes.slice(0, 600), isUser: !!m.is_user });
+        if (dayTexts.length < 40) dayTexts.push({ text: cleanedMes.slice(0, 500), isUser: !!m.is_user, clean: true });
         if (!m.is_user) {
           var mk = model || '未知';
           var md = modelByDay[dk] = modelByDay[dk] || {};
@@ -496,8 +512,20 @@
     Object.keys(textsByDay).forEach(function (dk) {
       var top = extractKeywords(textsByDay[dk], [meta.charName, userName], 10); // 每卡每天只留 top10，摘要瘦身
       if (top.length) {
-        kwByDay[dk] = {};
-        top.forEach(function (k) { kwByDay[dk][k.word] = k.count; });
+        kwByDay[dk] = {}; kwCtxByDay[dk] = {};
+        var cleanedDay = textsByDay[dk].map(function (x) { return x.text.replace(/\s+/g, ' '); });
+        top.forEach(function (k) {
+          kwByDay[dk][k.word] = k.count;
+          // 出处语境：找第一句含这个词的话，截一小段，关键词不再光秃秃一个词
+          for (var ti = 0; ti < cleanedDay.length; ti++) {
+            var rawT = cleanedDay[ti];
+            var pos = rawT.indexOf(k.word);
+            if (pos >= 0) {
+              kwCtxByDay[dk][k.word] = rawT.slice(Math.max(0, pos - 8), pos + k.word.length + 10).trim();
+              break;
+            }
+          }
+        });
       }
     });
     return {
@@ -507,7 +535,7 @@
       firstTs: msgs.length ? msgs[0][0] : 0,
       lastTs: msgs.length ? msgs[msgs.length - 1][0] : 0,
       totalFloors: msgs.length, msgs: msgs,
-      kwByDay: kwByDay, modelByDay: modelByDay, schema: SUMMARY_SCHEMA
+      kwByDay: kwByDay, kwCtxByDay: kwCtxByDay, modelByDay: modelByDay, schema: SUMMARY_SCHEMA
     };
   }
 
@@ -845,13 +873,13 @@
         var gid = String(groupId || file);
         var gkey = 'group:' + gid + '|' + file;
         if (seen[gkey]) return; seen[gkey] = 1;
-        jobs.push({ group: true, id: gid, file: file, key: gkey, item: item,
+        jobs.push({ group: true, id: gid, file: file, key: gkey, item: item, lastTs: itemLastTs(item),
           name: item.group_name || item.name || '群聊' });
       } else if (avatar) {
         var key = avatar + '|' + file;
         if (seen[key]) return; seen[key] = 1;
         var ch = charsByAvatar[avatar];
-        jobs.push({ group: false, avatar: avatar, file: file, key: key, item: item,
+        jobs.push({ group: false, avatar: avatar, file: file, key: key, item: item, lastTs: itemLastTs(item),
           name: (ch && ch.name) || item.character_name || item.name || avatar });
       }
     });
@@ -926,7 +954,7 @@
         log('读「' + job.name + '」的一条线失败：' + e.message);
       }).then(done);
     }
-    var conc = opts.backfill && !ui.open ? 3 : 2;
+    var conc = opts.backfill && !ui.open ? 3 : (ui.open ? 1 : 2); // 面板开着时单线扫，滑动优先
     var workers = []; for (var wi = 0; wi < conc; wi++) workers.push(worker());
     return Promise.all(workers);
   }
@@ -996,8 +1024,85 @@
       if (ui.open) renderBody();
     });
   }
+  // 重新计算所有时间：先把待补线全部补全，再清时长缓存用最新算法重算。进度可见可停。
+  var recalcState = { running: false, stop: false, phase: '', done: 0, total: 0, message: '' };
+  function recalcProgressUi() {
+    var el = doc.getElementById('td-recalc-progress');
+    if (el) el.textContent = recalcState.message;
+    var bar = doc.getElementById('td-recalc-bar');
+    if (bar) bar.style.width = (recalcState.total ? Math.round(recalcState.done / recalcState.total * 100) : 0) + '%';
+  }
+  function recalculateAllTimes(onProgress) {
+    if (recalcState.running) return Promise.resolve(false);
+    if (scanState.running) { toast('正在扫描，等扫完再重新计算'); return Promise.resolve(false); }
+    recalcState = { running: true, stop: false, phase: '补全', done: 0, total: 0, message: '准备重新计算…' };
+    backfillPaused = false; cancelIdleBackfill();
+    function note(msg) {
+      recalcState.message = msg; log(msg); recalcProgressUi();
+      if (onProgress) onProgress(recalcState);
+    }
+    return cacheReady.then(function () {
+      ensureCacheShape();
+      var initialPending = Object.keys(cache.pending).length;
+      recalcState.total = Math.max(1, initialPending);
+      note(initialPending ? '先补全待补的 ' + initialPending + ' 条线，再重算时间…' : '没有待补线，直接用最新算法重算…');
+      function loop() {
+        ensureCacheShape();
+        var pending = Object.keys(cache.pending).length;
+        recalcState.done = Math.max(0, initialPending - pending);
+        if (recalcState.stop || destroyed) return Promise.resolve('stopped');
+        if (!pending) return Promise.resolve('done');
+        note('补全中：还差 ' + pending + ' 条线（已补 ' + recalcState.done + '/' + initialPending + '）');
+        return scanPendingBackfill(function () {
+          var left = Object.keys(cache.pending || {}).length;
+          recalcState.done = Math.max(0, initialPending - left);
+          recalcProgressUi();
+        }).then(function () {
+          var left2 = Object.keys(cache.pending || {}).length;
+          if (left2 >= pending) return 'stuck'; // 读失败的线补不动，别死循环
+          return loop();
+        });
+      }
+      return loop();
+    }).then(function (result) {
+      // 清时长/统计缓存，全部已补全线用最新算法重算（摘要里存了原始间隔/字数/等待）
+      recalcState.phase = '重算';
+      derivedCache = { key: '', allTs: null, allEntries: null, allMinutes: 0, realMinutes: 0, estMinutes: 0, dailyMinutes: {}, topName: '' };
+      invalidateStats(); pkStatsCache.data = null; yearsCache = { key: '', value: null };
+      var keys = Object.keys(cache.chats || {});
+      recalcState.total = Math.max(1, keys.length); recalcState.done = 0;
+      var idx = 0;
+      function chunk() {
+        var end = Math.min(keys.length, idx + 200);
+        for (; idx < end; idx++) normalizeSummaryDefaults(cache.chats[keys[idx]]);
+        recalcState.done = idx;
+        note('重算中：' + idx + '/' + keys.length + ' 条线');
+        if (idx < keys.length && !recalcState.stop && !destroyed) return yieldMain().then(chunk);
+        return Promise.resolve();
+      }
+      return chunk().then(function () {
+        cache.updatedAt = Date.now(); cacheDirty = true; saveCache(true);
+        var st = computeStats('year', Date.now(), 'all');
+        computeStats('day', Date.now());
+        recalcState.running = false;
+        var left = Object.keys(cache.pending || {}).length;
+        note(recalcState.stop ? '已停止重新计算，已算的部分都存好了'
+          : '重新计算完成：累计陪伴 ' + fmtDur(st.allMinutes) + '（实算 ' + fmtDur(st.realMinutes) +
+            (left ? ' + 待补估算 ' + fmtDur(st.estMinutes) + '，还有 ' + left + ' 条线读不到先估算' : '，全部实算') + '）');
+        if (ui.open) renderBody();
+        toast(recalcState.message);
+        return true;
+      });
+    }).catch(function (e) {
+      recalcState.running = false;
+      note('重新计算没成功：' + e.message);
+      toast(recalcState.message, 'error');
+      if (ui.open) renderBody();
+      return false;
+    });
+  }
   function scanViaRecent(disc, onProgress) {
-    var jobs = normalizeRecentJobs(disc.list);
+    var jobs = disc.jobs || (disc.jobs = normalizeRecentJobs(disc.list));
     scanState.route = '最近聊天一次发现';
     scanState.discovered = jobs.length;
     scanState.found = jobs.length;
@@ -1153,7 +1258,7 @@
     if (onProgress) onProgress(scanState);
     return fetchRecentDiscovery().then(function (disc) {
       if (scanState.stop || destroyed) return finishScan(onProgress, false);
-      var jobs = disc ? normalizeRecentJobs(disc.list) : [];
+      var jobs = disc ? (disc.jobs || (disc.jobs = normalizeRecentJobs(disc.list))) : [];
       var truncated = disc && disc.max && disc.list.length >= disc.max;
       var anyRecentChar = allChars.some(function (ch) {
         return lastChatTs(ch) >= Date.now() - 90 * 86400000;
@@ -1327,6 +1432,12 @@
   }
   function isBadKeyword(word, fragSet) {
     if (!word || STOP_WORDS[word]) return true;
+    // 三字碎片里夹着停用/外貌词（西装领、领带眼）也不要
+    if (word.length >= 3 && !EMOTION_WORDS[word]) {
+      for (var si = 0; si + 2 <= word.length; si++) {
+        if (STOP_WORDS[word.substr(si, 2)]) return true;
+      }
+    }
     if (!fragSet) return false;
     if (fragSet[word] || fragSet[String(word).toLowerCase()]) return true;
     // fragSet 已含名字全部 2/3 字碎片，只查词内子串即可。
@@ -1410,7 +1521,7 @@
       return t && GACHA_BIG_CATS.indexOf(t) < 0 && t !== '日常' && t !== '治愈' && t !== '温馨';
     });
     var big = sm.tags.filter(function (t) { return GACHA_BIG_CATS.indexOf(t) >= 0; });
-    return { small: small.slice(0, 2), big: big.slice(0, 1), tags: sm.tags };
+    return { small: small.slice(0, 3), big: big.slice(0, 1), tags: sm.tags };
   }
   function gachaTagsFor(avatar, name) {
     var info = gachaInfoFor(avatar, name);
@@ -1509,10 +1620,10 @@
       '<p><b>题材占比</b>：开着「联动抽卡分类」时先看抽卡插件里已经分好的分类（只读，不改你的分类）；关掉或没装抽卡，就用日报内部标签：角色卡自带标签 + 按卡面文字和聊天关键词规则预估。占比按陪伴时长加权，陪得久的卡权重高。</p>' +
       '<p><b>作息</b>：时间来自每条消息自带的时间戳——你发消息的时刻、AI 回完的时刻，精确到秒。18:00 到次日 06:00 算一夜，取最后一刻算「睡前最后活动」；之后没消息只能推测你去睡了，也可能在刷别的，所以叫疑似入睡，是下限估计。起床估计是次日第一条消息的时间，疑似睡眠时长是两者之差。</p>' +
       '<p><b>最喜欢的模型</b>：模型名来自消息记录里存的生成信息，只归一成大概型号（如 Gemini 3、Claude Sonnet），站子/渠道名去掉。老聊天和导入记录可能没存模型信息，会单独标注未知占比。</p>' +
-      '<p><b>关键词</b>：词频 × 稀有度 × 搭配度。你说的话权重更高；到处都出现的泛词（声音、手指、眼睛这类）降权，总是成对出现的真词加权；角色名、虚词、思考块和系统注入都去掉。</p>' +
+      '<p><b>关键词</b>：词频 × 稀有度 × 搭配度。你说的话权重是 AI 的三倍；外貌衣服颜色房间星期这类每张卡都写的描写词停用降权，心动吃醋告白和好这类剧情情绪词加权；角色名、虚词、思考块和系统注入都去掉。每个词带出处语境，点开排行能看到它在哪句话里。</p>' +
       '<p><b>剧情线</b>：一个聊天文件就是一条线。分支复制的旧消息会去重，不会把时长和楼数算两遍。</p>' +
       '<p><b>称号</b>：按规则给的，比如深夜聊得多是「深夜守馆人」，大半时间给同一张卡是「长情陪伴者」，新开线多是「开线狂魔」。</p>' +
-      '<p><b>段位</b>：只看全部年份累计陪伴时长。1 小时酒馆常客、10 小时熟客、50 小时包间贵客、150 小时镇店之宝、400 小时老板娘的自己人、1000 小时酒馆传说。</p>' +
+      '<p><b>段位</b>：只看全部年份累计陪伴时长。初来乍到（刚进门）、酒馆常客 1 小时、熟客 10 小时、包间贵客 50 小时、镇店之宝 150 小时、老板娘的自己人 400 小时、酒馆传说 1000 小时。排行榜每行段位都按这个累计算。</p>' +
       '<p><b>PK</b>：PK 码就是把昵称、今日/本周/累计时长、段位编码成一小段文本，朋友粘贴导入在本地对比，纯本地零服务器。自动排行榜地址已预填官方榜，开关默认关、自己打开才上榜，上报只有昵称和时长；想自己开榜可在设置里换地址。</p>' +
       '<p>全部数据只存在你自己的浏览器里，不上传。</p>' +
       '</div></details>';
@@ -1526,8 +1637,11 @@
     Object.keys(cache.chats).forEach(function (k) {
       var s = cache.chats[k];
       var ts = s.firstTs || s.createTs || 0;
-      if (ts) years[new Date(ts).getFullYear()] = 1;
-      (s.msgs || []).forEach(function (m) { if (m[0]) years[new Date(m[0]).getFullYear()] = 1; });
+      var last = s.lastTs || ts;
+      if (ts) {
+        var y0 = new Date(ts).getFullYear(), y1 = new Date(last || ts).getFullYear();
+        for (var yy = y0; yy <= y1; yy++) years[yy] = 1;
+      }
     });
     var cur = new Date().getFullYear();
     years[cur] = 1;
@@ -1728,6 +1842,7 @@
     var lines = [], counts = { new: 0, continued: 0, branch: 0, sleeping: 0 };
     var sleepingMaxDays = 0, firstByChar = {};
     var boundsStart = bounds.start, boundsEnd = bounds.end;
+    var tzOffsetMs = new Date(now).getTimezoneOffset() * 60000;
     var dKey = derivedKey(), buildDerived = derivedCache.key !== dKey;
     var allByAvatar = buildDerived ? {} : null;
     for (var si = 0; si < summaries.length; si++) {
@@ -1743,16 +1858,17 @@
         if (seen[m[3]]) continue;
         seen[m[3]] = 1;
         if (ts) {
+          var flOnce = tupleFloor(m);
           if (buildDerived) {
             allTs.push(ts);
-            var ent = { ts: ts, floor: tupleFloor(m) };
+            var ent = { ts: ts, floor: flOnce };
             allEntries.push(ent);
             if (!s.estimated) realEntries.push(ent);
             var avRec = allByAvatar[s.avatar] = allByAvatar[s.avatar] || { name: s.charName, ts: [] };
             avRec.ts.push(ent);
           }
           // 本地日序号（免每条 dateKey 字符串）：时区偏移随 ts 取，夏令时也连续
-          daySet[Math.floor((ts - new Date(ts).getTimezoneOffset() * 60000) / 86400000)] = 1;
+          daySet[Math.floor((ts - tzOffsetMs) / 86400000)] = 1;
         }
         var actTs = m[6] || ts;
         if (actTs >= sleepFrom && actTs <= sleepTo) {
@@ -1760,7 +1876,7 @@
         }
         if (ts >= boundsStart && ts <= boundsEnd) {
           inRange.push({ ts: ts, isUser: m[1], len: m[2], avatar: s.avatar, charName: s.charName,
-            reroll: m[4] || 0, genWait: m[5] || 0, actTs: actTs, floor: tupleFloor(m), model: m[7] || '', modelRaw: m[8] || m[7] || '' });
+            reroll: m[4] || 0, genWait: m[5] || 0, actTs: actTs, floor: flOnce, model: m[7] || '', modelRaw: m[8] || m[7] || '' });
         }
       }
       var cls;
@@ -1835,12 +1951,17 @@
     summaries.forEach(function (s) { addName(s.charName); });
     var c0 = ctx();
     if (c0 && c0.name1) allNames.push(c0.name1);
-    var kwFragSet = nameFragments(allNames);
-    var kwCounts = {}, kwByAvatar = {}, kwDocFreq = {}, kwDays = {}, kwTopCard = {};
+    var fragKey = allNames.length + '|' + hashStr(allNames.join('|'));
+    var kwFragSet = computeStatsInner._fragCache && computeStatsInner._fragCache.key === fragKey
+      ? computeStatsInner._fragCache.set : nameFragments(allNames);
+    computeStatsInner._fragCache = { key: fragKey, set: kwFragSet };
+    var kwCounts = {}, kwByAvatar = {}, kwDocFreq = {}, kwDays = {}, kwTopCard = {}, kwCtx = {};
     var kwDocTotal = 0, kwDayTsCache = {}, kwBadCache = {}, boundsDayKey = dateKey(bounds.start);
     summaries.forEach(function (s) {
-      Object.keys(s.kwByDay || {}).forEach(function (dk) {
-        if (range === 'day' && dk !== boundsDayKey) return;
+      var kwDayKeys = range === 'day'
+        ? (s.kwByDay && s.kwByDay[boundsDayKey] ? [boundsDayKey] : [])
+        : Object.keys(s.kwByDay || {});
+      kwDayKeys.forEach(function (dk) {
         var dayTs = kwDayTsCache[dk];
         if (dayTs === undefined) dayTs = kwDayTsCache[dk] = parseTs(dk + 'T12:00:00');
         if (range !== 'year' || bounds.start > 0) {
@@ -1861,6 +1982,7 @@
           per[w] = (per[w] || 0) + s.kwByDay[dk][w];
           var tc = kwTopCard[w] = kwTopCard[w] || {};
           tc[s.charName] = (tc[s.charName] || 0) + s.kwByDay[dk][w];
+          if (!kwCtx[w] && s.kwCtxByDay && s.kwCtxByDay[dk] && s.kwCtxByDay[dk][w]) kwCtx[w] = s.kwCtxByDay[dk][w];
         });
       });
     });
@@ -1875,8 +1997,8 @@
         return kwTopCard[w][b] - kwTopCard[w][a];
       })[0] || '';
       return {
-        word: w, count: kwCounts[w], days: days, topCard: topCard,
-        score: Math.log1p(kwCounts[w]) * idf * dayBonus * lenW
+        word: w, count: kwCounts[w], days: days, topCard: topCard, ctx: kwCtx[w] || '',
+        score: Math.log1p(kwCounts[w]) * idf * dayBonus * lenW * kwWeight(w)
       };
     }).sort(function (a, b) { return b.score - a.score; }).slice(0, 10);
 
@@ -1917,18 +2039,25 @@
     }).sort(function (a, b) { return b.pct - a.pct; });
     var genreSource = '';
     if (settings.gachaLink === false) {
-      genreSource = '已关闭抽卡联动，题材用日报内部标签（卡自带标签 + 规则预估）';
+      genreSource = '题材来自卡自带标签和规则预估（抽卡联动已关）';
+    } else if (gachaMatched > 0) {
+      genreSource = '题材来自抽卡分类，已匹配 ' + gachaMatched + '/' + ranking.length + ' 张卡';
     } else {
-      genreSource = gachaDiagText(gachaMatched, ranking.length);
+      genreSource = '没读到抽卡分类，题材来自卡自带标签和规则预估';
     }
+    // 调试细节只进日志，不糊用户脸上
+    try {
+      var diagLine = '题材联动诊断：' + gachaDiagText(gachaMatched, ranking.length);
+      if (computeStatsInner._lastDiag !== diagLine) { computeStatsInner._lastDiag = diagLine; log(diagLine); }
+    } catch (e) {}
     var genresAll = Object.keys(genreWeight).map(function (g) {
       return { name: g, pct: genreTotal ? Math.round(genreWeight[g] / genreTotal * 100) : 0 };
     }).sort(function (a, b) { return b.pct - a.pct; });
     var unclassified = genresAll.filter(function (g) { return g.name === '未分类'; })[0] || null;
     var genres = genresAll.filter(function (g) { return g.name !== '未分类'; });
-    if (genres.length > 4) {
-      var rest = genres.slice(4).reduce(function (a, g) { return a + g.pct; }, 0);
-      genres = genres.slice(0, 4);
+    if (genres.length > 8) {
+      var rest = genres.slice(8).reduce(function (a, g) { return a + g.pct; }, 0);
+      genres = genres.slice(0, 8);
       if (rest > 0) genres.push({ name: '其他', pct: rest });
     }
     if (unclassified && unclassified.pct > 0) genres.push(unclassified);
@@ -1964,9 +2093,10 @@
     if (buildDerived) {
       allTs.sort(function (a, b) { return a - b; });
       allEntries.sort(function (a, b) { return a.ts - b.ts; });
-      allMinutes = mergeSessions(allEntries, gapMin).reduce(function (a, x) { return a + x.minutes; }, 0);
+      var allSessions = mergeSessions(allEntries, gapMin);
+      allMinutes = allSessions.reduce(function (a, x) { return a + x.minutes; }, 0);
       var dailyMinutes = {};
-      mergeSessions(allEntries, gapMin).forEach(function (x) {
+      allSessions.forEach(function (x) {
         var dk = dateKey(x.start); dailyMinutes[dk] = (dailyMinutes[dk] || 0) + x.minutes;
       });
       var realMinutes = mergeSessions(realEntries.sort(function (a, b) { return a.ts - b.ts; }), gapMin)
@@ -2110,9 +2240,9 @@
       '.td-rank-no{font-family:var(--td-font-title);font-size:18px;width:18px;color:var(--td-sub)}',
       '.td-rank-no.first{color:var(--td-gold);font-weight:700}',
       '.td-rank-main{flex:1;min-width:0}',
-      '.td-rank-top{display:flex;justify-content:space-between;align-items:baseline}',
-      '.td-rank-name{font-size:16px;font-weight:650}',
-      '.td-rank-note{color:var(--td-sub);font-size:12px}',
+      '.td-rank-top{display:flex;justify-content:space-between;align-items:baseline;gap:10px}',
+      '.td-rank-name{font-size:16px;font-weight:650;flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}',
+      '.td-rank-note{color:var(--td-sub);font-size:12px;flex:none;white-space:nowrap;text-align:right}',
       '.td-rank-track{height:8px;border-radius:4px;background:var(--td-track);margin-top:6px;overflow:hidden}',
       '.td-rank-fill{height:8px;border-radius:4px;background:var(--td-accent)}',
       '.td-rank-fill.first{background:var(--td-accent2)}',
@@ -2120,7 +2250,7 @@
       '.td-kw span{font-weight:650;margin-right:18px;white-space:nowrap}',
       '.td-genre{display:flex;gap:4px;margin-top:12px}',
       '.td-genre div{height:22px;border-radius:7px}',
-      '.td-genre-lab{display:flex;margin-top:7px;color:var(--td-sub);font-size:12px}',
+      '.td-genre-lab{display:flex;flex-wrap:wrap;gap:4px 10px;margin-top:7px;color:var(--td-sub);font-size:12px}',
       '.td-titlecard{margin-top:12px;border-radius:var(--td-radius);padding:18px;background:linear-gradient(100deg,var(--td-accent2),var(--td-accent));color:#fff}',
       '.td-titlecard .td-card-lab{color:rgba(255,255,255,.85)}',
       '.td-titlecard-name{font-family:var(--td-font-title);font-size:24px;font-weight:700;margin:3px 0 6px}',
@@ -2236,6 +2366,13 @@
       '.td-kw-ctx{font-size:11px;color:var(--td-sub);font-weight:400;margin-left:3px}',
       '.td-pk-input{flex:1;min-width:0;border:1px solid var(--td-line);border-radius:12px;background:var(--td-surface);color:var(--td-ink);padding:9px 12px;font-size:14px;font-family:inherit}',
       '.td-pk-area{width:100%;border:1px solid var(--td-line);border-radius:12px;background:var(--td-surface);color:var(--td-ink);padding:10px 12px;font-size:12px;font-family:inherit;margin-top:10px;word-break:break-all;resize:vertical}',
+      '.td-pk-mini-row{display:flex;align-items:center;gap:10px;padding:10px 2px;border-bottom:1px solid var(--td-line);white-space:nowrap}',
+      '.td-pk-mini-row:last-child{border-bottom:none}',
+      '.td-pk-mini-name{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;font-weight:600}',
+      '.td-pk-mini-today{flex:none;font-family:var(--td-font-title);font-weight:700}',
+      '.td-pk-mini-meta{flex:none;color:var(--td-sub);font-size:12.5px;text-align:right}',
+      '.td-pk-details{margin-top:10px}',
+      '.td-pk-details summary{cursor:pointer;color:var(--td-accent);font-size:13px;font-weight:600}',
       '.td-board-wrap{margin-top:10px;border:1px solid var(--td-line);border-radius:var(--td-radius);background:var(--td-surface);padding:6px 14px 10px}',
       '.td-board-seg{display:inline-flex;background:var(--td-seg-bg);border-radius:999px;padding:3px;gap:2px}',
       '.td-board-seg button{border:none;background:transparent;color:var(--td-sub);border-radius:999px;padding:6px 16px;font-size:13px;cursor:pointer;font-family:inherit;transition:transform .3s cubic-bezier(.34,1.8,.64,1),background-color .2s ease,color .2s ease}',
@@ -2253,7 +2390,7 @@
       '.td-medal-bronze{border:2px solid #b0764a;color:#96603a;box-shadow:inset 0 0 0 3px var(--td-surface),inset 0 0 0 4px rgba(176,118,74,.45)}',
       '.td-rank-num{flex:none;width:38px;text-align:center;font-family:var(--td-font-title);font-size:17px;color:var(--td-sub)}',
       '.td-board-main{flex:1;min-width:0}',
-      '.td-board-name{font-size:15px;font-weight:600;color:var(--td-ink);line-height:1.35;overflow-wrap:anywhere}',
+      '.td-board-name{font-size:15px;font-weight:600;color:var(--td-ink);line-height:1.35;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}',
       '.td-board-name-long{font-size:13.5px}',
       '.td-board-name-xlong{font-size:12.5px}',
       '.td-board-meta{margin-top:3px;display:flex;gap:6px;flex-wrap:wrap;align-items:center}',
@@ -2281,10 +2418,39 @@
       '.td-heat-3{background:var(--td-accent);opacity:.8}.td-heat-4{background:var(--td-accent)}',
       '.td-heat.on{outline:2px solid var(--td-accent2);outline-offset:1px}',
       '.td-board-row{min-height:56px}',
-      '.td-bar{background:linear-gradient(180deg,var(--td-accent2),var(--td-accent))}',
-      '.td-bar.mid{background:linear-gradient(180deg,var(--td-accent),var(--td-bar))}',
+      '.td-bar{background:linear-gradient(180deg,var(--td-accent3),var(--td-accent))}',
+      '.td-bar.mid{background:linear-gradient(180deg,var(--td-accent2),var(--td-accent))}',
       '.td-bar.peak{background:linear-gradient(180deg,var(--td-gold),var(--td-accent2))}',
       '.td-card,.td-line-card,.td-peak{box-shadow:0 1px 6px rgba(60,45,35,.05)}',
+      '.td-card{border-top:3px solid var(--td-accent)}',
+      '#td-pk-board-card{border-top-color:var(--td-accent2)}',
+      '#td-tier-card{border-top-color:var(--td-gold)}',
+      '.td-tier-ladder{margin-top:6px}',
+      '.td-tier-row{display:flex;align-items:center;gap:9px;padding:7px 10px;border-radius:11px;font-size:13.5px;color:var(--td-sub)}',
+      '.td-tier-row.on{background:var(--td-peak-bg);color:var(--td-ink);font-weight:700;outline:1.5px solid var(--td-gold)}',
+      '.td-tier-row.done{color:var(--td-ink)}',
+      '.td-tier-dot{display:inline-block;width:9px;height:9px;border-radius:50%;flex:none;vertical-align:0;margin-right:5px}',
+      '.td-tier-row-name{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}',
+      '.td-tier-row-min{flex:none;color:var(--td-sub);font-size:12.5px}',
+      '.td-tier-row-state{flex:none;font-size:12px;font-weight:700;color:var(--td-accent)}',
+      '.td-tier-row.on .td-tier-row-state{color:var(--td-accent2)}',
+      '.td-heat-1{background:var(--td-accent3);opacity:.45}.td-heat-2{background:var(--td-accent);opacity:.6}',
+      '.td-heat-3{background:var(--td-accent2);opacity:.85}.td-heat-4{background:var(--td-gold)}',
+      '#td-modal[data-td-theme="nocturne"]{background:linear-gradient(165deg,#fdeef4 0%,#fbdce8 46%,#fde9dc 100%)}',
+      '#td-modal[data-td-theme="nocturne"] .td-card,#td-modal[data-td-theme="nocturne"] .td-line-card,#td-modal[data-td-theme="nocturne"] .td-board-wrap{background:rgba(255,255,255,.86);border:1px solid rgba(240,195,212,.9);box-shadow:inset 0 1px 0 rgba(255,255,255,.95),0 6px 22px rgba(217,111,155,.14)}',
+      '#td-modal[data-td-theme="nocturne"] .td-head:after{content:"TAVERN DAILY";font-size:10px;letter-spacing:.34em;color:var(--td-accent);margin-left:2px}',
+      '#td-modal[data-td-theme="nocturne"] .td-title{font-family:var(--td-font-title);letter-spacing:.06em}',
+      '#td-modal[data-td-theme="nocturne"] .td-range{border-radius:999px;padding:4px;background:rgba(255,255,255,.72);border:1px solid var(--td-line)}',
+      '#td-modal[data-td-theme="nocturne"] .td-range-ind{border-radius:999px;background:linear-gradient(90deg,#f6c6d8,#fbd9c8)}',
+      '#td-modal[data-td-theme="nocturne"] .td-nav button{position:relative}',
+      '#td-modal[data-td-theme="nocturne"] .td-nav button.on:after{content:"";position:absolute;left:50%;bottom:4px;width:6px;height:6px;border-radius:50%;background:var(--td-accent);transform:translateX(-50%)}',
+      '#td-modal[data-td-theme="nocturne"] .td-card-lab:after{content:" ♡";color:var(--td-accent);font-size:12px}',
+      '#td-modal[data-td-theme="nocturne"] .td-orb{background:radial-gradient(circle at 32% 26%,rgba(255,255,255,.98),rgba(255,255,255,.3) 30%,transparent 48%),radial-gradient(circle at 72% 80%,#f0a35e,transparent 64%),linear-gradient(145deg,#f2a7c3,#d96f9b)}',
+      '#td-modal[data-td-theme="nocturne"] .td-cover{border:3px solid #f4c6d8;border-radius:28px;box-shadow:0 8px 26px rgba(217,111,155,.28)}',
+      '#td-modal[data-td-theme="nocturne"] .td-cover-shade{background:linear-gradient(180deg,rgba(253,238,244,.12) 30%,rgba(168,84,120,.62))}',
+      '#td-modal[data-td-theme="nocturne"] .td-cover-lab{background:rgba(255,255,255,.82);color:#a85478;border-radius:999px;padding:3px 10px;text-shadow:none}',
+      '#td-modal[data-td-theme="nocturne"] .td-streak-pill{background:#fdeef4;color:#b84f78;border-color:#f0c3d4}',
+      '#td-modal[data-td-theme="nocturne"] .td-medal-gold{border-color:#e3ac72;color:#b87a2a;background:#fff6ea}',
       '.td-how{margin-top:16px;border:1px solid var(--td-line);border-radius:var(--td-radius);background:var(--td-surface);padding:12px 16px}',
       '.td-how summary{cursor:pointer;font-size:14px;font-weight:600;color:var(--td-ink)}',
       '.td-how-body{margin-top:8px;font-size:13px;line-height:1.7;color:var(--td-sub)}',
@@ -2332,13 +2498,14 @@
       '#td-modal button:focus-visible,#td-modal input:focus-visible,#td-modal textarea:focus-visible{outline:2px solid var(--td-accent);outline-offset:2px}',
       '@media (prefers-reduced-motion:reduce){#td-modal *,#td-modal *:before,#td-modal *:after{animation:none!important;transition:none!important}}',
       // 主题变量
-      '#td-modal[data-td-theme="cream"]{--td-bg:#f7f1e6;--td-surface:#ffffff;--td-ink:#2e241c;--td-sub:#5f4f42;--td-line:#e3d5c2;--td-accent:#4f9278;--td-accent2:#d97f63;--td-gold:#b99256;--td-chip:#f3ede2;--td-bar:#d9e8de;--td-track:#f1ebe0;--td-peak-bg:#fdf1e9;--td-quote:#7d5f47;--td-radius:18px;--td-border-style:solid;--td-shadow:0 2px 14px rgba(96,74,54,.06);--td-seg-bg:#f1ebe0;--td-seg-on:#ffffff;--td-deco:#b99256;--td-font-title:"Noto Serif SC","Songti SC","SimSun",serif}',
-      '#td-modal[data-td-theme="mist"]{--td-bg:#dbe9f5;--td-surface:#ffffff;--td-ink:#12283c;--td-sub:#2f4a61;--td-line:#93b4cc;--td-accent:#2f6da3;--td-accent2:#4a90c4;--td-gold:#7d99ad;--td-chip:#d7e6f2;--td-bar:#a9c8e0;--td-track:#d7e6f2;--td-peak-bg:#e2eef8;--td-quote:#33566f;--td-radius:20px;--td-border-style:solid;--td-shadow:0 2px 10px rgba(50,90,130,.12);--td-seg-bg:#bcd4e8;--td-seg-on:#ffffff;--td-deco:#4a90c4;--td-font-title:"Noto Sans SC","PingFang SC",sans-serif}',
-      '#td-modal[data-td-theme="sakura"]{--td-bg:#fdf0f3;--td-surface:#ffffff;--td-ink:#472631;--td-sub:#7c4a5c;--td-line:#e8b7c6;--td-accent:#cf7d9b;--td-accent2:#e59bb4;--td-gold:#dfae93;--td-chip:#f9e2e8;--td-bar:#f4d8e0;--td-track:#f8e6ea;--td-peak-bg:#fdeef1;--td-quote:#9c5f74;--td-radius:20px;--td-border-style:solid;--td-shadow:0 2px 12px rgba(180,110,140,.09);--td-seg-bg:#f8e6ea;--td-seg-on:#ffffff;--td-deco:#e59bb4;--td-font-title:"Noto Serif SC","Songti SC",serif}',
-      '#td-modal[data-td-theme="night"]{--td-bg:#211e1b;--td-surface:#2b2723;--td-ink:#f0e7d8;--td-sub:#c9b995;--td-line:#413a33;--td-accent:#c9a86a;--td-accent2:#dbba7e;--td-gold:#c9a86a;--td-chip:#38322b;--td-bar:#4a4238;--td-track:#38322b;--td-peak-bg:#322b21;--td-quote:#d3bd93;--td-radius:18px;--td-border-style:solid;--td-shadow:0 4px 18px rgba(0,0,0,.35);--td-seg-bg:#332e29;--td-seg-on:#4a4238;--td-deco:#c9a86a;--td-font-title:"Noto Serif SC","Songti SC",serif}',
-      '#td-modal[data-td-theme="celadon"]{--td-bg:#eef0e2;--td-surface:#fffdf4;--td-ink:#26362c;--td-sub:#4e5f4c;--td-line:#c3cda9;--td-accent:#63907a;--td-accent2:#bb4f3a;--td-gold:#a98f57;--td-chip:#e5ead7;--td-bar:#d5e0cd;--td-track:#e9e9d8;--td-peak-bg:#f3ecda;--td-quote:#546a5b;--td-radius:14px;--td-border-style:solid;--td-shadow:0 2px 12px rgba(90,110,85,.08);--td-seg-bg:#e9e9d8;--td-seg-on:#fdfbf3;--td-deco:#bb4f3a;--td-font-title:"Noto Serif SC","Songti SC","SimSun",serif}',
-      '#td-modal[data-td-theme="peach"]{--td-bg:#fff3e8;--td-surface:#ffffff;--td-ink:#402d22;--td-sub:#75563f;--td-line:#efc39f;--td-accent:#4ea887;--td-accent2:#ec8a63;--td-gold:#e3ac72;--td-chip:#fdeadd;--td-bar:#fbe0cd;--td-track:#fdeedd;--td-peak-bg:#fff0e2;--td-quote:#b06c4c;--td-radius:24px;--td-border-style:solid;--td-shadow:0 3px 16px rgba(220,140,95,.11);--td-seg-bg:#fdeedd;--td-seg-on:#ffffff;--td-deco:#ec8a63;--td-font-title:"Noto Sans SC","PingFang SC",sans-serif}',
-      '#td-modal[data-td-theme="bluetears"]{--td-bg:#eef1ee;--td-surface:#ffffff;--td-ink:#12314d;--td-sub:#3f5a72;--td-line:#c9bfa9;--td-accent:#14507f;--td-accent2:#2e7bab;--td-gold:#8fb8d4;--td-chip:#dde5e8;--td-bar:#c3d6e2;--td-track:#dde2dd;--td-peak-bg:#e2ebf1;--td-quote:#3d6079;--td-radius:16px;--td-border-style:solid;--td-shadow:0 2px 14px rgba(30,60,90,.08);--td-seg-bg:#dde2dd;--td-seg-on:#ffffff;--td-deco:#7fb2d9;--td-font-title:"Noto Serif SC","Songti SC",serif}',
+      '#td-modal[data-td-theme="cream"]{--td-bg:#f7f1e6;--td-surface:#ffffff;--td-ink:#2e241c;--td-sub:#5f4f42;--td-line:#e3d5c2;--td-accent:#3f8a6d;--td-accent2:#d97f63;--td-accent3:#7aa7c7;--td-gold:#b99256;--td-chip:#eef3ec;--td-bar:#cfe3d8;--td-track:#f1ebe0;--td-peak-bg:#fdf1e9;--td-quote:#7d5f47;--td-radius:18px;--td-border-style:solid;--td-shadow:0 2px 14px rgba(96,74,54,.06);--td-seg-bg:#f1ebe0;--td-seg-on:#ffffff;--td-deco:#b99256;--td-font-title:"Noto Serif SC","Songti SC","SimSun",serif}',
+      '#td-modal[data-td-theme="nocturne"]{--td-bg:#fdeef4;--td-surface:rgba(255,255,255,.86);--td-ink:#472631;--td-sub:#7c4a5c;--td-line:#f0c3d4;--td-accent:#d96f9b;--td-accent2:#f0a35e;--td-accent3:#8fc7ae;--td-gold:#d9a84a;--td-chip:#fbe3ec;--td-bar:#f4c6d8;--td-track:#f8dce7;--td-peak-bg:#fff3e8;--td-quote:#a85478;--td-radius:24px;--td-border-style:solid;--td-shadow:0 4px 20px rgba(217,111,155,.16);--td-seg-bg:#f8dce7;--td-seg-on:#ffffff;--td-deco:#e58bb1;--td-font-title:"Noto Serif SC","Songti SC",serif}',
+      '#td-modal[data-td-theme="mist"]{--td-bg:#d7e7f3;--td-surface:#ffffff;--td-ink:#10263a;--td-sub:#2b465e;--td-line:#8fb2cb;--td-accent:#2f6da3;--td-accent2:#e58a6d;--td-accent3:#58a88f;--td-gold:#8a7a4a;--td-chip:#dcebf5;--td-bar:#a9c8e0;--td-track:#d7e6f2;--td-peak-bg:#fdeee7;--td-quote:#33566f;--td-radius:20px;--td-border-style:solid;--td-shadow:0 2px 10px rgba(50,90,130,.12);--td-seg-bg:#bcd4e8;--td-seg-on:#ffffff;--td-deco:#4a90c4;--td-font-title:"Noto Sans SC","PingFang SC",sans-serif}',
+      '#td-modal[data-td-theme="sakura"]{--td-bg:#fbe7ee;--td-surface:#ffffff;--td-ink:#3d1f2a;--td-sub:#6d3549;--td-line:#d99ab2;--td-accent:#b84f78;--td-accent2:#d97b9c;--td-accent3:#5da88c;--td-gold:#b98a4a;--td-chip:#f7dbe4;--td-bar:#eeb9cb;--td-track:#f3d3de;--td-peak-bg:#fdeef3;--td-quote:#8a3f5c;--td-radius:20px;--td-border-style:solid;--td-shadow:0 2px 12px rgba(160,80,115,.14);--td-seg-bg:#f3d3de;--td-seg-on:#ffffff;--td-deco:#d97b9c;--td-font-title:"Noto Serif SC","Songti SC",serif}',
+      '#td-modal[data-td-theme="night"]{--td-bg:#211e1b;--td-surface:#2b2723;--td-ink:#f0e7d8;--td-sub:#cdbb9c;--td-line:#4a4238;--td-accent:#c9a86a;--td-accent2:#db8a6d;--td-accent3:#6fae9d;--td-gold:#d9b978;--td-chip:#38322b;--td-bar:#5a4f3e;--td-track:#38322b;--td-peak-bg:#3a2f22;--td-quote:#d3bd93;--td-radius:18px;--td-border-style:solid;--td-shadow:0 4px 18px rgba(0,0,0,.35);--td-seg-bg:#332e29;--td-seg-on:#4a4238;--td-deco:#c9a86a;--td-font-title:"Noto Serif SC","Songti SC",serif}',
+      '#td-modal[data-td-theme="celadon"]{--td-bg:#e9eedd;--td-surface:#fffdf4;--td-ink:#22332a;--td-sub:#46584a;--td-line:#b3c29c;--td-accent:#4f8271;--td-accent2:#bb4f3a;--td-accent3:#c99a3f;--td-gold:#a98f57;--td-chip:#e2ead2;--td-bar:#c9dcbc;--td-track:#e6e8d2;--td-peak-bg:#f7e9dc;--td-quote:#546a5b;--td-radius:14px;--td-border-style:solid;--td-shadow:0 2px 12px rgba(90,110,85,.1);--td-seg-bg:#e6e8d2;--td-seg-on:#fdfbf3;--td-deco:#bb4f3a;--td-font-title:"Noto Serif SC","Songti SC","SimSun",serif}',
+      '#td-modal[data-td-theme="peach"]{--td-bg:#fff0e2;--td-surface:#ffffff;--td-ink:#3c2a20;--td-sub:#6f5040;--td-line:#eda87e;--td-accent:#3d9b7a;--td-accent2:#e8784f;--td-accent3:#d97b9c;--td-gold:#c9933f;--td-chip:#fde3d2;--td-bar:#f7cdb2;--td-track:#fde6d4;--td-peak-bg:#fff0e2;--td-quote:#a85f3f;--td-radius:24px;--td-border-style:solid;--td-shadow:0 3px 16px rgba(220,140,95,.13);--td-seg-bg:#fde6d4;--td-seg-on:#ffffff;--td-deco:#e8784f;--td-font-title:"Noto Sans SC","PingFang SC",sans-serif}',
+      '#td-modal[data-td-theme="bluetears"]{--td-bg:#e8efec;--td-surface:#ffffff;--td-ink:#0f2c47;--td-sub:#38546e;--td-line:#b9c8bd;--td-accent:#14507f;--td-accent2:#2e7bab;--td-accent3:#e58a6d;--td-gold:#c9a86a;--td-chip:#d8e5ec;--td-bar:#a9c8de;--td-track:#d8e2da;--td-peak-bg:#fdeee7;--td-quote:#3d6079;--td-radius:16px;--td-border-style:solid;--td-shadow:0 2px 14px rgba(30,60,90,.1);--td-seg-bg:#d8e2da;--td-seg-on:#ffffff;--td-deco:#7fb2d9;--td-font-title:"Noto Serif SC","Songti SC",serif}',
     ].join('\n');
     return themeCssCache;
   }
@@ -2553,6 +2720,23 @@
       remainMin: next ? Math.max(0, next.min - totalMinutes) : 0,
       progress: next ? Math.min(1, Math.max(0, (totalMinutes - cur.min) / (next.min - cur.min))) : 1
     };
+  }
+  var TIER_COLORS = ['#b8a88f', '#5da88c', '#e08a63', '#c99a3f', '#d97b9c', '#8b7bb8', '#b8860b'];
+  function tierThresholdText(t) {
+    return t.min <= 0 ? '刚进门' : '累计 ' + Math.round(t.min / 60) + ' 小时';
+  }
+  function tierLadderHtml(st) {
+    var curLevel = st.rankTier.level;
+    return '<div class="td-tier-ladder" id="td-tier-ladder">' +
+      '<div class="td-card-lab" style="margin-top:14px">全部段位（按累计陪伴时长）</div>' +
+      RANK_TIERS.map(function (t, i) {
+        var state = i === curLevel ? '你在这里' : i < curLevel ? '已拿到' : '还没到';
+        return '<div class="td-tier-row' + (i === curLevel ? ' on' : '') + (i < curLevel ? ' done' : '') + '">' +
+          '<span class="td-tier-dot" style="background:' + TIER_COLORS[i] + '"></span>' +
+          '<span class="td-tier-row-name">' + esc(t.name) + '</span>' +
+          '<span class="td-tier-row-min">' + tierThresholdText(t) + '</span>' +
+          '<span class="td-tier-row-state">' + state + '</span></div>';
+      }).join('') + '</div>';
   }
   var PK_KEY = 'tavern_daily_pk_v1';
   function loadPk() {
@@ -2790,8 +2974,8 @@
         ? '<span class="' + medals[i] + '">' + (i + 1) + '</span>'
         : '<span class="td-rank-num">' + (i + 1) + '</span>';
       var tierInfo = computeRankTier(Math.round(r.total || 0));
-      var tierName = range === 'total' ? tierInfo.name : (r.tier || tierInfo.name);
-      var tierColors = ['#b8a88f','#7fc8ae','#f2b183','#c99a3f','#e59bb4','#b39ddb','#b8860b'];
+      var tierName = tierInfo.name; // 所有榜都按累计时长算段位，谁是什么段位一眼看清，不用旧上报字段
+      var tierColors = TIER_COLORS;
       var tierDot = '<span class="td-tier-dot" style="background:' + tierColors[Math.min(tierInfo.level,6)] + '"></span>';
       var gap = '';
       if (mine && tierInfo.next) gap += '<div class="td-board-gap">距下一段位「' + esc(tierInfo.next) + '」还差 ' + fmtDur(tierInfo.remainMin) + '</div>';
@@ -2809,7 +2993,7 @@
         (mine ? '<span class="td-me-badge">我</span>' : '') + '</div>' +
         '<div class="td-board-meta">' +
         (isChamp ? '<span class="td-streak-pill">蝉联 ' + Math.max(1, Math.round(champion.streak || 1)) + ' 天</span>' : '') +
-        '<span class="td-tier-pill">' + tierDot + esc(tierName) + '</span></div>' +
+        '<span class="td-tier-pill" title="段位按累计陪伴时长算">' + tierDot + '段位 · ' + esc(tierName) + '</span></div>' +
         gap + '</div>' +
         '<div class="td-board-dur">' + fmtDur(val(r)) +
         '<small>' + (range === 'total' ? '综合累计' : range === 'month' ? '本月陪伴' : '今日陪伴') + '</small></div></div>';
@@ -2861,21 +3045,27 @@
     var me = myPkData();
     var code = encodePk(me);
     var rows = pkLeaderboard(me, pk.friends).map(function (r, i) {
-      return '<div class="td-sleep-row"><span>' + (i + 1) + '. ' + esc(r.name) + (r.isMe ? '（我）' : '') + '</span>' +
-        '<span class="td-sleep-time" style="font-size:15px">今日 ' + fmtDur(r.today) + '</span>' +
-        '<span class="td-sleep-char">累计 ' + fmtDur(r.total) + ' · ' + esc(r.tier || '') +
-        (r.isMe ? '' : ' <button class="td-btn" style="padding:2px 10px" data-td-action="pk-delete" data-td-value="' + r.idx + '">删除</button>') +
-        '</span></div>';
+      var tierName = computeRankTier(Math.round(r.total || 0)).name;
+      return '<div class="td-pk-mini-row"><span class="td-rank-num" style="width:26px">' + (i + 1) + '</span>' +
+        '<span class="td-pk-mini-name">' + esc(r.name) + (r.isMe ? '<span class="td-me-badge">我</span>' : '') + '</span>' +
+        '<span class="td-pk-mini-today">今日 ' + fmtDur(r.today) + '</span>' +
+        '<span class="td-pk-mini-meta">累计 ' + fmtDur(r.total) + '<br>段位 · ' + esc(tierName) + '</span>' +
+        (r.isMe ? '' : '<button class="td-btn" style="padding:2px 10px;flex:none" data-td-action="pk-delete" data-td-value="' + r.idx + '">删除</button>') +
+        '</div>';
     }).join('');
     return '<div class="td-card" id="td-pk-card"><div class="td-card-lab">和朋友 PK（纯本地，不用服务器）</div>' +
       '<p class="td-sub">把你的 PK 码复制发给朋友，朋友在日报里粘贴就能和你比今日谁呆得久。下面的自动排行榜地址已预填官方榜，设置里打开开关就能上榜；PK 码不用服务器，数据由对方自愿分享。</p>' +
-      '<div style="display:flex;gap:8px;margin-top:10px"><input id="td-pk-name" class="td-pk-input" maxlength="24" value="' + esc(pk.name) + '" placeholder="上榜昵称，自己起一个">' +
-      '<button class="td-btn" data-td-action="pk-name" data-td-value="overview">保存昵称</button></div>' +
-      '<p class="td-sub">昵称最多 20 个字。改名后会立刻用新昵称上榜；旧昵称的条目会留在榜上直到过期。</p>' +
-      '<textarea id="td-pk-code" class="td-pk-area" readonly rows="3">' + esc(code) + '</textarea>' +
+      '<div style="display:flex;gap:8px;margin-top:10px;align-items:center"><input id="td-pk-name" class="td-pk-input" maxlength="24" value="' + esc(pk.name) + '" placeholder="上榜昵称，自己起一个">' +
+      '<button class="td-btn" style="flex:none" data-td-action="pk-name" data-td-value="overview">保存昵称</button></div>' +
+      '<p class="td-sub" style="margin-top:4px">昵称最多 20 个字，改名立刻用新昵称上榜。</p>' +
+      '<div style="display:flex;gap:8px;align-items:center;margin-top:10px">' +
       '<button class="td-btn td-btn-primary" data-td-action="pk-copy">复制我的 PK 码</button>' +
+      '<span class="td-sub" id="td-pk-copy-note">码不展示，点复制发给朋友就行</span></div>' +
+      '<details class="td-pk-details"><summary>展开查看 PK 码</summary>' +
+      '<textarea id="td-pk-code" class="td-pk-area" readonly rows="3">' + esc(code) + '</textarea></details>' +
+      '<details class="td-pk-details"><summary>导入朋友的 PK 码</summary>' +
       '<textarea id="td-pk-import" class="td-pk-area" rows="2" placeholder="把朋友的 PK 码粘贴到这里"></textarea>' +
-      '<button class="td-btn" data-td-action="pk-import">导入朋友 PK 码</button>' +
+      '<button class="td-btn" data-td-action="pk-import" style="margin-top:8px">导入</button></details>' +
       '<div class="td-card-lab" style="margin-top:16px">小榜单（按今日时长）</div>' +
       '<div class="td-sleep-list">' + rows + '</div></div>';
   }
@@ -2913,7 +3103,7 @@
       }).join('') + '<span class="td-sub" style="margin-left:12px;align-self:center">最近陪你的角色</span></div>' +
       '<p class="td-sub" style="margin-top:8px">' + (st.rankTier.next
         ? '距「' + esc(st.rankTier.next) + '」还差 ' + fmtDur(st.rankTier.remainMin)
-        : '已经是最高段位了') + (st.pendingLines ? '。还有 ' + st.pendingLines + ' 条线待补全，空闲时后台慢慢补，补完数字更准' : '') + '。段位只看累计陪伴时长：1 小时常客、10 小时熟客、50 小时包间贵客、150 小时镇店之宝、400 小时老板娘的自己人、1000 小时酒馆传说。</p></div></div></div>';
+        : '已经是最高段位了') + (st.pendingLines ? '。还有 ' + st.pendingLines + ' 条线待补全，空闲时后台慢慢补，补完数字更准' : '') + '。</p></div></div>' + tierLadderHtml(st) + '</div>';
   }
   function coverHtml(st) {
     var top = st.ranking[0];
@@ -2984,18 +3174,42 @@
   function renderMemory(st) {
     var now = Date.now(), nd = new Date(now);
     var sums = memorySummaries();
-    // 那年今日 / 上月今日：同月同日（往年）或上月同日聊过的线
-    function onThisDay(month, day, excludeYear) {
-      var out = [];
+    // 那年今日 / 上月今日：索引一遍建好缓存，1643 线不再每次渲染全扫消息
+    var memKey = cache.updatedAt + '|' + sums.length + '|' + scanState.lines;
+    if (!renderMemory._idx || renderMemory._idx.key !== memKey) {
+      var idx = {};
       sums.forEach(function (x) {
-        var floors = 0, when = 0;
+        if (x.estimated) return;
+        var perDay = {};
         (x.msgs || []).forEach(function (m) {
-          var d = new Date(m[0]);
-          if (d.getMonth() === month && d.getDate() === day && d.getFullYear() !== excludeYear) { floors++; when = m[0]; }
+          if (!m[0]) return;
+          var dk = dateKey(m[0]);
+          perDay[dk] = (perDay[dk] || 0) + 1;
         });
-        if (floors) out.push({ s: x, floors: floors, when: when });
+        Object.keys(perDay).forEach(function (dk) {
+          var parts = dk.split('-');
+          var md = parts[1] + '-' + parts[2];
+          (idx[md] = idx[md] || []).push({ s: x, floors: perDay[dk], when: parseTs(dk + 'T12:00:00'), year: Number(parts[0]) });
+        });
       });
-      return out.sort(function (a, b) { return b.when - a.when; }).slice(0, 6);
+      renderMemory._idx = { key: memKey, idx: idx };
+    }
+    function onThisDay(month, day, excludeYear) {
+      var md = String(month + 1).padStart(2, '0') + '-' + String(day).padStart(2, '0');
+      return (renderMemory._idx.idx[md] || [])
+        .filter(function (x) { return x.year !== excludeYear; })
+        .sort(function (a, b) { return b.when - a.when; }).slice(0, 6);
+    }
+    function nearestMemory() {
+      // 兜底：最近一个有聊天记录的日子（今天之前），那年今日没有也不空白
+      var daily = st.dailyMinutes || {};
+      var keys = Object.keys(daily).filter(function (dk) { return daily[dk] > 0 && dk < dateKey(now); }).sort();
+      if (!keys.length) return null;
+      var dk = keys[keys.length - 1];
+      var parts = dk.split('-');
+      var list = onThisDay(Number(parts[1]) - 1, Number(parts[2]), -1)
+        .filter(function (x) { return x.year === Number(parts[0]); });
+      return list.length ? { dk: dk, list: list } : null;
     }
     var lastMonth = new Date(nd.getFullYear(), nd.getMonth() - 1, 1);
     var todayMem = onThisDay(nd.getMonth(), nd.getDate(), nd.getFullYear());
@@ -3010,14 +3224,21 @@
       }).join('') + '</div>';
     }
     // 随机重温：旧线随机抽（优先 7 天前开的）
-    var oldLines = sums.filter(function (x) { return x.firstTs && now - x.firstTs > 7 * 86400000; });
+    var oldLines = sums.filter(function (x) { return !x.estimated && x.firstTs && now - x.firstTs > 7 * 86400000; });
+    if (!oldLines.length) oldLines = sums.filter(function (x) { return !x.estimated; });
     if (!oldLines.length) oldLines = sums;
     var pick = null;
     if (oldLines.length) {
+      ui.memorySeenKeys = ui.memorySeenKeys || [];
       var pk = ui.memoryPickKey;
-      pick = oldLines.filter(function (x) { return (x.avatar + '|' + x.file) === pk; })[0] ||
-        oldLines[Math.floor(Math.random() * oldLines.length)];
-      ui.memoryPickKey = pick.avatar + '|' + pick.file;
+      pick = oldLines.filter(function (x) { return (x.avatar + '|' + x.file) === pk; })[0] || null;
+      if (!pick) {
+        var unseen = oldLines.filter(function (x) { return ui.memorySeenKeys.indexOf(x.avatar + '|' + x.file) < 0; });
+        if (!unseen.length) { ui.memorySeenKeys = []; unseen = oldLines; }
+        pick = unseen[Math.floor(Math.random() * unseen.length)];
+        ui.memoryPickKey = pick.avatar + '|' + pick.file;
+        ui.memorySeenKeys.push(ui.memoryPickKey);
+      }
     }
     var pickHtml = pick
       ? '<div class="td-cover" style="height:170px">' + avatarImg(pick.avatar, pick.charName, 'td-cover-img', 'td-cover-fb') +
@@ -3060,10 +3281,15 @@
       return '<button class="td-heat td-heat-' + lv + (ui.heatDay === d.dk ? ' on' : '') +
         '" data-td-action="heat" data-td-value="' + d.dk + '" title="' + d.dk + ' ' + Math.round(d.mins) + ' 分钟" aria-label="' + d.dk + '"></button>';
     }).join('');
+    ui.heatDaily = daily;
     var heatSel = ui.heatDay ? '<p class="td-sub" id="td-heat-detail">' + esc(ui.heatDay) + ' 陪伴 ' +
-      fmtDur(daily[ui.heatDay] || 0) + '</p>' : '<p class="td-sub" id="td-heat-detail">点一个格子看那天陪了多久。</p>';
+      fmtDur(daily[ui.heatDay] || 0) + ((daily[ui.heatDay] || 0) > 0 ? '' : '，那天没来酒馆') + '</p>'
+      : '<p class="td-sub" id="td-heat-detail">点一个格子看那天陪了多久。</p>';
+    var nearMem = (!todayMem.length && !lastMonthMem.length) ? nearestMemory() : null;
     return '<div class="td-date">回忆</div><div class="td-h1">那年今日</div><div class="td-rule"></div>' +
-      memCards(todayMem, '往年今天还没聊过，看看上月今日吧。') +
+      (todayMem.length ? memCards(todayMem, '')
+        : nearMem ? '<p class="td-sub">往年今天和上月今天都没聊过，先看看最近的回忆日 ' + esc(nearMem.dk) + '：</p>' + memCards(nearMem.list, '')
+        : memCards(todayMem, '往年今天还没聊过，看看上月今日吧。')) +
       '<div class="td-card"><div class="td-card-lab">上月今日</div>' + memCards(lastMonthMem, '上月今天也没聊，回忆还在路上。') + '</div>' +
       '<div class="td-card"><div class="td-card-lab">随机重温一条旧线</div>' + pickHtml +
       '<button class="td-btn td-btn-primary" data-td-action="memory-random" style="margin-top:12px">再抽一条</button></div>' +
@@ -3208,10 +3434,12 @@
         avatarImg(c.avatar, c.name, 'td-line-ava', 'td-line-fb') +
         '<div class="td-rank-main"><div class="td-rank-top"><span class="td-rank-name">' + esc(c.name) + '</span>' +
         '<span class="td-rank-note">' + fmtDur(c.minutes) + ' · ' + c.floors + ' 楼</span></div>' +
-        '<div class="td-rank-track"><div class="td-rank-fill' + (i === 0 ? ' first' : '') + '" style="animation-delay:' + (i * 40) + 'ms;width:' +
+        '<div class="td-rank-track"><div class="td-rank-fill' + (i === 0 ? ' first' : '') + '" style="background:' +
+        ['var(--td-accent2)','var(--td-accent)','var(--td-accent3)','var(--td-gold)'][i % 4] +
+        ';animation-delay:' + (i * 40) + 'ms;width:' +
         Math.max(4, Math.round(c.minutes / maxMin * 100)) + '%"></div></div></div></div>';
     }).join('');
-    var kwColors = ['var(--td-accent2)', 'var(--td-accent)', 'var(--td-gold)'];
+    var kwColors = ['var(--td-accent2)', 'var(--td-accent)', 'var(--td-accent3)', 'var(--td-gold)', 'var(--td-quote)', 'var(--td-sub)'];
     var maxKw = st.keywords.length ? st.keywords[0].count : 1;
     var kw;
     if (settings.theme === 'bluetears' && st.keywords.length) {
@@ -3224,11 +3452,12 @@
       }).join('') + '</div>';
     } else kw = st.keywords.map(function (k, i) {
       var size = 15 + Math.round(((k.score || k.count) / (st.keywords[0].score || maxKw)) * 17);
-      var ctx = k.days > 1 ? '<small class="td-kw-ctx">' + k.days + '天</small>' : '';
-      return '<span title="' + esc((k.topCard ? '最常出现在 ' + k.topCard : '') + (k.days ? ' · 出现 ' + k.days + ' 天' : '')) +
-        '" style="font-size:' + size + 'px;color:' + kwColors[i % 3] + ';animation-delay:' + (i * 45) + 'ms">' + esc(k.word) + ctx + '</span>';
+      var ctx = (k.days > 1 ? k.days + '天' : '') + (k.ctx ? '「' + k.ctx + '」' : (k.topCard ? '· ' + k.topCard : ''));
+      return '<span title="' + esc((k.ctx || '') + (k.topCard ? ' 最常出现在 ' + k.topCard : '') + (k.days ? ' · 出现 ' + k.days + ' 天' : '')) +
+        '" style="font-size:' + size + 'px;color:' + kwColors[i % kwColors.length] + ';animation-delay:' + (i * 45) + 'ms">' + esc(k.word) +
+        (ctx ? '<small class="td-kw-ctx">' + esc(ctx) + '</small>' : '') + '</span>';
     }).join('');
-    var genreColors = ['var(--td-accent2)', 'var(--td-accent)', 'var(--td-gold)', 'var(--td-bar)', 'var(--td-track)'];
+    var genreColors = ['var(--td-accent2)', 'var(--td-accent)', 'var(--td-accent3)', 'var(--td-gold)', 'var(--td-quote)', 'var(--td-bar)', 'var(--td-sub)', 'var(--td-track)'];
     var genreBar = st.genres.map(function (g, i) {
       return '<div style="flex:' + Math.max(g.pct, 2) + ';background:' + genreColors[i % genreColors.length] + '"></div>';
     }).join('');
@@ -3295,6 +3524,14 @@
         '<div class="td-set-desc">已补全 ' + bp.done + '/' + bp.total + ' 条线' +
         (bp.pending ? '，还差 ' + bp.pending + ' 条，空闲时后台每批 100 条慢慢补，关掉面板也会补；没补完前时长含估算' : '，全部补完了，时长是全量算的') +
         '</div></div></div>'; })() +
+      '<div class="td-set-row"><div style="flex:1;min-width:0"><div class="td-set-lab">重新计算所有时间</div>' +
+      '<div class="td-set-desc">觉得时长算得不对就点这个：先把待补的线全部补全，再清掉旧时长缓存、用最新算法对全部线重算。算法：间隔不超过 ' + (settings.gapMin || 60) + ' 分钟算同一段，AI 长回复按生成等待+阅读字数保底，分支复制去重。</div>' +
+      '<div class="td-progress-track" style="margin-top:8px"><div class="td-progress-fill" id="td-recalc-bar" style="width:' +
+      (recalcState.total ? Math.round(recalcState.done / recalcState.total * 100) : 0) + '%"></div></div>' +
+      '<div class="td-set-desc" id="td-recalc-progress">' + esc(recalcState.message || '还没重新计算过') + '</div></div>' +
+      (recalcState.running
+        ? '<button class="td-btn" data-td-action="recalc-stop">停止</button>'
+        : '<button class="td-btn td-btn-primary" data-td-action="recalc-times">重新计算</button>') + '</div>' +
       '<div class="td-set-row"><div><div class="td-set-lab">重新扫描聊天记录</div><div class="td-set-desc">只扫有变化的，旧结果保留</div></div>' +
       '<button class="td-btn" data-td-action="rescan">重新扫描</button></div>' +
       '<div class="td-set-row"><div><div class="td-set-lab">清除本地缓存</div><div class="td-set-desc">下次打开重新全量扫描</div></div>' +
@@ -3588,8 +3825,15 @@
         clearCacheStore();
         toast('缓存已清除，正在重新扫描');
         scanState.lastRun = 0; maybeScan();
+      } else if (action === 'recalc-times') {
+        toast('开始重新计算所有时间，先补全再重算');
+        recalculateAllTimes().then(function () { if (ui.open) renderBody(); });
+        renderBody();
+      } else if (action === 'recalc-stop') {
+        recalcState.stop = true; scanState.stop = true; backfillPaused = true; cancelIdleBackfill();
+        toast('正在停止重新计算，已算的都存好了');
       } else if (action === 'stop-scan') {
-        scanState.stop = true; backfillPaused = true; cancelIdleBackfill();
+        scanState.stop = true; recalcState.stop = true; backfillPaused = true; cancelIdleBackfill();
         toast('正在停止，已扫的都存好了');
       } else if (action === 'pk-name') {
         var nameEl = doc.getElementById(btn.getAttribute('data-td-value') === 'settings' ? 'td-pk-name-settings' : 'td-pk-name');
@@ -3597,7 +3841,7 @@
       } else if (action === 'pk-copy') {
         var codeEl = doc.getElementById('td-pk-code');
         var codeText = codeEl ? codeEl.value : '';
-        var doneCopy = function () { toast('PK 码已复制，发给朋友吧'); };
+        var doneCopy = function () { toast('PK 码已复制，发给朋友吧'); var n = doc.getElementById('td-pk-copy-note'); if (n) n.textContent = '已复制，去发给朋友吧'; };
         if (hostWin.navigator && hostWin.navigator.clipboard && hostWin.navigator.clipboard.writeText) {
           hostWin.navigator.clipboard.writeText(codeText).then(doneCopy, function () {
             if (codeEl) { codeEl.select(); } toast('自动复制没成功，长按上面的码手动复制');
@@ -3645,10 +3889,21 @@
             .then(function () { pkAutoState.refreshing = false; if (ui.open && ui.page === 'overview') renderBody(); });
         }
       } else if (action === 'memory-random') {
-      ui.memoryPickKey = ''; renderBody();
-    } else if (action === 'heat') {
-      ui.heatDay = btn.getAttribute('data-td-value'); renderBody();
-    } else if (action === 'update') {
+        ui.memorySeenKeys = ui.memorySeenKeys || [];
+        if (ui.memoryPickKey && ui.memorySeenKeys.indexOf(ui.memoryPickKey) < 0) ui.memorySeenKeys.push(ui.memoryPickKey);
+        ui.memoryPickKey = ''; renderBody(); // seen 列表保证不重复抽到同一条，抽完一轮才重置
+      } else if (action === 'heat') {
+        ui.heatDay = btn.getAttribute('data-td-value');
+        // 即时反馈：只更新选中格和详情，不整页重渲染，滚动位置不动
+        var heatBox = doc.getElementById('td-heatmap');
+        if (heatBox) heatBox.querySelectorAll('.td-heat').forEach(function (c) {
+          c.classList.toggle('on', c.getAttribute('data-td-value') === ui.heatDay);
+        });
+        var heatDetail = doc.getElementById('td-heat-detail');
+        var heatMins = (ui.heatDaily || {})[ui.heatDay] || 0;
+        if (heatDetail) heatDetail.textContent = ui.heatDay + ' 陪伴 ' + fmtDur(heatMins) + (heatMins > 0 ? '' : '，那天没来酒馆');
+        else renderBody();
+      } else if (action === 'update') {
         doUpdate(btn);
       }
     } catch (err) {
@@ -3807,7 +4062,7 @@
       getLog: function () { return logLines.slice(); },
       estimateGenres: estimateGenres, gachaTagsFor: gachaTagsFor, gachaInfoFor: gachaInfoFor,
       normalizeModel: normalizeModel, extractModel: extractModel, extractModelDetail: extractModelDetail, cleanModelName: cleanModelName, computeSleep: computeSleep, computeModels: computeModels,
-      parseListResponse2: parseListResponse, computeRankTier: computeRankTier, encodePk: encodePk, decodePk: decodePk, pkLeaderboard: pkLeaderboard, pkReportPayload: pkReportPayload, renderPkBoardRows: renderPkBoardRows, renderMemory: renderMemory, renamePk: renamePk, DEFAULT_PK_SERVER: DEFAULT_PK_SERVER, loadPk: loadPk, reportPkAuto: reportPkAuto, fetchPkBoard: fetchPkBoard, getPkAutoState: function () { return pkAutoState; }, resetPkAutoThrottle: resetPkAutoThrottle, shapeFingerprint: shapeFingerprint, availableYears: availableYears, rangeBounds: rangeBounds,
+      parseListResponse2: parseListResponse, computeRankTier: computeRankTier, encodePk: encodePk, decodePk: decodePk, pkLeaderboard: pkLeaderboard, pkReportPayload: pkReportPayload, renderPkBoardRows: renderPkBoardRows, renderMemory: renderMemory, tierLadderHtml: tierLadderHtml, renderPk: renderPk, recalculateAllTimes: recalculateAllTimes, getRecalcState: function () { return recalcState; }, kwWeight: kwWeight, renamePk: renamePk, DEFAULT_PK_SERVER: DEFAULT_PK_SERVER, loadPk: loadPk, reportPkAuto: reportPkAuto, fetchPkBoard: fetchPkBoard, getPkAutoState: function () { return pkAutoState; }, resetPkAutoThrottle: resetPkAutoThrottle, shapeFingerprint: shapeFingerprint, availableYears: availableYears, rangeBounds: rangeBounds,
       readGachaSummaries: readGachaSummaries, nameFragments: nameFragments, isBadKeyword: isBadKeyword,
       gachaDiagText: gachaDiagText, getGachaDiag: function () { return gachaCache.diag; },
       cacheReady: cacheReady, getCacheStore: function () { return cacheStore; },
