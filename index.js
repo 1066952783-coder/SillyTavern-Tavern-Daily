@@ -1,7 +1,7 @@
 /* 酒馆日报加载头：优先用「单独更新」缓存下来的更新版本，
  * 缓存比本体旧就丢弃；本体代码在下面，缓存版更新时本体会自停让位。 */
 (function () {
-  var EMBEDDED = '0.2.6';
+  var EMBEDDED = '0.2.7';
   function verCmp(a, b) {
     var x = String(a).split('.').map(Number), y = String(b).split('.').map(Number);
     for (var i = 0; i < 3; i++) { if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) - (y[i] || 0); }
@@ -25,7 +25,7 @@
   } catch (e) {}
 })();
 
-/* 酒馆日报 v0.2.6
+/* 酒馆日报 v0.2.7
  * 像年度总结一样看自己在酒馆的日子：几点在聊、和哪张卡聊、聊了多久、
  * 推进了几条剧情线、关键词、题材占比、称号。
  * 日/周/月/年四档，八套美化主题。
@@ -35,14 +35,14 @@
  */
 (function () {
   'use strict';
-  var VERSION = '0.2.6';
+  var VERSION = '0.2.7';
   var DEFAULT_PK_SERVER = 'https://tavern-pk.mary123456abcat.workers.dev'; // 官方榜（公开地址）
   var SUMMARY_SCHEMA = 4; // 摘要结构版本：升级不触发全量补扫，缺字段用默认值
   var SCAN_FETCH_LIMIT = 300; // 首次/补扫单次最多拉全文条数，防 1643 条线卡死
   var SCAN_RECENT_DAYS = 90; // 常规扫描只拉近 90 天有活动的线全文
   var BACKFILL_BATCH = 150; // 待补线后台每批上限，空闲分批补完不卡
   var BACKFILL_FAIL_MAX = 2; // 同一条线连续读失败这么多次就先跳过，不堵后面的线
-  var CHANGELOG = 'v0.2.6：排行榜同步提速（小圈子使用）：自动上报节流 2 分钟、今日变化至少 2 分钟才报（累计变化 10 分钟也报，改名/开关立即），榜单缓存 30 秒，手动刷新间隔 10 秒；额度文案按约 20 人估算，免费额度够用，超了暂停不收费。';
+  var CHANGELOG = 'v0.2.7：修复排行领奖台文字溢出，时长与楼层分两行；设置页加扫描日志，跳过原因写清。';
   var REPO = '1066952783-coder/SillyTavern-Tavern-Daily';
   var SETTINGS_KEY = 'tavern_daily_settings_v1';
   var CACHE_KEY = 'tavern_daily_cache_v2';
@@ -1102,7 +1102,8 @@
       var gained = done - backfillRate.startDone;
       backfillRate.etaSec = gained > 0 && elapsed > 2 ? Math.round((pending - stuck) / (gained / elapsed)) : 0;
     }
-    return { done: done, total: total, pending: pending, stuck: stuck, etaSec: backfillRate.etaSec };
+    var rate = 0; if (backfillRate.startAt) { var el2 = (Date.now() - backfillRate.startAt) / 1000; var gn = done - backfillRate.startDone; if (gn > 0 && el2 > 2) rate = Math.round(gn / el2 * 60); }
+    return { done: done, total: total, pending: pending, stuck: stuck, etaSec: backfillRate.etaSec, ratePerMin: rate };
   }
   function fmtEta(sec) {
     if (!sec || sec < 5) return '';
@@ -2540,6 +2541,11 @@
       '.td-ring-bg{stroke:var(--td-track)}',
       '.td-ring-fg{stroke:var(--td-accent);stroke-linecap:round;transition:stroke-dashoffset .35s ease-out}',
       '#td-modal[data-td-theme="mist"] .td-card,#td-modal[data-td-theme="mist"] .td-line-card,#td-modal[data-td-theme="mist"] .td-peak{box-shadow:inset 0 1px 0 rgba(255,255,255,.8),var(--td-shadow)}',
+      '#td-modal[data-td-theme="night"] .td-card,#td-modal[data-td-theme="night"] .td-line-card,#td-modal[data-td-theme="night"] .td-set-list,#td-modal[data-td-theme="night"] .td-progress{background:linear-gradient(180deg,#2b2620,#241f1a);border:1px solid #55483a;box-shadow:0 6px 20px rgba(0,0,0,.45),inset 0 1px 0 rgba(217,185,120,.14)}',
+      '#td-modal[data-td-theme="night"] .td-h1,#td-modal[data-td-theme="night"] .td-title{color:#f5ecd9}',
+      '#td-modal[data-td-theme="night"] .td-progress-fill,#td-modal[data-td-theme="night"] .td-top-progress-fill{background:linear-gradient(90deg,#c9a86a,#e8cf96)}',
+      '#td-modal[data-td-theme="night"] .td-progress-track{background:#3a332a}',
+      '#td-modal[data-td-theme="night"] .td-btn-primary{background:#c9a86a;color:#211a12;border-color:#c9a86a}',
       '#td-modal[data-td-theme="sakura"] .td-pill{border:1.5px solid rgba(255,255,255,.85)}',
       '#td-modal[data-td-theme="sakura"] .td-chip{transform:rotate(-.6deg)}',
       '#td-modal[data-td-theme="celadon"] .td-line-card{border-left:3px solid var(--td-accent)}',
@@ -2782,14 +2788,15 @@
       '.td-top-progress{position:sticky;top:0;z-index:5;height:5px;border-radius:3px;background:var(--td-track);overflow:hidden;margin:0 0 10px}',
       '.td-top-progress-fill{height:100%;width:100%;transform-origin:left;border-radius:3px;background:linear-gradient(90deg,var(--td-accent),var(--td-accent2));transition:transform .35s ease-out}',
       '.td-podium{display:flex;align-items:flex-end;gap:10px;margin-top:14px}',
-      '.td-podium-col{flex:1;min-width:0;text-align:center;background:var(--td-surface);border:1px solid var(--td-line);border-radius:var(--td-radius);padding:12px 6px 14px;box-shadow:var(--td-shadow)}',
+      '.td-podium-col{flex:1;min-width:0;overflow:hidden;box-sizing:border-box;text-align:center;background:var(--td-surface);border:1px solid var(--td-line);border-radius:var(--td-radius);padding:12px 6px 14px;box-shadow:var(--td-shadow)}',
       '.td-podium-col.first{padding-top:18px;border-color:var(--td-gold);background:linear-gradient(180deg,var(--td-peak-bg),var(--td-surface))}',
       '.td-podium-medal{width:36px;height:36px;border-radius:50%;display:flex;align-items:center;justify-content:center;margin:0 auto;font-family:var(--td-font-title);font-size:17px;font-weight:700}',
       '.td-podium-col.first .td-podium-medal{width:44px;height:44px;font-size:20px}',
       '.td-podium-ava{width:56px;height:56px;border-radius:50%;object-fit:cover;object-position:50% 18%;border:2px solid var(--td-gold);display:block;margin:4px auto 0}',
       '.td-podium-fb{display:none;width:56px;height:56px;border-radius:50%;background:var(--td-chip);align-items:center;justify-content:center;font-size:22px;font-weight:700;margin:4px auto 0}',
       '.td-podium-name{font-weight:700;font-size:15px;margin-top:7px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}',
-      '.td-podium-dur{color:var(--td-sub);font-size:12.5px;margin-top:2px;white-space:nowrap}',
+      '.td-podium-dur{color:var(--td-sub);font-size:12px;line-height:1.45;margin-top:3px;white-space:normal;word-break:keep-all;overflow-wrap:break-word}',
+      '.td-podium-floors{color:var(--td-sub);font-size:11.5px;line-height:1.4;white-space:nowrap}',
       '.td-sleep-head{display:flex;align-items:center;justify-content:space-between;margin-top:22px}',
       '.td-heat{border-radius:50%}',
       '.td-set-group{margin-top:20px}',
@@ -2811,7 +2818,7 @@
       '#td-modal[data-td-theme="nocturne"]{--td-bg:#fdf3f7;--td-surface:#ffffff;--td-ink:#3d2430;--td-sub:#6f4a5a;--td-line:#ecd3dd;--td-accent:#c95d8d;--td-accent2:#e39a63;--td-accent3:#7fb8a4;--td-gold:#c79a3f;--td-chip:#fbe9f0;--td-bar:#efc3d4;--td-track:#f5e3ea;--td-peak-bg:#fff6ef;--td-quote:#9c4a6d;--td-radius:24px;--td-border-style:solid;--td-shadow:0 3px 14px rgba(180,105,140,.08);--td-seg-bg:#f7e7ee;--td-seg-on:#ffffff;--td-deco:#d98bab;--td-font-title:"Noto Serif SC","Songti SC",serif}',
       '#td-modal[data-td-theme="mist"]{--td-bg:#d7e7f3;--td-surface:#ffffff;--td-ink:#10263a;--td-sub:#2b465e;--td-line:#8fb2cb;--td-accent:#2f6da3;--td-accent2:#e58a6d;--td-accent3:#58a88f;--td-gold:#8a7a4a;--td-chip:#dcebf5;--td-bar:#a9c8e0;--td-track:#d7e6f2;--td-peak-bg:#fdeee7;--td-quote:#33566f;--td-radius:20px;--td-border-style:solid;--td-shadow:0 2px 10px rgba(50,90,130,.12);--td-seg-bg:#bcd4e8;--td-seg-on:#ffffff;--td-deco:#4a90c4;--td-font-title:"Noto Serif SC","Songti SC",serif}',
       '#td-modal[data-td-theme="sakura"]{--td-bg:#fbe7ee;--td-surface:#ffffff;--td-ink:#3d1f2a;--td-sub:#6d3549;--td-line:#d99ab2;--td-accent:#b84f78;--td-accent2:#d97b9c;--td-accent3:#5da88c;--td-gold:#b98a4a;--td-chip:#f7dbe4;--td-bar:#eeb9cb;--td-track:#f3d3de;--td-peak-bg:#fdeef3;--td-quote:#8a3f5c;--td-radius:20px;--td-border-style:solid;--td-shadow:0 2px 12px rgba(160,80,115,.14);--td-seg-bg:#f3d3de;--td-seg-on:#ffffff;--td-deco:#d97b9c;--td-font-title:"Noto Serif SC","Songti SC",serif}',
-      '#td-modal[data-td-theme="night"]{--td-bg:#211e1b;--td-surface:#2b2723;--td-ink:#f0e7d8;--td-sub:#cdbb9c;--td-line:#4a4238;--td-accent:#c9a86a;--td-accent2:#db8a6d;--td-accent3:#6fae9d;--td-gold:#d9b978;--td-chip:#38322b;--td-bar:#5a4f3e;--td-track:#38322b;--td-peak-bg:#3a2f22;--td-quote:#d3bd93;--td-radius:18px;--td-border-style:solid;--td-shadow:0 4px 18px rgba(0,0,0,.35);--td-seg-bg:#332e29;--td-seg-on:#4a4238;--td-deco:#c9a86a;--td-font-title:"Noto Serif SC","Songti SC",serif}',
+      '#td-modal[data-td-theme="night"]{--td-bg:#171512;--td-surface:#26221d;--td-ink:#f5ecd9;--td-sub:#d8c6a4;--td-line:#55483a;--td-accent:#c9a86a;--td-accent2:#db8a6d;--td-accent3:#6fae9d;--td-gold:#d9b978;--td-chip:#332c24;--td-bar:#6b5a40;--td-track:#3a332a;--td-peak-bg:#3d3020;--td-quote:#d3bd93;--td-radius:18px;--td-border-style:solid;--td-shadow:0 4px 18px rgba(0,0,0,.35);--td-seg-bg:#332e29;--td-seg-on:#4a4238;--td-deco:#c9a86a;--td-font-title:"Noto Serif SC","Songti SC",serif}',
       '#td-modal[data-td-theme="celadon"]{--td-bg:#e9eedd;--td-surface:#fffdf4;--td-ink:#22332a;--td-sub:#46584a;--td-line:#b3c29c;--td-accent:#4f8271;--td-accent2:#bb4f3a;--td-accent3:#c99a3f;--td-gold:#a98f57;--td-chip:#e2ead2;--td-bar:#c9dcbc;--td-track:#e6e8d2;--td-peak-bg:#f7e9dc;--td-quote:#546a5b;--td-radius:14px;--td-border-style:solid;--td-shadow:0 2px 12px rgba(90,110,85,.1);--td-seg-bg:#e6e8d2;--td-seg-on:#fdfbf3;--td-deco:#bb4f3a;--td-font-title:"Noto Serif SC","Songti SC","SimSun",serif}',
       '#td-modal[data-td-theme="peach"]{--td-bg:#fff0e2;--td-surface:#ffffff;--td-ink:#3c2a20;--td-sub:#6f5040;--td-line:#eda87e;--td-accent:#3d9b7a;--td-accent2:#e8784f;--td-accent3:#d97b9c;--td-gold:#c9933f;--td-chip:#fde3d2;--td-bar:#f7cdb2;--td-track:#fde6d4;--td-peak-bg:#fff0e2;--td-quote:#a85f3f;--td-radius:24px;--td-border-style:solid;--td-shadow:0 3px 16px rgba(220,140,95,.13);--td-seg-bg:#fde6d4;--td-seg-on:#ffffff;--td-deco:#e8784f;--td-font-title:"Noto Serif SC","Songti SC",serif}',
       '#td-modal[data-td-theme="bluetears"]{--td-bg:#e8efec;--td-surface:#ffffff;--td-ink:#0f2c47;--td-sub:#38546e;--td-line:#b9c8bd;--td-accent:#14507f;--td-accent2:#2e7bab;--td-accent3:#e58a6d;--td-gold:#c9a86a;--td-chip:#d8e5ec;--td-bar:#a9c8de;--td-track:#d8e2da;--td-peak-bg:#fdeee7;--td-quote:#3d6079;--td-radius:16px;--td-border-style:solid;--td-shadow:0 2px 14px rgba(30,60,90,.1);--td-seg-bg:#d8e2da;--td-seg-on:#ffffff;--td-deco:#7fb2d9;--td-font-title:"Noto Serif SC","Songti SC",serif}',
@@ -2965,7 +2972,7 @@
     }
     ui.open = false;
     if (forced && wasOpen) showForceExitToast();
-    if (!forced && wasOpen) scheduleIdleBackfill(1500); // 关掉面板后空闲继续补
+    if (!forced && wasOpen) scheduleIdleBackfill(6000); // 关掉面板后空闲继续补
   }
   var RANGE_LABEL = { day: '今日', week: '本周', month: '本月', year: '今年' };
   function rangeLabel() {
@@ -3790,7 +3797,7 @@
           '<span class="td-podium-medal ' + ['td-medal-gold', 'td-medal-silver', 'td-medal-bronze'][idx] + '">' + (idx + 1) + '</span>' +
           avatarImg(c.avatar, c.name, 'td-podium-ava', 'td-podium-fb') +
           '<div class="td-podium-name">' + esc(c.name) + '</div>' +
-          '<div class="td-podium-dur">' + fmtDur(c.minutes) + ' · ' + c.floors + ' 楼</div></div>';
+          '<div class="td-podium-dur">' + fmtDur(c.minutes) + '</div><div class="td-podium-floors">' + c.floors + ' 楼</div></div>';
       }).join('') + '</div>';
     }
     return '<div class="td-date">排行与关键词</div>' +
@@ -3886,10 +3893,18 @@
         row('单独更新酒馆日报', '当前 v' + VERSION + (ui.updateAvailable ? '，有新版 v' + ui.updateAvailable : ''),
           '<button class="td-btn td-btn-primary" data-td-action="update">单独更新</button>') +
         row('扫描诊断', esc(scanState.summary || '还没扫过，打开面板会自动扫'), '')) +
+      group('扫描日志',
+        row('最近扫描时间', scanState.lastRun ? new Date(scanState.lastRun).toLocaleString() : '还没扫过', '') +
+        row('发现线数', String(scanState.found || 0) + ' 条', '') +
+        row('没变跳过', String(scanState.unchanged || 0) + ' 条（指纹相同=没变化，不用重读，不是漏扫）', '') +
+        row('实际读取', String(scanState.readOk || 0) + ' 条', '') +
+        row('失败/跳过', '读失败 ' + (scanState.readFail || 0) + ' 条 · 连续失败先跳过 ' + bp.stuck + ' 条 · 分支副本 ' + (scanState.branchDup || 0) + ' 条', '') +
+        row('补全进度', esc(backfillText(bp)) + ' · 已补 ' + bp.done + ' / 待补 ' + bp.pending + ' / 失败跳过 ' + bp.stuck + (bp.ratePerMin ? ' · 约 ' + bp.ratePerMin + ' 条/分钟' : ''), '') +
+        '<div class="td-set-row td-set-col"><details><summary class="td-set-lab">每步日志（最近 30 条，点开看）</summary>' +
+        '<div class="td-log" id="td-log">' + esc(logLines.slice(-30).join('\n')) + '</div></details></div>') +
       howHtml() +
       '<p class="td-sub" style="margin-top:14px">' + esc(CHANGELOG) + '</p>' +
-      '<p class="td-sub">全部数据只存在你自己的浏览器里，不上传。陪伴时长是按消息间隔估算的，在线时长从安装后开始真实记录。</p>' +
-      '<div class="td-log" id="td-log">' + esc(logLines.join('\n')) + '</div>';
+      '<p class="td-sub">全部数据只存在你自己的浏览器里，不上传。陪伴时长是按消息间隔估算的，在线时长从安装后开始真实记录。</p>';
   }
 
   function motionAllowed() {
@@ -3995,7 +4010,7 @@
     if (scanState.total > 0) {
       return '正在更新最近的聊天记录 ' + scanState.done + '/' + scanState.total +
         (scanState.route === '逐卡列表回退' ? ' 张卡' : ' 条线') +
-        (scanState.found ? '（共发现 ' + scanState.found + ' 条，没变的 ' + scanState.unchanged + ' 条已跳过）' : '');
+        (scanState.found ? '（共发现 ' + scanState.found + ' 条，没变的 ' + scanState.unchanged + ' 条已跳过，跳过=指纹相同没变化不用重读）' : '');
     }
     return '正在更新最近的聊天记录…';
   }
@@ -4017,6 +4032,14 @@
     if (pctEl) pctEl.textContent = scanState.total ? pct + '%' : '…';
     var txtEl = doc.getElementById('td-scan-text');
     if (txtEl && scanState.running) txtEl.textContent = scanText();
+    var barEl = doc.getElementById('td-scan-bar');
+    if (barEl) barEl.style.width = pct + '%';
+    var slogEl = doc.getElementById('td-scan-log');
+    if (slogEl) slogEl.textContent = logLines.slice(-5).join('\n');
+    var countsEl = doc.getElementById('td-scan-counts');
+    if (countsEl) countsEl.textContent = '发现 ' + scanState.found + ' 条 · 没变跳过 ' + scanState.unchanged + ' 条 · 已读取 ' + scanState.readOk + ' 条';
+    var cntEl = doc.getElementById('td-scan-count');
+    if (cntEl) cntEl.textContent = '已处理 ' + scanState.done + '/' + (scanState.total || '…') + ' · ' + pct + '%';
     var fg = doc.getElementById('td-scan-ring');
     if (fg) fg.setAttribute('stroke-dashoffset', (2 * Math.PI * 26 * (1 - pct / 100)).toFixed(1));
     var bp = backfillProgress();
@@ -4026,7 +4049,8 @@
     var bpTxt = doc.getElementById('td-backfill-text');
     if (bpTxt) bpTxt.textContent = backfillText(bp);
     var bpMini = doc.getElementById('td-backfill-progress');
-    if (bpMini) bpMini.textContent = '补全 ' + bp.done + '/' + bp.total + ' · ' + bpPct + '%' + fmtEta(bp.etaSec) + (bp.stuck ? ' · ' + bp.stuck + ' 条读失败先跳过' : '');
+    if (bpMini) bpMini.textContent = '补全 ' + bp.done + '/' + bp.total + ' · ' + bpPct + '%' + fmtEta(bp.etaSec) + (bp.ratePerMin ? ' · 约 ' + bp.ratePerMin + ' 条/分钟' : '') + (bp.stuck ? ' · ' + bp.stuck + ' 条读失败先跳过' : '');
+    var bpTopBar = doc.getElementById('td-backfill-top-bar'); if (bpTopBar) bpTopBar.style.width = bpPct + '%';
   }
   function backfillText(bp) {
     return '已补全 ' + bp.done + '/' + bp.total + ' 条线（' + (bp.total ? Math.round(bp.done / bp.total * 100) : 100) + '%）' +
@@ -4047,9 +4071,12 @@
       return '<div class="td-scan-error" id="td-scan-error"><div id="td-scan-text">' + esc(scanState.error) + '</div>' +
         backfillLine + '<button class="td-btn td-btn-primary" data-td-action="scan-retry" style="margin-top:8px">重试更新</button></div>';
     }
-    if (!scanState.running) return bp.pending ? topProgressHtml() + '<div class="td-scan-mini" id="td-scan-mini"><span id="td-backfill-progress">补全 ' + bp.done + '/' + bp.total + ' · ' + (bp.total ? Math.round(bp.done / bp.total * 100) : 100) + '%</span></div>' : '';
+    if (!scanState.running) return bp.pending ? topProgressHtml() + '<div class="td-scan-mini" id="td-scan-mini"><span id="td-backfill-progress">补全 ' + bp.done + '/' + bp.total + ' · ' + (bp.total ? Math.round(bp.done / bp.total * 100) : 100) + '%' + fmtEta(bp.etaSec) + (bp.ratePerMin ? ' · 约 ' + bp.ratePerMin + ' 条/分钟' : '') + '</span>' +
+      '<span class="td-progress-track td-scan-track" style="flex:1;min-width:60px"><span class="td-progress-fill" id="td-backfill-top-bar" style="display:block;width:' + (bp.total ? Math.round(bp.done / bp.total * 100) : 100) + '%"></span></span></div>' : '';
     if (scanState.silent || !scanState.showCard) {
       return topProgressHtml() + '<div class="td-scan-mini" id="td-scan-mini"><span id="td-scan-text">' + esc(scanText()) + '</span>' +
+        '<span class="td-progress-track td-scan-track" style="flex:1;min-width:60px"><span class="td-progress-fill" id="td-scan-bar" style="display:block;width:' + scanPct() + '%"></span></span>' +
+        '<span id="td-scan-count">' + scanState.done + '/' + (scanState.total || '…') + ' · ' + scanPct() + '%</span>' +
         (bp.pending ? '<span id="td-backfill-progress">补全 ' + bp.done + '/' + bp.total + ' · ' + (bp.total ? Math.round(bp.done / bp.total * 100) : 100) + '%</span>' : '') + '</div>';
     }
     var pct = scanState.total ? Math.round(scanState.done / scanState.total * 100) : 0;
@@ -4061,10 +4088,14 @@
       '<circle class="td-ring-bg" cx="32" cy="32" r="26"></circle>' +
       '<circle class="td-ring-fg" id="td-scan-ring" cx="32" cy="32" r="26" stroke-dasharray="' + circ.toFixed(1) + '" stroke-dashoffset="' + off.toFixed(1) + '"></circle></svg>' +
       '<span id="td-scan-pct" style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-weight:700;font-size:15px">' + (scanState.total ? pct + '%' : '…') + '</span></span>' +
-      '<span><div id="td-scan-text">' + esc(scanText()) + '</div>' +
+      '<span style="flex:1;min-width:0"><div id="td-scan-text">' + esc(scanText()) + '</div>' +
+      '<div class="td-progress-track td-scan-track"><div class="td-progress-fill" id="td-scan-bar" style="width:' + pct + '%"></div></div>' +
+      '<div class="td-sub" id="td-scan-count">已处理 ' + scanState.done + '/' + (scanState.total || '…') + ' · ' + pct + '%</div>' +
+      '<div class="td-sub" id="td-scan-counts">发现 ' + scanState.found + ' 条 · 没变跳过 ' + scanState.unchanged + ' 条 · 已读取 ' + scanState.readOk + ' 条</div>' +
       '<div class="td-sub">已更新 ' + scanState.lines + ' 条线，扫过的都存好了，中途停下也没事。' +
       (scanState.firstScan ? '第一次扫会慢一点，扫完存好以后秒开。' : '') + '</div>' +
       backfillLine +
+      '<div class="td-log" id="td-scan-log" style="margin-top:10px;max-height:96px">' + esc(logLines.slice(-5).join('\n')) + '</div>' +
       '<button class="td-btn" data-td-action="stop-scan" style="margin-top:8px">停止扫描</button></span></div></div>';
   }
   function syncNav() {
@@ -4141,7 +4172,7 @@
     overlay.addEventListener('dblclick', function (e) { if (e.target === overlay) forceClosePanel(); });
     overlay.addEventListener('click', onPanelClick, true);
     backfillPaused = false;
-    maybeScan(); // 先启动扫描，免得 PK 在数据扫完前上报个 0
+    maybeScan({ force: true, silent: false, showCard: true }); // 一进去先扫描聊天记录，卡片可见，扫完自动收起
     maybeBackfillPending(); // 待补线后台补全（扫描中会排队）
     renderBody();
     loadPkBoardUi(); // 打开即拉榜，不等扫描
@@ -4425,6 +4456,19 @@
   }, 8000);
   timers.push(patrol);
   ensureEntry();
+  // 加载后自动后台补全：不用打开面板，酒馆开着就低并发慢慢补，进度存缓存
+  var autoBackfillStarted = false;
+  try {
+    waitCacheReady().then(function () {
+      ensureCacheShape();
+      var pend = Object.keys(cache.pending || {}).length;
+      if (pend && !destroyed) {
+        autoBackfillStarted = true;
+        log('后台自动补全已启动：待补 ' + pend + ' 条线，不用打开面板，关面板也继续补');
+        scheduleIdleBackfill(6000);
+      }
+    }).catch(function () {});
+  } catch (e) {}
   // 酒馆助手脚本按钮（如果有）
   try {
     if (typeof getButtonEvent === 'function' && typeof eventOn === 'function') {
@@ -4471,7 +4515,7 @@
       fpMatches: fpMatches, summaryNeedsUpgrade: summaryNeedsUpgrade, normalizeSummaryDefaults: normalizeSummaryDefaults,
       selectFetchJobs: selectFetchJobs, scanPendingBackfill: scanPendingBackfill, itemLastTs: itemLastTs,
       SCAN_FETCH_LIMIT: SCAN_FETCH_LIMIT, BACKFILL_BATCH: BACKFILL_BATCH, floorMinutes: floorMinutes, tupleFloor: tupleFloor, backfillProgress: backfillProgress, scheduleIdleBackfill: scheduleIdleBackfill, resetPendingFails: resetPendingFails, fmtEta: fmtEta, myPkData: myPkData, PK_REPORT_GAP: PK_REPORT_GAP, PK_BOARD_CACHE: PK_BOARD_CACHE, PK_MANUAL_REFRESH_GAP: PK_MANUAL_REFRESH_GAP, parseTs: parseTs,
-      getPerfState: function () { return perfState; },
+      getPerfState: function () { return perfState; }, getAutoBackfillStarted: function () { return autoBackfillStarted; },
       resetPerfState: function () {
         perfState = { maxSliceMs: 0, maxRenderMs: 0, maxOpenMs: 0, maxComputeMs: 0, yields: 0, deferredChunks: 0 };
       }
