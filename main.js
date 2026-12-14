@@ -1,4 +1,4 @@
-/* 酒馆日报 v0.2.5
+/* 酒馆日报 v0.2.6
  * 像年度总结一样看自己在酒馆的日子：几点在聊、和哪张卡聊、聊了多久、
  * 推进了几条剧情线、关键词、题材占比、称号。
  * 日/周/月/年四档，八套美化主题。
@@ -8,14 +8,14 @@
  */
 (function () {
   'use strict';
-  var VERSION = '0.2.5';
+  var VERSION = '0.2.6';
   var DEFAULT_PK_SERVER = 'https://tavern-pk.mary123456abcat.workers.dev'; // 官方榜（公开地址）
   var SUMMARY_SCHEMA = 4; // 摘要结构版本：升级不触发全量补扫，缺字段用默认值
   var SCAN_FETCH_LIMIT = 300; // 首次/补扫单次最多拉全文条数，防 1643 条线卡死
   var SCAN_RECENT_DAYS = 90; // 常规扫描只拉近 90 天有活动的线全文
   var BACKFILL_BATCH = 150; // 待补线后台每批上限，空闲分批补完不卡
   var BACKFILL_FAIL_MAX = 2; // 同一条线连续读失败这么多次就先跳过，不堵后面的线
-  var CHANGELOG = 'v0.2.5：UI 推倒重做干净高级版，去掉全部贴图装饰，纯 CSS 清新浅色白卡细边柔影，奖牌 CSS 金银铜圆、段位 CSS 流体球，八主题只留配色+招牌小元素；修榜单差值重叠、昵称截断、最近角色竖排；设置真单列一条条；扫描补全提速：并发批次优化、失败线跳过不堵、进度条百分比预计剩余、补全完成提示、时长随补全实时更新。';
+  var CHANGELOG = 'v0.2.6：排行榜同步提速（小圈子使用）：自动上报节流 2 分钟、今日变化至少 2 分钟才报（累计变化 10 分钟也报，改名/开关立即），榜单缓存 30 秒，手动刷新间隔 10 秒；额度文案按约 20 人估算，免费额度够用，超了暂停不收费。';
   var REPO = '1066952783-coder/SillyTavern-Tavern-Daily';
   var SETTINGS_KEY = 'tavern_daily_settings_v1';
   var CACHE_KEY = 'tavern_daily_cache_v2';
@@ -3116,8 +3116,9 @@
     boardRange: 'today', boardRows: null, boardChampion: null, boardError: '', boardLoading: false,
     boardCache: {}, boardChampionCache: {}, boardFetchedAt: {}, lastManualRefresh: 0, refreshing: false
   };
-  var PK_REPORT_GAP = 10 * 60000; // 省 KV 写额度：自动上报最多每 10 分钟一次
-  var PK_BOARD_CACHE = 2 * 60000; // 榜单缓存 2 分钟（读额度宽裕）
+  var PK_REPORT_GAP = 2 * 60000; // 小圈子使用：自动上报最多每 2 分钟一次
+  var PK_BOARD_CACHE = 30000; // 榜单缓存 30 秒（读额度宽裕）
+  var PK_MANUAL_REFRESH_GAP = 10000; // 手动刷新间隔 10 秒
   function resetPkAutoThrottle() {
     pkAutoState.lastReport = 0; pkAutoState.lastReportToday = null; pkAutoState.lastReportTotal = null; pkAutoState.lastReportDate = '';
     pkAutoState.boardRows = null; pkAutoState.boardChampion = null;
@@ -3156,7 +3157,7 @@
     // 今日分钟没怎么变就不上报，省 KV 写额度；新的一天照常上报
     if (pkAutoState.lastReportDate === payload.date && pkAutoState.lastReportToday != null &&
         Math.abs(payload.today - pkAutoState.lastReportToday) < 2 &&
-        Math.abs(payload.total - (pkAutoState.lastReportTotal == null ? payload.total : pkAutoState.lastReportTotal)) < 30) return Promise.resolve(false);
+        Math.abs(payload.total - (pkAutoState.lastReportTotal == null ? payload.total : pkAutoState.lastReportTotal)) < 10) return Promise.resolve(false);
     pkAutoState.lastReport = now;
     return pkFetch(pkServerBase() + '/report', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -3309,7 +3310,7 @@
             ' <a href="' + esc(pkServerBase()) + '/" target="_blank" rel="noopener" style="color:var(--td-accent);font-weight:600;margin-left:6px">在浏览器打开榜单</a>'
           : '正在拉榜单…（不用等扫描，看榜和扫描互不影响）') + '</p>';
     return head + tabs + body +
-      '<p class="td-sub">10 分钟同步一次，榜单缓存 2 分钟。免费额度瓶颈是每天 1000 次写入，约够 60-80 个活跃用户一天；超了榜单当天暂停更新、不收费，次日恢复。面板里看不见时，' +
+      '<p class="td-sub">2 分钟同步一次（今日时长变化至少 2 分钟才报，没变化不报），榜单缓存 30 秒。按约 20 人、每人每天同步约 30 次估算，每天约 600 次写入，免费额度每天 1000 次够用；超了榜单当天暂停更新、不收费，次日恢复。面板里看不见时，' +
       '<a href="' + esc(pkServerBase()) + '/" target="_blank" rel="noopener" style="color:var(--td-accent);font-weight:600">在浏览器打开榜单</a>。</p>';
   }
   function renderPkBoardCard() {
@@ -4251,7 +4252,7 @@
         pkAutoState.boardCache = {}; pkAutoState.boardFetchedAt = {};
         renderBody(); loadPkBoardUi();
       } else if (action === 'pk-refresh') {
-        if (Date.now() - pkAutoState.lastManualRefresh < 30000) { toast('刚刷新过，30 秒后再试'); }
+        if (Date.now() - pkAutoState.lastManualRefresh < PK_MANUAL_REFRESH_GAP) { toast('刚刷新过，10 秒后再试'); }
         else {
           pkAutoState.lastManualRefresh = Date.now();
           pkAutoState.refreshing = true; renderBody();
@@ -4442,7 +4443,7 @@
       showErrorBar: showErrorBar, validPage: validPage, invalidateStats: invalidateStats,
       fpMatches: fpMatches, summaryNeedsUpgrade: summaryNeedsUpgrade, normalizeSummaryDefaults: normalizeSummaryDefaults,
       selectFetchJobs: selectFetchJobs, scanPendingBackfill: scanPendingBackfill, itemLastTs: itemLastTs,
-      SCAN_FETCH_LIMIT: SCAN_FETCH_LIMIT, BACKFILL_BATCH: BACKFILL_BATCH, floorMinutes: floorMinutes, tupleFloor: tupleFloor, backfillProgress: backfillProgress, scheduleIdleBackfill: scheduleIdleBackfill, resetPendingFails: resetPendingFails, fmtEta: fmtEta, myPkData: myPkData, PK_REPORT_GAP: PK_REPORT_GAP, PK_BOARD_CACHE: PK_BOARD_CACHE, parseTs: parseTs,
+      SCAN_FETCH_LIMIT: SCAN_FETCH_LIMIT, BACKFILL_BATCH: BACKFILL_BATCH, floorMinutes: floorMinutes, tupleFloor: tupleFloor, backfillProgress: backfillProgress, scheduleIdleBackfill: scheduleIdleBackfill, resetPendingFails: resetPendingFails, fmtEta: fmtEta, myPkData: myPkData, PK_REPORT_GAP: PK_REPORT_GAP, PK_BOARD_CACHE: PK_BOARD_CACHE, PK_MANUAL_REFRESH_GAP: PK_MANUAL_REFRESH_GAP, parseTs: parseTs,
       getPerfState: function () { return perfState; },
       resetPerfState: function () {
         perfState = { maxSliceMs: 0, maxRenderMs: 0, maxOpenMs: 0, maxComputeMs: 0, yields: 0, deferredChunks: 0 };
