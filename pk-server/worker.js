@@ -41,7 +41,7 @@ function cleanRow(r) {
     week: clampNum(r.week, 10080),
     total: clampNum(r.total, 10000000),
     month: clampNum(r.month, 44640),
-    tier: String(r.tier || '').slice(0, 20), // 不存最长陪伴对象，隐私彻底隐藏
+    tier: ({'初来乍到':'初访客','酒馆常客':'座上客','熟客':'知音客','包间贵客':'雅间上宾','镇店之宝':'镇店之光','老板娘的自己人':'酒馆家人','酒馆传说':'酒馆传奇'}[String(r.tier || '')] || String(r.tier || '')).slice(0, 20), // 不存最长陪伴对象，隐私彻底隐藏
     at: clampNum(r.at, 4102444800000),
   };
 }

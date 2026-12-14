@@ -1,7 +1,7 @@
 /* 酒馆日报加载头：优先用「单独更新」缓存下来的更新版本，
  * 缓存比本体旧就丢弃；本体代码在下面，缓存版更新时本体会自停让位。 */
 (function () {
-  var EMBEDDED = '0.2.2';
+  var EMBEDDED = '0.2.3';
   function verCmp(a, b) {
     var x = String(a).split('.').map(Number), y = String(b).split('.').map(Number);
     for (var i = 0; i < 3; i++) { if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) - (y[i] || 0); }
@@ -25,7 +25,7 @@
   } catch (e) {}
 })();
 
-/* 酒馆日报 v0.2.2
+/* 酒馆日报 v0.2.3
  * 像年度总结一样看自己在酒馆的日子：几点在聊、和哪张卡聊、聊了多久、
  * 推进了几条剧情线、关键词、题材占比、称号。
  * 日/周/月/年四档，八套美化主题。
@@ -35,13 +35,13 @@
  */
 (function () {
   'use strict';
-  var VERSION = '0.2.2';
+  var VERSION = '0.2.3';
   var DEFAULT_PK_SERVER = 'https://tavern-pk.mary123456abcat.workers.dev'; // 官方榜（公开地址）
   var SUMMARY_SCHEMA = 4; // 摘要结构版本：升级不触发全量补扫，缺字段用默认值
   var SCAN_FETCH_LIMIT = 300; // 首次/补扫单次最多拉全文条数，防 1643 条线卡死
   var SCAN_RECENT_DAYS = 90; // 常规扫描只拉近 90 天有活动的线全文
   var BACKFILL_BATCH = 100; // 待补线后台每批上限，空闲分批补完不卡
-  var CHANGELOG = 'v0.2.2：设置新增「重新计算所有时间」（先补全待补线再用最新算法重算，进度可见可停）；段位卡列全七档门槛并高亮自己，排行榜每行明确段位；关键词外貌衣服颜色词降权停用、剧情情绪词加权、你说的话权重更高并带出处；题材占比拆细到前八类，联动调试信息收进日志；排行长名字单行省略、樱粉主题对比加深；回忆页兜底最近回忆日、随机重温不重复、热力图点格即时反馈；七主题主色辅色点缀三色体系，图表热力段位关键词配色有层次；PK 码默认隐藏只留复制按钮，导入折叠，小榜单行布局重排；新增夜曲粉主题（粉色玻璃、大圆角、衬线标题、爱心点缀，置顶推荐）。v0.2.1：时长算法校准（间隔合并默认 60 分钟；AI 长回复按生成等待+阅读字数保底，尾巴按最后一轮阅读算，今日不再明显低估；旧缓存直接重算不重扫）；待补线面板关掉/空闲时也后台每批 100 条慢慢补完，设置里看补全进度，含估算会标注；段位累计与 PK 上报累计统一同一口径（全部年份去重陪伴）；排行榜隐私，别人的最长陪伴对象不再露出，只看自己的；榜单行布局重排，名字不截断、差值单独一行；PK 同步提速（10 分钟上报、榜单缓存 2 分钟）；总览显示已扫实算+待补估算构成；剧情线页换成回忆页（那年今日/随机重温/纪念日/年度热力图）；划不动修复（滚动手势/重渲染保位置）；UI 去波点杂装饰、主题干净纯色；榜单段位色点与距下一段位；最长陪伴彻底隐藏；排行榜分日榜/月榜/综合榜。v0.2.0：紧急修扫描卡死。首次/补扫只拉最近 90 天有活动的线全文、单次上限 300 条，更早的线先用元数据估算并标记待补，切到年档/全部年份再后台分批补；指纹放宽，文件大小或楼数任一对上就算没变，摘要结构升级不再全量补扫；同角色同最后时间同楼数的分支副本只拉一条；右下角独立「强制退出」防卡死；排行榜加冠军皇冠与蝉联天数、自己与上一名/冠军的分钟差；性能验收优化统计缓存与扫描分片。v0.1.9：扫描换架构，一次拉最近聊天发现全部线、只读有变化的全文，日常打开请求个位数，不再逐卡扫 1182 张；tab 下划线跟随修复；滚动更顺；排行扫描中明示数据不全；PK 榜单玩家显示修复（打开/切回总览立即拉榜、自己行高亮）；模型细分类只显示前 5、其余合并，百分比口径标注，归族校准认不出归其他；雾蓝主题对比加深。v0.1.8：扫描大提速（没聊过的卡直接跳过不发请求、最近聊的先扫、进度与写缓存节流、关键词限量），1325 张卡不再逐张扫；作息只看最近 30 天、疑似睡眠只算 3-14 小时的夜，不再凑几个月前的数据；总览重排，大数字→段位流体球→称号→PK 榜单前两屏看完，PK 打开即拉榜、关着有一键开启；UI 重做，干净暖白高对比、标题收敛、空状态紧凑，七主题不发灰；模型两级显示，大类占比可展开含站名的细分类（如昙花 克4.6 Opus、哈基咪），每月最常用显示原名。v0.1.7：UI 动效打磨（参照 Rare UI 的弹簧触感）：段位卡加纯 CSS 流体球，颜色随段位变、缓慢呼吸；按钮卡片按压弹簧回弹，开关和 tab 指示器弹性滑动，排行榜逐行入场。全部 transform/opacity，无 canvas、无持续动画帧，不卡。v0.1.6：删掉心潮海岸线页（太卡），蓝眼泪主题保留静态配色。缓存改存 IndexedDB 大仓库，不再被本地空间满挤掉、不用每次打开全量重扫 1325 张；扫描分片让出主线程，退出按钮独立固定、渲染崩了扫描中都能关；排行榜拉取独立于扫描、失败显示原因可重试；联动抽卡分类加诊断（读到多少条、匹配多少张）；设置页字号留白和控件精致化。v0.1.5：自动 PK 官方榜地址已预填（开关仍默认关，自己打开才上榜，地址可改可清空），上榜昵称可自己设定，排行榜精美化（前三奖牌、段位标签、自己高亮）。v0.1.4：自动 PK 省免费额度（排行榜改单键聚合、30 分钟同步一次、榜单缓存 5 分钟），人多也不容易把免费额度用爆。v0.1.3：时段页新增作息（每晚最后活动、熬夜冠军、起床估计），排行页新增每个阶段最喜欢的模型（只显示型号不显示站子名），关键词按词频×稀有度×搭配度重算去泛词，年档可切今年/去年/前年/全部年份，没聊过的卡不再刷屏报错，段位系统、PK 码/自动排行榜、抽卡联动开关。v0.1.2：新增心潮页，蓝眼泪海岸线会动了，十二条测线是你的真实数据，拖动小方块海会跟着漫，沙滩能划，夜里泛蓝光。题材直接读抽卡插件分类，关键词不再混角色名和虚词，排行页和设置页能展开看「这是怎么算的」。v0.1.1：修聊天记录提取不到的问题（多路提取、失败自动重试、设置里能看扫描日志），七套主题视觉打磨（新增蓝眼泪）。v0.1.0：第一版。';
+  var CHANGELOG = 'v0.2.3：修扫描卡在 0/0 不动（发现阶段不再显示假进度，请求 15 秒超时自动重试/回退，看门狗结束无进展状态并给重试；已有缓存打开只后台静默更新，右上角小字提示，扫描卡片只在首次/重算出现；文案改人话，补全进度单独一行）；榜单行彻底重排不竖排挤压；时长实算/估算构成只在年档显示；八主题全部重做招牌视觉（夜曲粉粉金玻璃蝴蝶结宝石段位、奶油纸面、雾蓝玻璃、樱粉缝边、夜读金线星点、青瓷朱砂印、蜜桃气泡、蓝眼泪海岸星点），封面/段位球/奖牌/称号卡/关键词/热力图/按钮开关全配套；段位改雅致名（初访客/座上客/知音客/雅间上宾/镇店之光/酒馆家人/酒馆传奇），门槛不变，旧上报段位自动映射新名。v0.2.2：设置新增「重新计算所有时间」（先补全待补线再用最新算法重算，进度可见可停）；段位卡列全七档门槛并高亮自己，排行榜每行明确段位；关键词外貌衣服颜色词降权停用、剧情情绪词加权、你说的话权重更高并带出处；题材占比拆细到前八类，联动调试信息收进日志；排行长名字单行省略、樱粉主题对比加深；回忆页兜底最近回忆日、随机重温不重复、热力图点格即时反馈；七主题主色辅色点缀三色体系，图表热力段位关键词配色有层次；PK 码默认隐藏只留复制按钮，导入折叠，小榜单行布局重排；新增夜曲粉主题（粉色玻璃、大圆角、衬线标题、爱心点缀，置顶推荐）。v0.2.1：时长算法校准（间隔合并默认 60 分钟；AI 长回复按生成等待+阅读字数保底，尾巴按最后一轮阅读算，今日不再明显低估；旧缓存直接重算不重扫）；待补线面板关掉/空闲时也后台每批 100 条慢慢补完，设置里看补全进度，含估算会标注；段位累计与 PK 上报累计统一同一口径（全部年份去重陪伴）；排行榜隐私，别人的最长陪伴对象不再露出，只看自己的；榜单行布局重排，名字不截断、差值单独一行；PK 同步提速（10 分钟上报、榜单缓存 2 分钟）；总览显示已扫实算+待补估算构成；剧情线页换成回忆页（那年今日/随机重温/纪念日/年度热力图）；划不动修复（滚动手势/重渲染保位置）；UI 去波点杂装饰、主题干净纯色；榜单段位色点与距下一段位；最长陪伴彻底隐藏；排行榜分日榜/月榜/综合榜。v0.2.0：紧急修扫描卡死。首次/补扫只拉最近 90 天有活动的线全文、单次上限 300 条，更早的线先用元数据估算并标记待补，切到年档/全部年份再后台分批补；指纹放宽，文件大小或楼数任一对上就算没变，摘要结构升级不再全量补扫；同角色同最后时间同楼数的分支副本只拉一条；右下角独立「强制退出」防卡死；排行榜加冠军皇冠与蝉联天数、自己与上一名/冠军的分钟差；性能验收优化统计缓存与扫描分片。v0.1.9：扫描换架构，一次拉最近聊天发现全部线、只读有变化的全文，日常打开请求个位数，不再逐卡扫 1182 张；tab 下划线跟随修复；滚动更顺；排行扫描中明示数据不全；PK 榜单玩家显示修复（打开/切回总览立即拉榜、自己行高亮）；模型细分类只显示前 5、其余合并，百分比口径标注，归族校准认不出归其他；雾蓝主题对比加深。v0.1.8：扫描大提速（没聊过的卡直接跳过不发请求、最近聊的先扫、进度与写缓存节流、关键词限量），1325 张卡不再逐张扫；作息只看最近 30 天、疑似睡眠只算 3-14 小时的夜，不再凑几个月前的数据；总览重排，大数字→段位流体球→称号→PK 榜单前两屏看完，PK 打开即拉榜、关着有一键开启；UI 重做，干净暖白高对比、标题收敛、空状态紧凑，七主题不发灰；模型两级显示，大类占比可展开含站名的细分类（如昙花 克4.6 Opus、哈基咪），每月最常用显示原名。v0.1.7：UI 动效打磨（参照 Rare UI 的弹簧触感）：段位卡加纯 CSS 流体球，颜色随段位变、缓慢呼吸；按钮卡片按压弹簧回弹，开关和 tab 指示器弹性滑动，排行榜逐行入场。全部 transform/opacity，无 canvas、无持续动画帧，不卡。v0.1.6：删掉心潮海岸线页（太卡），蓝眼泪主题保留静态配色。缓存改存 IndexedDB 大仓库，不再被本地空间满挤掉、不用每次打开全量重扫 1325 张；扫描分片让出主线程，退出按钮独立固定、渲染崩了扫描中都能关；排行榜拉取独立于扫描、失败显示原因可重试；联动抽卡分类加诊断（读到多少条、匹配多少张）；设置页字号留白和控件精致化。v0.1.5：自动 PK 官方榜地址已预填（开关仍默认关，自己打开才上榜，地址可改可清空），上榜昵称可自己设定，排行榜精美化（前三奖牌、段位标签、自己高亮）。v0.1.4：自动 PK 省免费额度（排行榜改单键聚合、30 分钟同步一次、榜单缓存 5 分钟），人多也不容易把免费额度用爆。v0.1.3：时段页新增作息（每晚最后活动、熬夜冠军、起床估计），排行页新增每个阶段最喜欢的模型（只显示型号不显示站子名），关键词按词频×稀有度×搭配度重算去泛词，年档可切今年/去年/前年/全部年份，没聊过的卡不再刷屏报错，段位系统、PK 码/自动排行榜、抽卡联动开关。v0.1.2：新增心潮页，蓝眼泪海岸线会动了，十二条测线是你的真实数据，拖动小方块海会跟着漫，沙滩能划，夜里泛蓝光。题材直接读抽卡插件分类，关键词不再混角色名和虚词，排行页和设置页能展开看「这是怎么算的」。v0.1.1：修聊天记录提取不到的问题（多路提取、失败自动重试、设置里能看扫描日志），七套主题视觉打磨（新增蓝眼泪）。v0.1.0：第一版。';
   var REPO = '1066952783-coder/SillyTavern-Tavern-Daily';
   var SETTINGS_KEY = 'tavern_daily_settings_v1';
   var CACHE_KEY = 'tavern_daily_cache_v2';
@@ -156,8 +156,10 @@
   function idbGet(key) { return idbTx('readonly', function (st) { return st.get(key); }); }
   function idbPut(key, val) { return idbTx('readwrite', function (st) { return st.put(val, key); }); }
   function idbDel(key) { return idbTx('readwrite', function (st) { return st.delete(key); }); }
+  var cacheLoadAbandoned = false;
   var cacheReady = (function () {
     return idbGet('cache_v2').then(function (saved) {
+      if (cacheLoadAbandoned) return false;
       cacheStore = 'idb';
       if (saved && saved.chats) { cache = saved; log('缓存已从 IndexedDB 读出（' + Object.keys(cache.chats).length + ' 条线），打开不用重扫'); return true; }
       // 迁移旧 localStorage 缓存，迁完删掉腾空间
@@ -177,6 +179,7 @@
       } catch (e) {}
       return true;
     }).catch(function (e) {
+      if (cacheLoadAbandoned) return false;
       cacheStore = 'memory';
       // IDB 不可用：退回读旧 localStorage（有就用），结果只放内存并提示
       try {
@@ -188,6 +191,22 @@
     });
   })();
   cacheReady = cacheReady.then(function (v) { ensureCacheShape(); return v; });
+  // IndexedDB 偶发挂住时不能让扫描永远等缓存：5 秒先按内存/空缓存走，迟到的缓存不再覆盖
+  var cacheReadySettled = false;
+  cacheReady.then(function () { cacheReadySettled = true; });
+  function waitCacheReady() {
+    if (cacheReadySettled || cacheLoadAbandoned) return cacheReady;
+    var timer = 0;
+    return Promise.race([cacheReady.then(function (v) { clearTimeout(timer); return v; }),
+      new Promise(function (resolve) {
+        timer = setTimeout(function () {
+          if (!cacheLoadAbandoned && !cacheReadySettled) {
+            cacheLoadAbandoned = true; log('缓存读取超时，先用已有数据更新聊天记录');
+          }
+          resolve(false);
+        }, 5000);
+      })]);
+  }
   // IDB 批量合并写：攒满 20 次保存请求或等 2 秒才真正写一次事务，
   // 扫描时每条线都写盘是安卓 WebView 卡顿源之一。force=true 立即写（扫描结束）。
   function flushCacheSave() {
@@ -570,7 +589,8 @@
   var scanState = { running: false, stop: false, done: 0, total: 0, lines: 0, errors: 0, lastRun: 0,
     listOk: 0, listFail: 0, found: 0, readOk: 0, readFail: 0, soloFound: 0, route: '', summary: '',
     emptyLists: 0, listShapes: {}, listFailExamples: [], totalCards: 0, skippedNoChat: 0, firstScan: false,
-    unchanged: 0, discovered: 0, requests: 0, deferred: 0, estimated: 0, branchDup: 0, backfill: false };
+    unchanged: 0, discovered: 0, requests: 0, deferred: 0, estimated: 0, branchDup: 0, backfill: false,
+    phase: 'idle', startedAt: 0, lastProgressAt: 0, error: '', showCard: false, silent: false, runId: 0 };
   function requestHeaders() {
     var c = ctx();
     try {
@@ -590,13 +610,20 @@
     } catch (e) { ctrl = null; }
     var opts = { method: 'POST', headers: headers, body: JSON.stringify(body || {}) };
     if (ctrl) opts.signal = ctrl.signal;
-    return hostWin.fetch(url, opts).then(function (r) {
-      if (timer) clearTimeout(timer);
+    var limit = timeoutMs || 20000;
+    var request = hostWin.fetch(url, opts).then(function (r) {
       if (!r.ok) throw new Error(url + ' 返回 ' + r.status);
       return r.text();
     }).then(function (text) {
       if (text == null || text === '') return null;
       try { return JSON.parse(text); } catch (e) { return text; }
+    });
+    // 硬超时：个别 WebView 的 fetch 不理 AbortController，也不能无限挂住扫描
+    return Promise.race([request, new Promise(function (_, reject) {
+      setTimeout(function () { reject(new Error(url + ' 超时没响应')); }, limit);
+    })]).then(function (v) {
+      if (timer) clearTimeout(timer);
+      return v;
     }, function (e) {
       if (timer) clearTimeout(timer);
       if (e && (e.name === 'AbortError' || /abort/i.test(e.message || ''))) throw new Error(url + ' 超时没响应');
@@ -801,10 +828,11 @@
     }
     return next();
   }
-  function scanAll(onProgress) {
+  function scanAll(onProgress, opts) {
     if (scanState.running) return Promise.resolve(false);
-    // 等 IndexedDB 缓存读完再扫，否则缓存没到会误判全量重扫
-    return cacheReady.then(function () { return scanAllInner(onProgress); });
+    // 等 IndexedDB 缓存读完再扫（最多 5 秒），否则缓存没到会误判全量重扫
+    return waitCacheReady().then(function () { return scanAllInner(onProgress, opts); })
+      .catch(function (e) { failScan('更新聊天记录没成功：' + e.message + '。已有数据还能看，点重试再试一次。', onProgress); return false; });
   }
   function lastChatTs(ch) { return parseTs(ch && ch.date_last_chat) || 0; }
   function throttleProgress(onProgress) {
@@ -814,21 +842,69 @@
       var t = Date.now();
       if (st.running && t - lastAt < 250) return;
       lastAt = t;
+      st.lastProgressAt = t;
       onProgress(st);
     };
   }
-  function initScanState(allChars, firstScan) {
+  var scanRunSeq = 0, scanWatchdogTimer = 0;
+  function initScanState(allChars, firstScan, opts) {
+    opts = opts || {};
+    var now = Date.now();
     scanState = { running: true, stop: false, done: 0, total: 0, lines: 0, errors: 0,
       lastRun: scanState.lastRun, listOk: 0, listFail: 0, found: 0, readOk: 0, readFail: 0,
       soloFound: 0, route: '', summary: '', emptyLists: 0, listShapes: {}, listFailExamples: [],
       totalCards: allChars.length, skippedNoChat: 0, firstScan: firstScan,
-      unchanged: 0, discovered: 0, requests: 0, deferred: 0, estimated: 0, branchDup: 0, backfill: false };
+      unchanged: 0, discovered: 0, requests: 0, deferred: 0, estimated: 0, branchDup: 0, backfill: false,
+      phase: opts.phase || 'discovering', startedAt: now, lastProgressAt: now, error: '',
+      showCard: !!opts.showCard, silent: !!opts.silent, runId: ++scanRunSeq };
+    startScanWatchdog(scanState.runId);
+  }
+  function stopScanWatchdog() {
+    if (scanWatchdogTimer) { clearInterval(scanWatchdogTimer); scanWatchdogTimer = 0; }
+  }
+  function failScan(message, onProgress) {
+    stopScanWatchdog();
+    scanState.running = false;
+    scanState.stop = true;
+    scanState.phase = 'error';
+    scanState.error = message;
+    scanState.lastRun = Date.now();
+    log(message);
+    if (onProgress) onProgress(scanState);
+    else if (ui.open) renderBody();
+  }
+  // 看门狗：发现阶段最多 16 秒；非发现阶段 total=0 且 5 秒没推进直接结束。
+  // 绝不让面板停在 0/0 无限转圈。迟到的请求回来也会被 stop 挡住。
+  function checkScanWatchdog(now) {
+    now = now || Date.now();
+    if (!scanState.running) { stopScanWatchdog(); return false; }
+    if (scanState.phase === 'discovering' && now - scanState.startedAt > 16000) {
+      failScan('更新聊天记录超时了，酒馆这次没回话。已有数据还能看，点重试再试一次。');
+      return true;
+    }
+    if (!scanState.total && scanState.phase !== 'discovering' && now - scanState.lastProgressAt > 5000) {
+      failScan('更新聊天记录卡住了，已经自动停下。已有数据还能看，点重试再试一次。');
+      return true;
+    }
+    return false;
+  }
+  function startScanWatchdog(runId) {
+    stopScanWatchdog();
+    scanWatchdogTimer = setInterval(function () {
+      if (!scanState.running || scanState.runId !== runId) { stopScanWatchdog(); return; }
+      checkScanWatchdog(Date.now());
+    }, 500);
   }
   function finishScan(onProgress, needGroups) {
+    if (scanState.error) return Promise.resolve(false); // 看门狗已结束，迟到结果不覆盖错误态
     var chain = needGroups ? scanGroups() : Promise.resolve();
     return chain.then(function () {
+      if (scanState.error) return false;
       includeCurrentChat();
+      stopScanWatchdog();
       scanState.running = false;
+      scanState.phase = 'done';
+      scanState.lastProgressAt = Date.now();
       scanState.lastRun = Date.now();
       saveCache(true);
       invalidateStats();
@@ -873,16 +949,22 @@
   // 一次 recent 发现全部聊天：avatar/file_name/last_mes/file_size/chat_items/group
   function fetchRecentDiscovery() {
     var payloads = [{ max: 10000, metadata: true }, { max: 10000 }, { max: 1000, metadata: true }, {}];
-    var pi = 0;
+    var pi = 0, deadline = Date.now() + 15000, lastErr = null;
     function next() {
-      if (pi >= payloads.length) return Promise.resolve(null);
+      var remain = deadline - Date.now();
+      if (pi >= payloads.length || remain <= 0) {
+        scanState.discoveryError = lastErr ? lastErr.message : '超时没响应';
+        return Promise.resolve(null);
+      }
       var payload = payloads[pi++];
       scanState.requests++;
-      return postJson('/api/chats/recent', payload).then(function (resp) {
+      scanState.lastProgressAt = Date.now();
+      return postJson('/api/chats/recent', payload, remain).then(function (resp) {
         var list = parseListResponse(resp);
         if (!list) throw new Error('最近聊天形状认不出');
+        scanState.lastProgressAt = Date.now();
         return { list: list, max: payload.max || 0 };
-      }).catch(function () { return next(); });
+      }).catch(function (e) { lastErr = e; return next(); });
     }
     return next();
   }
@@ -918,8 +1000,10 @@
     opts = opts || {};
     var sel = opts.preselected ? { fetch: jobs, deferred: [] } : selectFetchJobs(jobs, !!opts.backfill);
     var fetchJobs = sel.fetch;
+    scanState.phase = opts.backfill ? 'backfill' : 'updating';
     scanState.total = fetchJobs.length;
     scanState.done = 0;
+    scanState.lastProgressAt = Date.now();
     if (onProgress) onProgress(scanState);
     // 待补估算分片：1343 条也不能一口气同步处理，每 100 条让出主线程
     var deferred = sel.deferred, di = 0;
@@ -1023,14 +1107,14 @@
   // 后台分批补待补线（面板开/关都行），不堵 UI，可关可切 tab
   function scanPendingBackfill(onProgress) {
     if (scanState.running || destroyed) { backfillQueued = true; return Promise.resolve(false); }
-    return cacheReady.then(function () {
+    return waitCacheReady().then(function () {
       ensureCacheShape();
       var jobs = Object.keys(cache.pending).map(function (k) { return cache.pending[k]; })
         .filter(function (j) { return j && j.key && j.file; })
         .sort(function (a, b) { return jobLastTs(b) - jobLastTs(a); });
       if (!jobs.length) return false;
       var allChars = getCharacters();
-      initScanState(allChars, false);
+      initScanState(allChars, false, { phase: 'backfill', silent: true, showCard: false });
       scanState.route = '待补线后台补全';
       scanState.backfill = true;
       scanState.found = jobs.length;
@@ -1068,7 +1152,7 @@
       recalcState.message = msg; log(msg); recalcProgressUi();
       if (onProgress) onProgress(recalcState);
     }
-    return cacheReady.then(function () {
+    return waitCacheReady().then(function () {
       ensureCacheShape();
       var initialPending = Object.keys(cache.pending).length;
       recalcState.total = Math.max(1, initialPending);
@@ -1131,6 +1215,8 @@
   function scanViaRecent(disc, onProgress) {
     var jobs = disc.jobs || (disc.jobs = normalizeRecentJobs(disc.list));
     scanState.route = '最近聊天一次发现';
+    scanState.phase = 'updating';
+    scanState.lastProgressAt = Date.now();
     scanState.discovered = jobs.length;
     scanState.found = jobs.length;
     scanState.soloFound = jobs.filter(function (j) { return !j.group; }).length;
@@ -1179,7 +1265,7 @@
     cacheDirty = true;
     log('最近聊天一次发现 ' + scanState.found + ' 条线（分支副本 ' + scanState.branchDup +
       ' 条只估算），没变的 ' + scanState.unchanged + ' 条跳过；有变化 ' + changed.length +
-      ' 条只拉近 ' + SCAN_RECENT_DAYS + ' 天且上限 ' + SCAN_FETCH_LIMIT + ' 条全文，其余待补');
+      ' 条先拉最近的线全文（上限 ' + SCAN_FETCH_LIMIT + ' 条），其余待补');
     var hasGroupJobs = jobs.some(function (j) { return j.group; });
     var c = ctx();
     var needGroups = !hasGroupJobs && !!(c && c.groups && c.groups.length);
@@ -1209,10 +1295,13 @@
       } else chars.push(ch);
     });
     chars.sort(function (a, b) { return lastChatTs(b) - lastChatTs(a); });
-    scanState.route = '逐卡列表（近90天）';
+    scanState.route = '逐卡列表回退';
+    scanState.phase = 'updating';
     scanState.skippedNoChat = skipped;
     scanState.total = chars.length;
-    log('最近聊天发现不可用，回退逐卡列表：只扫近 90 天聊过的 ' + chars.length + ' 张（跳过 ' + skipped + ' 张）');
+    scanState.done = 0;
+    scanState.lastProgressAt = Date.now();
+    log('最近聊天发现不可用，回退逐卡列表：更新最近聊过的 ' + chars.length + ' 张卡（跳过 ' + skipped + ' 张）');
     var idx = 0, syncSkips = 0;
     function worker() {
       if (scanState.stop || destroyed || idx >= chars.length) return Promise.resolve();
@@ -1276,11 +1365,13 @@
       return finishScan(onProgress, !scanState.stop);
     });
   }
-  function scanAllInner(onProgress) {
+  function scanAllInner(onProgress, opts) {
     if (scanState.running) return Promise.resolve(false);
+    opts = opts || {};
     var allChars = getCharacters();
     var firstScan = !cache.updatedAt && !Object.keys(cache.chats).length;
-    initScanState(allChars, firstScan);
+    var silent = opts.silent != null ? !!opts.silent : !firstScan;
+    initScanState(allChars, firstScan, { phase: 'discovering', silent: silent, showCard: opts.showCard != null ? !!opts.showCard : firstScan });
     onProgress = throttleProgress(onProgress);
     if (onProgress) onProgress(scanState);
     return fetchRecentDiscovery().then(function (disc) {
@@ -1650,7 +1741,7 @@
       '<p><b>关键词</b>：词频 × 稀有度 × 搭配度。你说的话权重是 AI 的三倍；外貌衣服颜色房间星期这类每张卡都写的描写词停用降权，心动吃醋告白和好这类剧情情绪词加权；角色名、虚词、思考块和系统注入都去掉。每个词带出处语境，点开排行能看到它在哪句话里。</p>' +
       '<p><b>剧情线</b>：一个聊天文件就是一条线。分支复制的旧消息会去重，不会把时长和楼数算两遍。</p>' +
       '<p><b>称号</b>：按规则给的，比如深夜聊得多是「深夜守馆人」，大半时间给同一张卡是「长情陪伴者」，新开线多是「开线狂魔」。</p>' +
-      '<p><b>段位</b>：只看全部年份累计陪伴时长。初来乍到（刚进门）、酒馆常客 1 小时、熟客 10 小时、包间贵客 50 小时、镇店之宝 150 小时、老板娘的自己人 400 小时、酒馆传说 1000 小时。排行榜每行段位都按这个累计算。</p>' +
+      '<p><b>段位</b>：只看全部年份累计陪伴时长。初访客（刚进门）、座上客 1 小时、知音客 10 小时、雅间上宾 50 小时、镇店之光 150 小时、酒馆家人 400 小时、酒馆传奇 1000 小时。排行榜每行段位都按这个累计算。</p>' +
       '<p><b>PK</b>：PK 码就是把昵称、今日/本周/累计时长、段位编码成一小段文本，朋友粘贴导入在本地对比，纯本地零服务器。自动排行榜地址已预填官方榜，开关默认关、自己打开才上榜，上报只有昵称和时长；想自己开榜可在设置里换地址。</p>' +
       '<p>全部数据只存在你自己的浏览器里，不上传。</p>' +
       '</div></details>';
@@ -2393,13 +2484,16 @@
       '.td-kw-ctx{font-size:11px;color:var(--td-sub);font-weight:400;margin-left:3px}',
       '.td-pk-input{flex:1;min-width:0;border:1px solid var(--td-line);border-radius:12px;background:var(--td-surface);color:var(--td-ink);padding:9px 12px;font-size:14px;font-family:inherit}',
       '.td-pk-area{width:100%;border:1px solid var(--td-line);border-radius:12px;background:var(--td-surface);color:var(--td-ink);padding:10px 12px;font-size:12px;font-family:inherit;margin-top:10px;word-break:break-all;resize:vertical}',
-      '.td-pk-mini-row{display:flex;align-items:center;gap:10px;padding:10px 2px;border-bottom:1px solid var(--td-line);white-space:nowrap}',
+      '.td-pk-mini-row{display:grid;grid-template-columns:26px minmax(0,1fr) auto;grid-template-areas:"rank name today" ". meta meta";align-items:center;column-gap:10px;row-gap:2px;padding:10px 2px;border-bottom:1px solid var(--td-line)}',
       '.td-pk-mini-row:last-child{border-bottom:none}',
-      '.td-pk-mini-name{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;font-weight:600}',
-      '.td-pk-mini-today{flex:none;font-family:var(--td-font-title);font-weight:700}',
-      '.td-pk-mini-meta{flex:none;color:var(--td-sub);font-size:12.5px;text-align:right}',
+      '.td-pk-mini-name{grid-area:name;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600}',
+      '.td-pk-mini-today{grid-area:today;white-space:nowrap;font-family:var(--td-font-title);font-weight:700}',
+      '.td-pk-mini-meta{grid-area:meta;color:var(--td-sub);font-size:12.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}',
       '.td-pk-details{margin-top:10px}',
       '.td-pk-details summary{cursor:pointer;color:var(--td-accent);font-size:13px;font-weight:600}',
+      '.td-scan-mini{display:flex;justify-content:flex-end;align-items:center;gap:8px;margin:0 0 8px;color:var(--td-sub);font-size:12px;text-align:right}',
+      '.td-scan-mini button{border:1px solid var(--td-line);background:var(--td-surface);color:var(--td-accent);border-radius:999px;padding:2px 10px;font-size:12px;cursor:pointer;font-family:inherit}',
+      '.td-scan-error{margin:0 0 12px;border:1px solid var(--td-line);border-radius:var(--td-radius);background:var(--td-surface);padding:14px 16px;color:var(--td-ink);font-size:14px;line-height:1.6}',
       '.td-board-wrap{margin-top:10px;border:1px solid var(--td-line);border-radius:var(--td-radius);background:var(--td-surface);padding:6px 14px 10px}',
       '.td-board-seg{display:inline-flex;background:var(--td-seg-bg);border-radius:999px;padding:3px;gap:2px}',
       '.td-board-seg button{border:none;background:transparent;color:var(--td-sub);border-radius:999px;padding:6px 16px;font-size:13px;cursor:pointer;font-family:inherit;transition:transform .3s cubic-bezier(.34,1.8,.64,1),background-color .2s ease,color .2s ease}',
@@ -2408,29 +2502,29 @@
       '.td-refresh-ico{display:inline-block;width:14px;height:14px}',
       '.td-refresh-ico.spin{animation:tdSpin .8s linear infinite}',
       '@keyframes tdSpin{to{transform:rotate(360deg)}}',
-      '.td-board-row{display:flex;align-items:center;gap:12px;padding:11px 8px;border-bottom:1px solid var(--td-line)}',
+      '.td-board-row{display:grid;grid-template-columns:42px minmax(0,1fr) auto;grid-template-areas:"rank main dur" ". gap gap";align-items:center;column-gap:10px;row-gap:2px;padding:11px 8px;border-bottom:1px solid var(--td-line)}',
       '.td-board-row:last-child{border-bottom:none}',
       '.td-board-me{border:1.5px solid var(--td-accent);border-radius:14px;background:var(--td-peak-bg);margin:6px -4px;padding-left:12px;padding-right:12px}',
-      '.td-medal{flex:none;width:38px;height:38px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-family:var(--td-font-title);font-size:19px;font-weight:700;background:transparent}',
+      '.td-medal{grid-area:rank;flex:none;width:38px;height:38px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-family:var(--td-font-title);font-size:19px;font-weight:700;background:transparent}',
       '.td-medal-gold{border:2px solid #c9a227;color:#a8841a;box-shadow:inset 0 0 0 3px var(--td-surface),inset 0 0 0 4px rgba(201,162,39,.45)}',
       '.td-medal-silver{border:2px solid #9aa5ad;color:#75828c;box-shadow:inset 0 0 0 3px var(--td-surface),inset 0 0 0 4px rgba(154,165,173,.45)}',
       '.td-medal-bronze{border:2px solid #b0764a;color:#96603a;box-shadow:inset 0 0 0 3px var(--td-surface),inset 0 0 0 4px rgba(176,118,74,.45)}',
-      '.td-rank-num{flex:none;width:38px;text-align:center;font-family:var(--td-font-title);font-size:17px;color:var(--td-sub)}',
-      '.td-board-main{flex:1;min-width:0}',
-      '.td-board-name{font-size:15px;font-weight:600;color:var(--td-ink);line-height:1.35;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}',
+      '.td-rank-num{grid-area:rank;flex:none;width:38px;text-align:center;font-family:var(--td-font-title);font-size:17px;color:var(--td-sub)}',
+      '.td-board-main{grid-area:main;min-width:0;overflow:hidden}',
+      '.td-board-name{display:flex;align-items:center;gap:4px;font-size:15px;font-weight:600;color:var(--td-ink);line-height:1.35;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}',
       '.td-board-name-long{font-size:13.5px}',
       '.td-board-name-xlong{font-size:12.5px}',
-      '.td-board-meta{margin-top:3px;display:flex;gap:6px;flex-wrap:wrap;align-items:center}',
+      '.td-board-meta{margin-top:3px;display:flex;gap:6px;flex-wrap:nowrap;align-items:center;overflow:hidden;white-space:nowrap}',
       '.td-tier-dot{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:4px;vertical-align:1px}',
       '.td-me-badge{display:inline-block;margin-left:6px;padding:1px 7px;border-radius:999px;background:var(--td-accent);color:#fff;font-size:11px;font-weight:700;vertical-align:2px}',
-      '.td-tier-pill{display:inline-block;padding:1px 8px;border-radius:999px;background:var(--td-chip);color:var(--td-quote);font-size:11px;vertical-align:2px}',
+      '.td-tier-pill{display:inline-flex;align-items:center;flex:none;white-space:nowrap;padding:1px 8px;border-radius:999px;background:var(--td-chip);color:var(--td-quote);font-size:11px}',
       '.td-board-top{font-size:12px;color:var(--td-sub);margin-top:2px;overflow-wrap:anywhere}',
-      '.td-board-dur{flex:none;max-width:40%;text-align:right;font-family:var(--td-font-title);font-size:19px;font-weight:700;color:var(--td-ink);font-variant-numeric:tabular-nums}',
-      '.td-board-dur small{display:block;font-size:11px;font-weight:400;color:var(--td-sub);font-family:inherit}',
+      '.td-board-dur{grid-area:dur;white-space:nowrap;text-align:right;font-family:var(--td-font-title);font-size:18px;font-weight:700;color:var(--td-ink);font-variant-numeric:tabular-nums}',
+      '.td-board-dur small{display:block;white-space:nowrap;font-size:11px;font-weight:400;color:var(--td-sub);font-family:inherit}',
       '.td-board-empty{text-align:center;padding:22px 10px 16px;color:var(--td-sub);font-size:14px}',
       '.td-crown{width:18px;height:18px;color:var(--td-gold);vertical-align:-3px;margin-right:4px}',
-      '.td-streak-pill{display:inline-block;background:var(--td-peak-bg);color:var(--td-accent2);border:1px solid var(--td-line);border-radius:999px;padding:1px 8px;font-size:11px;font-weight:700;vertical-align:2px}',
-      '.td-board-gap{display:block;font-size:12px;color:var(--td-accent);font-weight:600;margin-top:3px;line-height:1.45}',
+      '.td-streak-pill{display:inline-flex;flex:none;white-space:nowrap;background:var(--td-peak-bg);color:var(--td-accent2);border:1px solid var(--td-line);border-radius:999px;padding:1px 8px;font-size:11px;font-weight:700}',
+      '.td-board-gap{grid-area:gap;font-size:12px;color:var(--td-accent);font-weight:600;line-height:1.45;white-space:normal}',
       '.td-board-rule{font-size:11.5px;color:var(--td-sub);line-height:1.55;padding:9px 2px 2px;border-top:1px solid var(--td-line);margin-top:2px}',
       '#td-modal[data-td-theme="bluetears"] .td-board-wrap{border-top:2px solid #2e7bab}',
       '.td-line-card,.td-rank,.td-board-row,.td-sleep-row,.td-model-row{contain:layout style}',
@@ -2463,12 +2557,12 @@
       '.td-tier-row.on .td-tier-row-state{color:var(--td-accent2)}',
       '.td-heat-1{background:var(--td-accent3);opacity:.45}.td-heat-2{background:var(--td-accent);opacity:.6}',
       '.td-heat-3{background:var(--td-accent2);opacity:.85}.td-heat-4{background:var(--td-gold)}',
-      '#td-modal[data-td-theme="nocturne"]{background:linear-gradient(165deg,#fdeef4 0%,#fbdce8 46%,#fde9dc 100%)}',
-      '#td-modal[data-td-theme="nocturne"] .td-card,#td-modal[data-td-theme="nocturne"] .td-line-card,#td-modal[data-td-theme="nocturne"] .td-board-wrap{background:rgba(255,255,255,.86);border:1px solid rgba(240,195,212,.9);box-shadow:inset 0 1px 0 rgba(255,255,255,.95),0 6px 22px rgba(217,111,155,.14)}',
+      '#td-modal[data-td-theme="nocturne"]{background:linear-gradient(165deg,#fff9fb 0%,#fdf2f6 52%,#fff8f1 100%)}',
+      '#td-modal[data-td-theme="nocturne"] .td-card,#td-modal[data-td-theme="nocturne"] .td-line-card,#td-modal[data-td-theme="nocturne"] .td-board-wrap{background:#ffffff;border:1px solid #efd6e0;box-shadow:0 3px 14px rgba(180,105,140,.08)}',
       '#td-modal[data-td-theme="nocturne"] .td-head:after{content:"TAVERN DAILY";font-size:10px;letter-spacing:.34em;color:var(--td-accent);margin-left:2px}',
       '#td-modal[data-td-theme="nocturne"] .td-title{font-family:var(--td-font-title);letter-spacing:.06em}',
-      '#td-modal[data-td-theme="nocturne"] .td-range{border-radius:999px;padding:4px;background:rgba(255,255,255,.72);border:1px solid var(--td-line)}',
-      '#td-modal[data-td-theme="nocturne"] .td-range-ind{border-radius:999px;background:linear-gradient(90deg,#f6c6d8,#fbd9c8)}',
+      '#td-modal[data-td-theme="nocturne"] .td-range{border-radius:999px;padding:4px;background:rgba(255,255,255,.92);border:1px solid var(--td-line)}',
+      '#td-modal[data-td-theme="nocturne"] .td-range-ind{border-radius:999px;background:#f7dbe7}',
       '#td-modal[data-td-theme="nocturne"] .td-nav button{position:relative}',
       '#td-modal[data-td-theme="nocturne"] .td-nav button.on:after{content:"";position:absolute;left:50%;bottom:4px;width:6px;height:6px;border-radius:50%;background:var(--td-accent);transform:translateX(-50%)}',
       '#td-modal[data-td-theme="nocturne"] .td-card-lab:after{content:" ♡";color:var(--td-accent);font-size:12px}',
@@ -2524,14 +2618,79 @@
       '.td-theme-preview{border-radius:calc(var(--td-radius) - 6px)}',
       '#td-modal button:focus-visible,#td-modal input:focus-visible,#td-modal textarea:focus-visible{outline:2px solid var(--td-accent);outline-offset:2px}',
       '@media (prefers-reduced-motion:reduce){#td-modal *,#td-modal *:before,#td-modal *:after{animation:none!important;transition:none!important}}',
+
+      /* v0.2.3 八主题招牌视觉：细边柔影、衬线标题、三色配套 */
+      '.td-card,.td-line-card,.td-board-wrap,.td-mem-card,.td-how{position:relative}',
+      '.td-card{padding:18px;margin-top:14px}',
+      '.td-card-lab{letter-spacing:.14em;font-size:12.5px}',
+      '.td-big{font-size:46px}',
+      '.td-btn-primary{background:linear-gradient(120deg,var(--td-accent),var(--td-accent2));color:#fff;border-color:transparent;box-shadow:0 4px 14px rgba(60,45,35,.16)}',
+      '.td-switch.on{background:linear-gradient(120deg,var(--td-accent),var(--td-accent2));border-color:transparent}',
+      '.td-medal-gold{background:radial-gradient(circle at 34% 28%,#fff8df,#f3d98b 58%,#d9ae4a);border-color:#c79a3f;color:#7d5a12}',
+      '.td-medal-silver{background:radial-gradient(circle at 34% 28%,#ffffff,#dfe6ec 58%,#aebbc6);border-color:#93a5b2;color:#526674}',
+      '.td-medal-bronze{background:radial-gradient(circle at 34% 28%,#fff0e2,#e8b98d 58%,#c07f4e);border-color:#b0764a;color:#75451f}',
+      '.td-orb{border:3px solid var(--td-gold);outline:2px solid var(--td-surface);box-shadow:0 0 0 5px var(--td-chip),0 12px 24px rgba(60,45,35,.18)}',
+      '.td-titlecard{position:relative;overflow:hidden;box-shadow:var(--td-shadow)}',
+      '.td-titlecard:after{content:"✦";position:absolute;right:16px;top:10px;font-size:22px;color:rgba(255,255,255,.75)}',
+      '.td-kw span:nth-child(3n+1){color:var(--td-accent)}',
+      '.td-kw span:nth-child(3n+2){color:var(--td-accent2)}',
+      '.td-kw span:nth-child(3n){color:var(--td-accent3)}',
+      '.td-heat{border-radius:3px}',
+      '.td-cover{border:2px solid var(--td-gold)}',
+      /* 夜曲粉：粉金玻璃+蝴蝶结爱心+宝石段位 */
+      '#td-modal[data-td-theme="nocturne"] .td-cover:after{content:"🎀";position:absolute;left:8px;top:4px;font-size:30px;filter:drop-shadow(0 3px 5px rgba(180,105,140,.35))}',
+      '#td-modal[data-td-theme="nocturne"] .td-cover{border-color:#e7c98a;box-shadow:0 10px 28px rgba(201,93,141,.22)}',
+      '#td-modal[data-td-theme="nocturne"] .td-orb{border-color:#e7c98a;background:radial-gradient(circle at 34% 24%,#ffffff,#ffd9e8 34%,#f49ac0 68%,#d96f9b);color:#6d2c47}',
+      '#td-modal[data-td-theme="nocturne"] .td-orb-txt{text-shadow:none}',
+      '#td-modal[data-td-theme="nocturne"] .td-titlecard{background:linear-gradient(115deg,#e58bb1,#c95d8d 55%,#e39a63)}',
+      '#td-modal[data-td-theme="nocturne"] .td-card{border-color:#efd6e0;border-top:2px solid #e7c98a}',
+      /* 奶油日报：奶油纸面+薄荷蜜桃 */
+      '#td-modal[data-td-theme="cream"]{background:linear-gradient(170deg,#fbf6ea,#f7f1e6 55%,#fdf0e4)}',
+      '#td-modal[data-td-theme="cream"] .td-card{border-top:2px solid var(--td-accent);background:linear-gradient(180deg,#ffffff,#fffaf0)}',
+      '#td-modal[data-td-theme="cream"] .td-card-lab:before{content:"❧ ";color:var(--td-accent2)}',
+      '#td-modal[data-td-theme="cream"] .td-titlecard{background:linear-gradient(115deg,#3f8a6d,#7aa7c7 60%,#d97f63)}',
+      /* 雾蓝玻璃：雾蓝+青柠珊瑚 */
+      '#td-modal[data-td-theme="mist"]{background:linear-gradient(170deg,#eef6fb,#d7e7f3 55%,#e7f4ec)}',
+      '#td-modal[data-td-theme="mist"] .td-card{background:linear-gradient(180deg,#ffffff,#f2f8fc);border-color:#b9d2e4;border-top:2px solid var(--td-accent3)}',
+      '#td-modal[data-td-theme="mist"] .td-card-lab:before{content:"○ ";color:var(--td-accent2)}',
+      '#td-modal[data-td-theme="mist"] .td-titlecard{background:linear-gradient(115deg,#2f6da3,#58a88f 60%,#e58a6d)}',
+      /* 樱粉手账：缝边贴纸 */
+      '#td-modal[data-td-theme="sakura"]{background:linear-gradient(170deg,#fff5f8,#fbe7ee 55%,#fdf3e7)}',
+      '#td-modal[data-td-theme="sakura"] .td-card{border:1.5px dashed #d99ab2;border-top:1.5px dashed #d99ab2;box-shadow:0 4px 16px rgba(184,79,120,.12)}',
+      '#td-modal[data-td-theme="sakura"] .td-card-lab:before{content:"✿ ";color:var(--td-accent)}',
+      '#td-modal[data-td-theme="sakura"] .td-chip{border:1px dashed #d99ab2}',
+      '#td-modal[data-td-theme="sakura"] .td-titlecard{background:linear-gradient(115deg,#d97b9c,#b84f78 60%,#5da88c)}',
+      /* 夜读墨色：深底金线星点 */
+      '#td-modal[data-td-theme="night"]{background:radial-gradient(circle at 18% 8%,rgba(217,185,120,.16),transparent 34%),radial-gradient(circle at 84% 16%,rgba(111,174,157,.14),transparent 36%),linear-gradient(170deg,#29241f,#211e1b)}',
+      '#td-modal[data-td-theme="night"] .td-card{border-color:#554a3a;border-top:2px solid var(--td-gold);background:linear-gradient(180deg,#2f2a25,#2b2723)}',
+      '#td-modal[data-td-theme="night"] .td-card-lab:before{content:"✦ ";color:var(--td-gold)}',
+      '#td-modal[data-td-theme="night"] .td-titlecard{background:linear-gradient(115deg,#8a6f3c,#c9a86a 55%,#db8a6d);color:#2b2118}',
+      '#td-modal[data-td-theme="night"] .td-titlecard .td-card-lab,#td-modal[data-td-theme="night"] .td-titlecard-sub{color:rgba(43,33,24,.82)}',
+      /* 青瓷宣纸：朱砂印章竖线 */
+      '#td-modal[data-td-theme="celadon"]{background:linear-gradient(170deg,#f4f6e8,#e9eedd 55%,#f7efdd)}',
+      '#td-modal[data-td-theme="celadon"] .td-card{border-left:3px solid var(--td-accent);border-top:1px solid var(--td-line)}',
+      '#td-modal[data-td-theme="celadon"] .td-card-lab:after{content:" 印";display:inline-block;margin-left:6px;padding:0 4px;border-radius:3px;background:var(--td-accent2);color:#fff;font-size:10px;letter-spacing:0;vertical-align:2px}',
+      '#td-modal[data-td-theme="celadon"] .td-titlecard{background:linear-gradient(115deg,#4f8271,#7d9b76 55%,#bb4f3a)}',
+      /* 蜜桃汽水：气泡大圆角 */
+      '#td-modal[data-td-theme="peach"]{background:radial-gradient(circle at 14% 10%,rgba(255,255,255,.85) 0 18px,transparent 19px),radial-gradient(circle at 88% 18%,rgba(255,255,255,.7) 0 12px,transparent 13px),linear-gradient(170deg,#fff7ec,#fff0e2 55%,#ffe9ee)}',
+      '#td-modal[data-td-theme="peach"] .td-card{border-radius:28px;border-top:2px solid var(--td-accent2)}',
+      '#td-modal[data-td-theme="peach"] .td-card-lab:before{content:"○○ ";color:var(--td-accent3)}',
+      '#td-modal[data-td-theme="peach"] .td-btn{border-radius:999px}',
+      '#td-modal[data-td-theme="peach"] .td-titlecard{background:linear-gradient(115deg,#e8784f,#d97b9c 55%,#3d9b7a)}',
+      /* 蓝眼泪：海岸线星点 */
+      '#td-modal[data-td-theme="bluetears"]{background:radial-gradient(circle at 20% 6%,rgba(127,178,217,.28),transparent 36%),linear-gradient(170deg,#f2f7f7,#e8efec 55%,#e3eef5)}',
+      '#td-modal[data-td-theme="bluetears"] .td-card{border-top:2px solid var(--td-accent2)}',
+      '#td-modal[data-td-theme="bluetears"] .td-card-lab:before{content:"✦ ";color:var(--td-accent2)}',
+      '#td-modal[data-td-theme="bluetears"] .td-titlecard{background:linear-gradient(115deg,#14507f,#2e7bab 55%,#e58a6d)}',
+      '#td-modal[data-td-theme="bluetears"] .td-orb{border-color:#a8cde8}',
       // 主题变量
       '#td-modal[data-td-theme="cream"]{--td-bg:#f7f1e6;--td-surface:#ffffff;--td-ink:#2e241c;--td-sub:#5f4f42;--td-line:#e3d5c2;--td-accent:#3f8a6d;--td-accent2:#d97f63;--td-accent3:#7aa7c7;--td-gold:#b99256;--td-chip:#eef3ec;--td-bar:#cfe3d8;--td-track:#f1ebe0;--td-peak-bg:#fdf1e9;--td-quote:#7d5f47;--td-radius:18px;--td-border-style:solid;--td-shadow:0 2px 14px rgba(96,74,54,.06);--td-seg-bg:#f1ebe0;--td-seg-on:#ffffff;--td-deco:#b99256;--td-font-title:"Noto Serif SC","Songti SC","SimSun",serif}',
-      '#td-modal[data-td-theme="nocturne"]{--td-bg:#fdeef4;--td-surface:rgba(255,255,255,.86);--td-ink:#472631;--td-sub:#7c4a5c;--td-line:#f0c3d4;--td-accent:#d96f9b;--td-accent2:#f0a35e;--td-accent3:#8fc7ae;--td-gold:#d9a84a;--td-chip:#fbe3ec;--td-bar:#f4c6d8;--td-track:#f8dce7;--td-peak-bg:#fff3e8;--td-quote:#a85478;--td-radius:24px;--td-border-style:solid;--td-shadow:0 4px 20px rgba(217,111,155,.16);--td-seg-bg:#f8dce7;--td-seg-on:#ffffff;--td-deco:#e58bb1;--td-font-title:"Noto Serif SC","Songti SC",serif}',
-      '#td-modal[data-td-theme="mist"]{--td-bg:#d7e7f3;--td-surface:#ffffff;--td-ink:#10263a;--td-sub:#2b465e;--td-line:#8fb2cb;--td-accent:#2f6da3;--td-accent2:#e58a6d;--td-accent3:#58a88f;--td-gold:#8a7a4a;--td-chip:#dcebf5;--td-bar:#a9c8e0;--td-track:#d7e6f2;--td-peak-bg:#fdeee7;--td-quote:#33566f;--td-radius:20px;--td-border-style:solid;--td-shadow:0 2px 10px rgba(50,90,130,.12);--td-seg-bg:#bcd4e8;--td-seg-on:#ffffff;--td-deco:#4a90c4;--td-font-title:"Noto Sans SC","PingFang SC",sans-serif}',
+      '#td-modal[data-td-theme="nocturne"]{--td-bg:#fdf3f7;--td-surface:#ffffff;--td-ink:#3d2430;--td-sub:#6f4a5a;--td-line:#ecd3dd;--td-accent:#c95d8d;--td-accent2:#e39a63;--td-accent3:#7fb8a4;--td-gold:#c79a3f;--td-chip:#fbe9f0;--td-bar:#efc3d4;--td-track:#f5e3ea;--td-peak-bg:#fff6ef;--td-quote:#9c4a6d;--td-radius:24px;--td-border-style:solid;--td-shadow:0 3px 14px rgba(180,105,140,.08);--td-seg-bg:#f7e7ee;--td-seg-on:#ffffff;--td-deco:#d98bab;--td-font-title:"Noto Serif SC","Songti SC",serif}',
+      '#td-modal[data-td-theme="mist"]{--td-bg:#d7e7f3;--td-surface:#ffffff;--td-ink:#10263a;--td-sub:#2b465e;--td-line:#8fb2cb;--td-accent:#2f6da3;--td-accent2:#e58a6d;--td-accent3:#58a88f;--td-gold:#8a7a4a;--td-chip:#dcebf5;--td-bar:#a9c8e0;--td-track:#d7e6f2;--td-peak-bg:#fdeee7;--td-quote:#33566f;--td-radius:20px;--td-border-style:solid;--td-shadow:0 2px 10px rgba(50,90,130,.12);--td-seg-bg:#bcd4e8;--td-seg-on:#ffffff;--td-deco:#4a90c4;--td-font-title:"Noto Serif SC","Songti SC",serif}',
       '#td-modal[data-td-theme="sakura"]{--td-bg:#fbe7ee;--td-surface:#ffffff;--td-ink:#3d1f2a;--td-sub:#6d3549;--td-line:#d99ab2;--td-accent:#b84f78;--td-accent2:#d97b9c;--td-accent3:#5da88c;--td-gold:#b98a4a;--td-chip:#f7dbe4;--td-bar:#eeb9cb;--td-track:#f3d3de;--td-peak-bg:#fdeef3;--td-quote:#8a3f5c;--td-radius:20px;--td-border-style:solid;--td-shadow:0 2px 12px rgba(160,80,115,.14);--td-seg-bg:#f3d3de;--td-seg-on:#ffffff;--td-deco:#d97b9c;--td-font-title:"Noto Serif SC","Songti SC",serif}',
       '#td-modal[data-td-theme="night"]{--td-bg:#211e1b;--td-surface:#2b2723;--td-ink:#f0e7d8;--td-sub:#cdbb9c;--td-line:#4a4238;--td-accent:#c9a86a;--td-accent2:#db8a6d;--td-accent3:#6fae9d;--td-gold:#d9b978;--td-chip:#38322b;--td-bar:#5a4f3e;--td-track:#38322b;--td-peak-bg:#3a2f22;--td-quote:#d3bd93;--td-radius:18px;--td-border-style:solid;--td-shadow:0 4px 18px rgba(0,0,0,.35);--td-seg-bg:#332e29;--td-seg-on:#4a4238;--td-deco:#c9a86a;--td-font-title:"Noto Serif SC","Songti SC",serif}',
       '#td-modal[data-td-theme="celadon"]{--td-bg:#e9eedd;--td-surface:#fffdf4;--td-ink:#22332a;--td-sub:#46584a;--td-line:#b3c29c;--td-accent:#4f8271;--td-accent2:#bb4f3a;--td-accent3:#c99a3f;--td-gold:#a98f57;--td-chip:#e2ead2;--td-bar:#c9dcbc;--td-track:#e6e8d2;--td-peak-bg:#f7e9dc;--td-quote:#546a5b;--td-radius:14px;--td-border-style:solid;--td-shadow:0 2px 12px rgba(90,110,85,.1);--td-seg-bg:#e6e8d2;--td-seg-on:#fdfbf3;--td-deco:#bb4f3a;--td-font-title:"Noto Serif SC","Songti SC","SimSun",serif}',
-      '#td-modal[data-td-theme="peach"]{--td-bg:#fff0e2;--td-surface:#ffffff;--td-ink:#3c2a20;--td-sub:#6f5040;--td-line:#eda87e;--td-accent:#3d9b7a;--td-accent2:#e8784f;--td-accent3:#d97b9c;--td-gold:#c9933f;--td-chip:#fde3d2;--td-bar:#f7cdb2;--td-track:#fde6d4;--td-peak-bg:#fff0e2;--td-quote:#a85f3f;--td-radius:24px;--td-border-style:solid;--td-shadow:0 3px 16px rgba(220,140,95,.13);--td-seg-bg:#fde6d4;--td-seg-on:#ffffff;--td-deco:#e8784f;--td-font-title:"Noto Sans SC","PingFang SC",sans-serif}',
+      '#td-modal[data-td-theme="peach"]{--td-bg:#fff0e2;--td-surface:#ffffff;--td-ink:#3c2a20;--td-sub:#6f5040;--td-line:#eda87e;--td-accent:#3d9b7a;--td-accent2:#e8784f;--td-accent3:#d97b9c;--td-gold:#c9933f;--td-chip:#fde3d2;--td-bar:#f7cdb2;--td-track:#fde6d4;--td-peak-bg:#fff0e2;--td-quote:#a85f3f;--td-radius:24px;--td-border-style:solid;--td-shadow:0 3px 16px rgba(220,140,95,.13);--td-seg-bg:#fde6d4;--td-seg-on:#ffffff;--td-deco:#e8784f;--td-font-title:"Noto Serif SC","Songti SC",serif}',
       '#td-modal[data-td-theme="bluetears"]{--td-bg:#e8efec;--td-surface:#ffffff;--td-ink:#0f2c47;--td-sub:#38546e;--td-line:#b9c8bd;--td-accent:#14507f;--td-accent2:#2e7bab;--td-accent3:#e58a6d;--td-gold:#c9a86a;--td-chip:#d8e5ec;--td-bar:#a9c8de;--td-track:#d8e2da;--td-peak-bg:#fdeee7;--td-quote:#3d6079;--td-radius:16px;--td-border-style:solid;--td-shadow:0 2px 14px rgba(30,60,90,.1);--td-seg-bg:#d8e2da;--td-seg-on:#ffffff;--td-deco:#7fb2d9;--td-font-title:"Noto Serif SC","Songti SC",serif}',
     ].join('\n');
     return themeCssCache;
@@ -2729,14 +2888,17 @@
   }
   // ---------- 段位与 PK 码（纯本地，零服务器） ----------
   var RANK_TIERS = [
-    { min: 0, name: '初来乍到' },
-    { min: 60, name: '酒馆常客' },
-    { min: 600, name: '熟客' },
-    { min: 3000, name: '包间贵客' },
-    { min: 9000, name: '镇店之宝' },
-    { min: 24000, name: '老板娘的自己人' },
-    { min: 60000, name: '酒馆传说' }
+    { min: 0, name: '初访客' },
+    { min: 60, name: '座上客' },
+    { min: 600, name: '知音客' },
+    { min: 3000, name: '雅间上宾' },
+    { min: 9000, name: '镇店之光' },
+    { min: 24000, name: '酒馆家人' },
+    { min: 60000, name: '酒馆传奇' }
   ];
+  var TIER_NAME_MAP = { '初来乍到': '初访客', '酒馆常客': '座上客', '熟客': '知音客',
+    '包间贵客': '雅间上宾', '镇店之宝': '镇店之光', '老板娘的自己人': '酒馆家人', '酒馆传说': '酒馆传奇' };
+  function mapTierName(name) { return TIER_NAME_MAP[String(name || '')] || String(name || ''); }
   function computeRankTier(totalMinutes) {
     var idx = 0;
     RANK_TIERS.forEach(function (t, i) { if (totalMinutes >= t.min) idx = i; });
@@ -2790,7 +2952,7 @@
     var payload = {
       v: 1, name: String(data.name || '酒馆常客').slice(0, 20),
       today: Math.round(data.today || 0), week: Math.round(data.week || 0),
-      total: Math.round(data.total || 0), tier: String(data.tier || ''),
+      total: Math.round(data.total || 0), tier: mapTierName(data.tier || ''),
       top: String(data.top || '').slice(0, 30), at: data.at || Date.now()
     };
     var body = b64Encode(JSON.stringify(payload));
@@ -2803,6 +2965,7 @@
     try {
       var d = JSON.parse(b64Decode(m[1]));
       if (!d || d.v !== 1 || typeof d.today !== 'number') return null;
+      d.tier = mapTierName(d.tier || ''); // 旧 PK 码段位映射新名
       return d;
     } catch (e) { return null; }
   }
@@ -2850,7 +3013,7 @@
   function pkReportPayload(me) {
     return {
       name: me.name, today: me.today, week: me.week, month: me.month || 0, total: me.total,
-      tier: me.tier, date: dateKey(Date.now()), monthKey: dateKey(Date.now()).slice(0, 7)
+      tier: mapTierName(me.tier), date: dateKey(Date.now()), monthKey: dateKey(Date.now()).slice(0, 7)
     }; // 不再上报最长陪伴对象，隐私彻底隐藏
   }
   var pkAutoState = {
@@ -2937,7 +3100,7 @@
       pkAutoState.boardRows = rows.filter(function (r) { return r && r.name; })
         .map(function (r) {
           return { name: String(r.name), today: Number(r.today) || 0, week: Number(r.week) || 0,
-            total: Number(r.total) || 0, month: Number(r.month) || 0, tier: r.tier || '' };
+            total: Number(r.total) || 0, month: Number(r.month) || 0, tier: mapTierName(r.tier || '') };
         })
         .sort(function (a, b) {
           return range === 'total' ? b.total - a.total
@@ -3016,14 +3179,15 @@
       }
       var nameCls = 'td-board-name' + (String(r.name).length > 14 ? ' td-board-name-xlong' : String(r.name).length > 8 ? ' td-board-name-long' : '');
       return '<div class="td-board-row' + (mine ? ' td-board-me' : '') + '" style="animation-delay:' + Math.min(i, 10) * 35 + 'ms">' + rank +
-        '<div class="td-board-main"><div class="' + nameCls + '">' + (isChamp ? crown : '') + esc(r.name) +
+        '<div class="td-board-main"><div class="' + nameCls + '">' + (isChamp ? crown : '') +
+        '<span style="min-width:0;overflow:hidden;text-overflow:ellipsis">' + esc(r.name) + '</span>' +
         (mine ? '<span class="td-me-badge">我</span>' : '') + '</div>' +
         '<div class="td-board-meta">' +
         (isChamp ? '<span class="td-streak-pill">蝉联 ' + Math.max(1, Math.round(champion.streak || 1)) + ' 天</span>' : '') +
-        '<span class="td-tier-pill" title="段位按累计陪伴时长算">' + tierDot + '段位 · ' + esc(tierName) + '</span></div>' +
-        gap + '</div>' +
+        '<span class="td-tier-pill" title="段位按累计陪伴时长算">' + tierDot + '段位 · ' + esc(tierName) + '</span></div></div>' +
         '<div class="td-board-dur">' + fmtDur(val(r)) +
-        '<small>' + (range === 'total' ? '综合累计' : range === 'month' ? '本月陪伴' : '今日陪伴') + '</small></div></div>';
+        '<small>' + (range === 'total' ? '综合累计' : range === 'month' ? '本月陪伴' : '今日陪伴') + '</small></div>' +
+        gap + '</div>';
     }).join('');
     return html + '<div class="td-board-rule">蝉联规则：每天结算今日榜第一名，同一人连续夺冠天数 +1，换人或断档重新从 1 天算。</div>';
   }
@@ -3076,7 +3240,7 @@
       return '<div class="td-pk-mini-row"><span class="td-rank-num" style="width:26px">' + (i + 1) + '</span>' +
         '<span class="td-pk-mini-name">' + esc(r.name) + (r.isMe ? '<span class="td-me-badge">我</span>' : '') + '</span>' +
         '<span class="td-pk-mini-today">今日 ' + fmtDur(r.today) + '</span>' +
-        '<span class="td-pk-mini-meta">累计 ' + fmtDur(r.total) + '<br>段位 · ' + esc(tierName) + '</span>' +
+        '<span class="td-pk-mini-meta">累计 ' + fmtDur(r.total) + ' · 段位 · ' + esc(tierName) + '</span>' +
         (r.isMe ? '' : '<button class="td-btn" style="padding:2px 10px;flex:none" data-td-action="pk-delete" data-td-value="' + r.idx + '">删除</button>') +
         '</div>';
     }).join('');
@@ -3167,9 +3331,11 @@
       '<div class="td-date">' + esc(rangeTitle()) + '</div>' +
       '<div class="td-h1">' + L + '酒馆</div><div class="td-rule"></div>' + coverHtml(st) +
       '<div class="td-big" id="td-big-dur" data-minutes="' + Math.round(st.totalMinutes) + '">' + bigDurHtml(st.totalMinutes) + '</div>' +
-      '<div class="td-sub">陪伴时长（按聊天记录估算）' + (st.pendingLines
-        ? ' · 已扫实算 ' + fmtDur(st.realMinutes) + ' + 待补估算 ' + fmtDur(st.estMinutes) + '（' + st.pendingLines + ' 条线后台补全中，补完合并）'
-        : ' · 全部已扫实算') + '</div>' +
+      '<div class="td-sub">陪伴时长（按聊天记录估算）' + (ui.range === 'year'
+        ? (st.pendingLines
+          ? ' · 已扫实算 ' + fmtDur(st.realMinutes) + ' + 待补估算 ' + fmtDur(st.estMinutes) + '（' + st.pendingLines + ' 条线后台补全中，补完合并）'
+          : ' · 全部已扫实算')
+        : '') + '</div>' +
       '<div class="td-stack">' + stack + '<span class="td-sub">' + st.ranking.length + ' 位角色陪你' +
       (top ? ' · 今日最常陪你的是 ' + esc(top.name) : '') + '</span></div>' +
       renderPkBoardCard() + tierCardHtml(st) + titleCardHtml(st) +
@@ -3670,16 +3836,36 @@
     syncNav();
   }
   function scanText() {
-    if (scanState.route && scanState.route.indexOf('最近聊天') >= 0) {
-      return '正在更新聊天记录 ' + scanState.done + '/' + scanState.total + ' 条线' +
-        '（共发现 ' + scanState.found + ' 条，没变的 ' + scanState.unchanged + ' 条已跳过' +
-        (scanState.deferred ? '，待补 ' + scanState.deferred + ' 条先估算' : '') + '）';
+    if (scanState.error) return scanState.error;
+    if (scanState.phase === 'discovering') return '正在更新最近的聊天记录…';
+    if (scanState.phase === 'backfill' || scanState.backfill) {
+      return '后台补全聊天记录 ' + scanState.done + '/' + scanState.total + ' 条线';
     }
-    return '正在扫描近 90 天聊过的卡 ' + scanState.done + '/' + scanState.total + ' 张' +
-      (scanState.skippedNoChat ? '（其余 ' + scanState.skippedNoChat + ' 张已跳过）' : '');
+    if (scanState.total > 0) {
+      return '正在更新最近的聊天记录 ' + scanState.done + '/' + scanState.total +
+        (scanState.route === '逐卡列表回退' ? ' 张卡' : ' 条线') +
+        (scanState.found ? '（共发现 ' + scanState.found + ' 条，没变的 ' + scanState.unchanged + ' 条已跳过）' : '');
+    }
+    return '正在更新最近的聊天记录…';
   }
   function scanProgressHtml() {
+    var bp = backfillProgress();
+    var backfillLine = bp.pending
+      ? '<div class="td-sub" id="td-backfill-progress">补全进度：已补全 ' + bp.done + '/' + bp.total + ' 条线，还差 ' + bp.pending + ' 条，空闲时后台慢慢补。</div>'
+      : '';
+    if (scanState.error) {
+      if (scanState.silent && !scanState.showCard) {
+        return '<div class="td-scan-mini" id="td-scan-mini"><span id="td-scan-text">' + esc(scanState.error) + '</span>' +
+          '<button data-td-action="scan-retry">重试</button></div>';
+      }
+      return '<div class="td-scan-error" id="td-scan-error"><div id="td-scan-text">' + esc(scanState.error) + '</div>' +
+        backfillLine + '<button class="td-btn td-btn-primary" data-td-action="scan-retry" style="margin-top:8px">重试更新</button></div>';
+    }
     if (!scanState.running) return '';
+    if (scanState.silent || !scanState.showCard) {
+      return '<div class="td-scan-mini" id="td-scan-mini"><span id="td-scan-text">' + esc(scanText()) + '</span>' +
+        (bp.pending ? '<span id="td-backfill-progress">补全 ' + bp.done + '/' + bp.total + '</span>' : '') + '</div>';
+    }
     var pct = scanState.total ? Math.round(scanState.done / scanState.total * 100) : 0;
     var circ = 2 * Math.PI * 26;
     var off = circ * (1 - pct / 100);
@@ -3688,10 +3874,11 @@
       '<svg class="td-ring" width="64" height="64" viewBox="0 0 64 64">' +
       '<circle class="td-ring-bg" cx="32" cy="32" r="26"></circle>' +
       '<circle class="td-ring-fg" id="td-scan-ring" cx="32" cy="32" r="26" stroke-dasharray="' + circ.toFixed(1) + '" stroke-dashoffset="' + off.toFixed(1) + '"></circle></svg>' +
-      '<span id="td-scan-pct" style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-weight:700;font-size:15px">' + pct + '%</span></span>' +
-      '<span><div id="td-scan-text">' + scanText() + '</div>' +
-      '<div class="td-sub">已更新 ' + scanState.lines + ' 条线，扫过的都存好了，中途停下也没事；太早的线先估算，空闲时后台分批补完，关掉面板也会补。' +
+      '<span id="td-scan-pct" style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-weight:700;font-size:15px">' + (scanState.total ? pct + '%' : '…') + '</span></span>' +
+      '<span><div id="td-scan-text">' + esc(scanText()) + '</div>' +
+      '<div class="td-sub">已更新 ' + scanState.lines + ' 条线，扫过的都存好了，中途停下也没事。' +
       (scanState.firstScan ? '第一次扫会慢一点，扫完存好以后秒开。' : '') + '</div>' +
+      backfillLine +
       '<button class="td-btn" data-td-action="stop-scan" style="margin-top:8px">停止扫描</button></span></div></div>';
   }
   function syncNav() {
@@ -3775,9 +3962,12 @@
     checkUpdate(false);
   }
   function closePanel() { forceClosePanel(); }
-  function maybeScan() {
-    var needScan = !cache.updatedAt || Date.now() - scanState.lastRun > 5 * 60 * 1000;
+  function maybeScan(opts) {
+    opts = opts || {};
+    var needScan = opts.force || !cache.updatedAt || Date.now() - scanState.lastRun > 5 * 60 * 1000;
     if (!needScan || scanState.running) return;
+    var hasCache = Object.keys(cache.chats || {}).length > 0;
+    var silent = opts.silent != null ? !!opts.silent : hasCache;
     var lastRender = 0;
     scanAll(function () {
       if (!ui.open) return;
@@ -3786,9 +3976,10 @@
         // 扫描中只刷进度数字，不整页重算重渲染（卡顿主因之一）
         var pctEl = doc.getElementById('td-scan-pct');
         var txtEl = doc.getElementById('td-scan-text');
+        if (txtEl && !pctEl) { txtEl.textContent = scanText(); return; }
         if (pctEl && txtEl) {
           var pct = scanState.total ? Math.round(scanState.done / scanState.total * 100) : 0;
-          pctEl.textContent = pct + '%';
+          pctEl.textContent = scanState.total ? pct + '%' : '…';
           txtEl.textContent = scanText();
           var fg = doc.getElementById('td-scan-ring');
           if (fg) fg.setAttribute('stroke-dashoffset', (2 * Math.PI * 26 * (1 - pct / 100)).toFixed(1));
@@ -3798,7 +3989,7 @@
       }
       lastRender = now;
       renderBody();
-    });
+    }, { silent: silent, showCard: opts.showCard != null ? !!opts.showCard : !hasCache });
     renderBody(); // 先显示缓存数据，后台增量更新
   }
   function onPanelClick(e) {
@@ -3847,11 +4038,14 @@
         });
         saveCache();
         toast('开始重新扫描，失败的会重新试');
-        scanState.lastRun = 0; maybeScan();
+        scanState.lastRun = 0; maybeScan({ force: true, silent: false, showCard: true });
+      } else if (action === 'scan-retry') {
+        scanState.error = ''; scanState.lastRun = 0;
+        maybeScan({ force: true, silent: false, showCard: true });
       } else if (action === 'clear-cache') {
         clearCacheStore();
         toast('缓存已清除，正在重新扫描');
-        scanState.lastRun = 0; maybeScan();
+        scanState.lastRun = 0; maybeScan({ force: true, silent: false, showCard: true });
       } else if (action === 'recalc-times') {
         toast('开始重新计算所有时间，先补全再重算');
         recalculateAllTimes().then(function () { if (ui.open) renderBody(); });
@@ -4065,6 +4259,7 @@
     destroyed = true;
     if (typeof precomputeTimer !== 'undefined' && precomputeTimer) clearTimeout(precomputeTimer);
     cancelIdleBackfill();
+    stopScanWatchdog();
     timers.forEach(function (t) { clearInterval(t); });
     closePanel();
     ['td-menu-entry', 'td-settings-entry', STYLE_ID].forEach(function (id) {
@@ -4094,7 +4289,7 @@
       gachaDiagText: gachaDiagText, getGachaDiag: function () { return gachaCache.diag; },
       cacheReady: cacheReady, getCacheStore: function () { return cacheStore; },
       saveCache: saveCache, clearCacheStore: clearCacheStore, forceClosePanel: forceClosePanel, ensureForceExit: ensureForceExit,
-      getCacheWriteCount: function () { return cacheWriteCount; }, lastChatTs: lastChatTs, scanText: scanText,
+      getCacheWriteCount: function () { return cacheWriteCount; }, lastChatTs: lastChatTs, scanText: scanText, scanProgressHtml: scanProgressHtml, checkScanWatchdog: checkScanWatchdog, mapTierName: mapTierName,
       showErrorBar: showErrorBar, validPage: validPage, invalidateStats: invalidateStats,
       fpMatches: fpMatches, summaryNeedsUpgrade: summaryNeedsUpgrade, normalizeSummaryDefaults: normalizeSummaryDefaults,
       selectFetchJobs: selectFetchJobs, scanPendingBackfill: scanPendingBackfill, itemLastTs: itemLastTs,
