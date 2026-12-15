@@ -1,7 +1,7 @@
 /* 酒馆日报加载头：优先用「单独更新」缓存下来的更新版本，
  * 缓存比本体旧就丢弃；本体代码在下面，缓存版更新时本体会自停让位。 */
 (function () {
-  var EMBEDDED = '0.3.2';
+  var EMBEDDED = '0.3.3';
   function verCmp(a, b) {
     var x = String(a).split('.').map(Number), y = String(b).split('.').map(Number);
     for (var i = 0; i < 3; i++) { if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) - (y[i] || 0); }
@@ -25,7 +25,7 @@
   } catch (e) {}
 })();
 
-/* 酒馆日报 v0.3.2
+/* 酒馆日报 v0.3.3
  * 像年度总结一样看自己在酒馆的日子：几点在聊、和哪张卡聊、聊了多久、
  * 推进了几条剧情线、关键词、题材占比、称号。
  * 日/周/月/年四档，八套美化主题。
@@ -35,14 +35,14 @@
  */
 (function () {
   'use strict';
-  var VERSION = '0.3.2';
+  var VERSION = '0.3.3';
   var DEFAULT_PK_SERVER = 'https://tavern-pk.mary123456abcat.workers.dev'; // 官方榜（公开地址）
   var SUMMARY_SCHEMA = 4; // 摘要结构版本：升级不触发全量补扫，缺字段用默认值
   var SCAN_FETCH_LIMIT = 300; // 首次/补扫单次最多拉全文条数，防 1643 条线卡死
   var SCAN_RECENT_DAYS = 90; // 常规扫描只拉近 90 天有活动的线全文
   var BACKFILL_BATCH = 150; // 待补线后台每批上限，空闲分批补完不卡
   var BACKFILL_FAIL_MAX = 2; // 同一条线连续读失败这么多次就先跳过，不堵后面的线
-  var CHANGELOG = 'v0.3.2：紧急修闪屏卡顿和数据被冲：扫描时不再整页重绘闪屏，进度只显示一个百分比说清扫到哪；扫描没扫完前总览/回顾/榜单先显示上次完整数据，累计不会再被半成品冲小；缓存没读完绝不从头重扫、绝不覆盖好缓存；榜单拉不到自动重试并显示上次排名；夜间主题黑色改柔和，晚上看不刺眼。';
+  var CHANGELOG = 'v0.3.3：紧急修闪屏卡顿和数据被冲：扫描时不再整页重绘闪屏，进度只显示一个百分比；扫描没补完前先显示上次完整数据、绝不上报半成品累计冲掉榜上成绩；缓存没读完绝不重扫覆盖；榜单拉不到自动重试并显示上次排名；夜间主题黑色改柔和。';
   var REPO = '1066952783-coder/SillyTavern-Tavern-Daily';
   var SETTINGS_KEY = 'tavern_daily_settings_v1';
   var CACHE_KEY = 'tavern_daily_cache_v2';
@@ -3712,9 +3712,17 @@
     var weekMinutes = sumDays(rangeBounds('week', now).start, now);
     var monthMinutes = sumDays(rangeBounds('month', now).start, now);
     var totalMinutes = derivedCache.allMinutes;
-    var snapPk = loadSnapshot();
-    if (snapPk && snapPk.allMinutes > totalMinutes && (scanState.running || Object.keys(cache.pending || {}).length)) {
-      totalMinutes = snapPk.allMinutes; // 扫描中途不上报/不显示被冲小的累计
+    if (scanState.running || Object.keys(cache.pending || {}).length) {
+      var snapPk = loadSnapshot();
+      if (snapPk && snapPk.allMinutes > totalMinutes) totalMinutes = snapPk.allMinutes;
+      // 还没有快照时，用榜上自己那行的累计兜底显示（服务器上还是完整成绩）
+      try {
+        var pkSelf = loadPk(), selfFp = playerFp(pkSelf.playerId);
+        var totalRows = (pkAutoState.boardCache && pkAutoState.boardCache.total) || [];
+        totalRows.forEach(function (r) {
+          if (r && ((selfFp && r.fp === selfFp) || r.name === pkSelf.name) && r.total > totalMinutes) totalMinutes = r.total;
+        });
+      } catch (e) {}
     }
     var topName = derivedCache.topName;
     var pk = loadPk();
@@ -3805,6 +3813,8 @@
   function reportPkAuto() {
     if (settings.pkConsent !== 'yes' || !settings.pkAuto || !pkServerBase()) return Promise.resolve(false); // 没点头同意绝不上报
     if (scanState.running) return Promise.resolve(false); // 上报等数据扫完；看榜不受扫描影响
+    ensureCacheShape();
+    if (Object.keys(cache.pending || {}).length) return Promise.resolve(false); // 没补完绝不上报半成品累计，免得冲掉榜上成绩
     var payload = pkReportPayload(myPkData());
     var now = Date.now();
     if (pkAutoState.lastReport && now - pkAutoState.lastReport < PK_REPORT_GAP) return Promise.resolve(false);
