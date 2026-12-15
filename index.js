@@ -1,7 +1,7 @@
 /* 酒馆日报加载头：优先用「单独更新」缓存下来的更新版本，
  * 缓存比本体旧就丢弃；本体代码在下面，缓存版更新时本体会自停让位。 */
 (function () {
-  var EMBEDDED = '0.3.7';
+  var EMBEDDED = '0.3.8';
   function verCmp(a, b) {
     var x = String(a).split('.').map(Number), y = String(b).split('.').map(Number);
     for (var i = 0; i < 3; i++) { if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) - (y[i] || 0); }
@@ -25,7 +25,7 @@
   } catch (e) {}
 })();
 
-/* 酒馆日报 v0.3.7
+/* 酒馆日报 v0.3.8
  * 像年度总结一样看自己在酒馆的日子：几点在聊、和哪张卡聊、聊了多久、
  * 推进了几条剧情线、关键词、题材占比、称号。
  * 日/周/月/年四档，八套美化主题。
@@ -35,14 +35,14 @@
  */
 (function () {
   'use strict';
-  var VERSION = '0.3.7';
+  var VERSION = '0.3.8';
   var DEFAULT_PK_SERVER = 'https://tavern-pk.mary123456abcat.workers.dev'; // 官方榜（公开地址）
   var SUMMARY_SCHEMA = 4; // 摘要结构版本：升级不触发全量补扫，缺字段用默认值
   var SCAN_FETCH_LIMIT = 300; // 首次/补扫单次最多拉全文条数，防 1643 条线卡死
   var SCAN_RECENT_DAYS = 90; // 常规扫描只拉近 90 天有活动的线全文
   var BACKFILL_BATCH = 150; // 待补线后台每批上限，空闲分批补完不卡
   var BACKFILL_FAIL_MAX = 2; // 同一条线连续读失败这么多次就先跳过，不堵后面的线
-  var CHANGELOG = 'v0.3.7：封面改单图铺满海报卡，完整露脸、无双层拼贴鬼影；点封面必开详情先出骨架，继续聊天多路跳转确认真切过去；面板开着后台全停保流畅。';
+  var CHANGELOG = 'v0.3.8：有数据打开不再出大扫描卡和诊断日志，扫描完成立刻收起不挂99%；封面点击改全文档双保险委托，被透明层盖住也能点开详情；段位卡排版修好。';
   var REPO = '1066952783-coder/SillyTavern-Tavern-Daily';
   var SETTINGS_KEY = 'tavern_daily_settings_v1';
   var CACHE_KEY = 'tavern_daily_cache_v2';
@@ -72,7 +72,8 @@
     logLines.push(line); if (logLines.length > 80) logLines.shift();
     try { console.log('[酒馆日报]', msg); } catch (e) {}
     var el = doc.getElementById('td-log');
-    if (el) el.textContent = logLines.join('\n');
+    // 日志只在设置页显示：主页面绝不挂日志容器（扫描卡/错误页曾把诊断日志漏到总览）
+    if (el && typeof ui !== 'undefined' && ui.page === 'settings') el.textContent = logLines.join('\n');
   }
   function esc(s) {
     return String(s == null ? '' : s).replace(/[&<>"]/g, function (c) {
@@ -135,6 +136,22 @@
     if (!cache.chars) cache.chars = {};
     if (!cache.pending) cache.pending = {};
     return cache;
+  }
+  // 有没有可看的数据：缓存线 / 完整快照 / 打开快照任一存在，就绝不出大扫描卡
+  function hasUsableData() {
+    try {
+      ensureCacheShape();
+      if (Object.keys(cache.chats || {}).length) return true;
+      var snap = loadSnapshot();
+      if (snap && snap.allMinutes > 0) return true;
+      if (loadOpenSnapshot()) return true;
+    } catch (e) {}
+    return false;
+  }
+  var lastClickDiag = { action: '', at: 0, result: '还没点过', target: '' };
+  function recordClick(action, result, targetDesc) {
+    lastClickDiag = { action: action || '', at: Date.now(), result: result || '', target: targetDesc || '' };
+    log('最近点击：' + (action || '无') + ' → ' + (result || '') + (targetDesc ? '（点到 ' + targetDesc + '）' : ''));
   }
   var cacheDirty = false;
   var cacheStore = 'memory'; // 'idb' | 'memory'
@@ -909,10 +926,22 @@
     scanState.stop = true;
     scanState.phase = 'error';
     scanState.error = message;
+    scanState.showCard = false; // 有数据时错误只出小条，绝不大卡盖正文
+    scanState.silent = hasUsableData();
     scanState.lastRun = Date.now();
     log(message);
     if (onProgress) onProgress(scanState);
     else if (ui.open) renderBody();
+    if (hasUsableData()) {
+      // 找卡失败/发现0条自动收起，继续显示上次完整数据，不一直挂着
+      var errAt = scanState.lastRun;
+      setTimeout(function () {
+        if (scanState.phase === 'error' && scanState.lastRun === errAt) {
+          scanState.error = ''; scanState.phase = 'done';
+          if (ui.open) updateScanSlot();
+        }
+      }, 5000);
+    }
   }
   // 看门狗：发现阶段最多 16 秒；非发现阶段 total=0 且 5 秒没推进直接结束。
   // 绝不让面板停在 0/0 无限转圈。迟到的请求回来也会被 stop 挡住。
@@ -926,6 +955,11 @@
     if (!scanState.total && scanState.phase !== 'discovering' && now - scanState.lastProgressAt > 5000) {
       failScan('更新聊天记录卡住了，已经自动停下。已有数据还能看，点重试再试一次。');
       return true;
+    }
+    if (scanState.found > 0 && scanProcessed() >= scanState.found && now - scanState.lastProgressAt > 4000) {
+      // 全处理完（含全跳过）却卡在收尾：立刻收起扫描卡，不许挂99%
+      scanState.showCard = false; scanState.silent = true;
+      if (ui.open) updateScanSlot();
     }
     if (scanState.phase !== 'discovering' && now - scanState.lastProgressAt > 45000) {
       failScan('扫描 45 秒没动静，已经自动停下免得假死。已有数据还能看，点重试接着扫。');
@@ -942,12 +976,15 @@
   }
   function finishScan(onProgress, needGroups) {
     if (scanState.error) return Promise.resolve(false); // 看门狗已结束，迟到结果不覆盖错误态
-    var chain = needGroups ? scanGroups() : Promise.resolve();
+    var chain = needGroups
+      ? Promise.race([scanGroups(), new Promise(function (r) { setTimeout(r, 8000); })]) // 群聊收尾最多等8秒，不拖住扫描卡收起
+      : Promise.resolve();
     return chain.then(function () {
       if (scanState.error) return false;
       includeCurrentChat();
       stopScanWatchdog();
       scanState.running = false;
+      scanState.showCard = false; scanState.silent = true; // 完成立刻收起大卡
       ensureCacheShape();
       if (!Object.keys(cache.pending || {}).length) { unfreezeStats(); saveSnapshot(); }
       scanState.phase = 'done';
@@ -973,6 +1010,7 @@
         log('补全完成：全部线已补全，时长按全量实算');
       }
       precomputeStatsSoon();
+      if (ui.open) updateScanSlot(); // 不依赖回调，先把扫描卡收掉
       if (onProgress) onProgress(scanState);
       try {
         if (ui.open && ui.page === 'board') loadPkBoardUi();
@@ -1451,10 +1489,11 @@
     if (scanState.running) return Promise.resolve(false);
     opts = opts || {};
     var allChars = getCharacters();
-    var firstScan = !cache.updatedAt && !Object.keys(cache.chats).length;
-    var silent = opts.silent != null ? !!opts.silent : !firstScan;
+    // 大扫描卡只在完全没数据第一次扫时出现：有缓存/快照的增量检查一律细条。
+    // 调用方传的 showCard/silent 不再作数（缓存没读完时误判首次是真机大卡根因）。
+    var firstScan = !Object.keys(cache.chats).length && !hasUsableData();
     freezeStats(); // 先冻住当前完整统计，扫描中途不污染页面
-    initScanState(allChars, firstScan, { phase: 'discovering', silent: silent, showCard: opts.showCard != null ? !!opts.showCard : firstScan });
+    initScanState(allChars, firstScan, { phase: 'discovering', silent: !firstScan, showCard: firstScan });
     onProgress = throttleProgress(onProgress);
     if (onProgress) onProgress(scanState);
     return fetchRecentDiscovery().then(function (disc) {
@@ -3320,6 +3359,20 @@
       '.td-topimg{width:76px;height:96px;object-position:50% 12%}',
       '.td-topfb{width:76px;height:96px}',
       '.td-ava{object-position:50% 15%}',
+      /* v0.3.8 扫描槽不溢出盖正文 + 段位卡排版 + 点击反馈 */
+      '#td-scan-slot{height:auto;min-height:5px}',
+      '#td-scan-slot .td-top-progress{position:relative;height:5px;margin:0}',
+      '#td-scan-slot .td-progress{margin:10px 0 4px}',
+      '.td-orb{width:96px;height:96px;flex:none}',
+      '.td-orb-tier{white-space:nowrap;overflow:visible}',
+      '.td-tier-next{margin:8px 0 0;line-height:1.6}',
+      '.td-tier-avas-lab{margin:14px 0 8px;white-space:normal}',
+      '.td-tier-avas{display:flex;gap:14px;flex-wrap:wrap;margin-top:0}',
+      '.td-tier-recent{display:flex;flex-direction:column;align-items:center;gap:5px;max-width:84px;text-align:center}',
+      '.td-tier-recent .td-ava,.td-tier-recent .td-ava-fb{margin:0}',
+      '.td-tier-recent-name{font-size:12.5px;color:var(--td-ink);line-height:1.35;overflow-wrap:anywhere}',
+      '.td-pressed{outline:3px solid var(--td-accent);outline-offset:-3px}',
+      '#td-char-sheet{z-index:2147483640!important}',
     ].join('\n');
     return themeCssCache;
   }
@@ -4133,14 +4186,21 @@
   var kwCache = {};
   function openCharDetail(avatar, name) {
     var t0 = perfNow();
-    ensureStyle(); closeCharDetail();
+    try { ensureStyle(); } catch (e) {}
+    try { closeCharDetail(); } catch (e) {}
     charSheetState = { avatar: avatar || '', name: name || '', file: '' };
     // 先出骨架（同步、立刻有反应），关键词/节选下一帧再填，绝不点完等几秒像没反应
     var sheet = doc.createElement('div');
     sheet.id = 'td-char-sheet';
     sheet.setAttribute('data-td-theme', settings.theme);
+    sheet.setAttribute('data-no-capture', '1');
+    // 内联定位兜底：样式表被主题/其他插件冲掉时详情层也必须可见、在最上层
+    sheet.style.cssText = 'position:fixed!important;inset:0!important;z-index:2147483640!important;' +
+      'display:flex!important;align-items:flex-end;justify-content:center;background:rgba(40,28,22,.45);box-sizing:border-box';
+    var heroImg = '';
+    try { heroImg = posterImgs(avatar, name); } catch (e) { heroImg = ''; }
     sheet.innerHTML = '<div class="td-sheet-card" role="dialog" aria-label="人物详情">' +
-      '<div class="td-sheet-hero">' + posterImgs(avatar, name) +
+      '<div class="td-sheet-hero">' + heroImg +
       '<div class="td-cover-shade"></div>' +
       '<button class="td-close td-sheet-x" data-td-sheet="close" aria-label="关闭">✕</button>' +
       '<div class="td-cover-txt"><div class="td-cover-lab" style="position:static">陪伴详情</div>' +
@@ -4151,8 +4211,9 @@
       '<button class="td-btn td-btn-primary" data-td-sheet="go">继续和他聊天</button>' +
       '<button class="td-btn" data-td-sheet="close">先不去</button></div>' +
       '<p class="td-sub" style="margin-top:10px">关键词和节选都只在你手机上算、只给你看，不会上传。看完再决定要不要继续聊。</p></div>';
-    doc.body.appendChild(sheet);
+    doc.body.appendChild(sheet); // body 直属 + 最高层级，不被面板/浮层压住
     perfState.maxDetailMs = Math.max(perfState.maxDetailMs || 0, perfNow() - t0);
+    recordClick('char-detail', '详情骨架已打开：' + (name || avatar || ''), '封面');
     sheet.addEventListener('click', function (e) {
       if (e.target === sheet) { closeCharDetail(); return; }
       var b = e.target.closest ? e.target.closest('[data-td-sheet]') : null;
@@ -4577,7 +4638,7 @@
   function orbHtml(st) {
     return '<div class="td-orb-wrap"><div class="td-orb" role="img" aria-label="段位 ' + esc(st.rankTier.name) + '">' +
       '<div class="td-orb-txt">' + badgeIcon('moon', 'td-orb-moon') +
-      '<div class="td-orb-tier">' + esc(st.rankTier.name) + '</div></div></div>' +
+      '<div class="td-orb-tier" style="font-size:' + (st.rankTier.name.length >= 7 ? 12 : st.rankTier.name.length >= 6 ? 13 : 14.5) + 'px">' + esc(st.rankTier.name) + '</div></div></div>' +
       '<div class="td-orb-cap">酒馆段位</div></div>';
   }
   function titleCardHtml(st) {
@@ -4591,17 +4652,35 @@
       '<div class="td-titlecard-sub">' + esc(sub) + '</div>' +
       '<div class="td-concept">称号看' + rangeLabel() + '怎么聊，会变；段位看累计陪了多久，是长期身份。</div></div>';
   }
+  function recentCharsForTier(st) {
+    if (st.ranking && st.ranking.length) return st.ranking.slice(0, 3);
+    // 今天还没聊时 ranking 是空的：用最近聊过的角色兜底，不留空位错位
+    var seen = {}, out = [];
+    memorySummaries().slice().sort(function (a, b) { return (b.lastTs || 0) - (a.lastTs || 0); })
+      .forEach(function (x) {
+        if (out.length >= 3 || seen[x.avatar]) return;
+        seen[x.avatar] = 1;
+        out.push({ avatar: x.avatar, name: x.charName });
+      });
+    return out;
+  }
   function tierCardHtml(st) {
+    var recent = recentCharsForTier(st);
+    var recentHtml = recent.length
+      ? '<div class="td-tier-avas-lab">最近陪你的角色</div><div class="td-tier-avas">' + recent.map(function (c) {
+          return '<span class="td-tier-recent td-clickable"' + charAttrs(c.avatar, c.name) + '>' +
+            avatarImg(c.avatar, c.name, 'td-ava', 'td-ava-fb') +
+            '<span class="td-tier-recent-name">' + esc(c.name) + '</span></span>';
+        }).join('') + '</div>'
+      : '<div class="td-tier-avas-lab">最近陪你的角色</div><p class="td-sub" style="margin:4px 0 0">还没聊过，去抽一张卡开聊吧。</p>';
     return '<div class="td-card" id="td-tier-card"><div class="td-tier-flex">' + orbHtml(st) +
       '<div style="flex:1;min-width:0"><div class="td-card-lab">酒馆段位 · 累计陪伴 ' + fmtDur(st.allMinutes) + (st.pendingLines ? '（实算 ' + fmtDur(st.realMinutes) + ' + 待补估算 ' + fmtDur(st.estMinutes) + '）' : '（全部实算）') + '</div>' +
       '<div class="td-topname">' + esc(st.rankTier.name) + '</div>' +
       '<div class="td-rank-track"><div class="td-rank-fill first" style="width:' + Math.max(3, Math.round(st.rankTier.progress * 100)) + '%"></div></div>' +
-      '<div class="td-tier-avas">' + st.ranking.slice(0, 3).map(function (c) {
-        return avatarImg(c.avatar, c.name, 'td-ava', 'td-ava-fb');
-      }).join('') + '<span class="td-tier-avas-lab">最近陪你的角色</span></div>' +
-      '<p class="td-sub" style="margin-top:8px">' + (st.rankTier.next
+      '<p class="td-sub td-tier-next">' + (st.rankTier.next
         ? '距「' + esc(st.rankTier.next) + '」还差 ' + fmtDur(st.rankTier.remainMin)
-        : '已经是最高段位了') + (st.pendingLines ? '。还有 ' + st.pendingLines + ' 条线待补全，空闲时后台慢慢补，补完数字更准' : '') + '。</p></div></div>' + tierLadderHtml(st) + '</div>';
+        : '已经是最高段位了') + (st.pendingLines ? '。还有 ' + st.pendingLines + ' 条线待补全，空闲时后台慢慢补，补完数字更准' : '') + '。</p></div></div>' +
+      recentHtml + tierLadderHtml(st) + '</div>';
   }
   function coverHtml(st) {
     var top = st.ranking[0];
@@ -5127,6 +5206,10 @@
         row('实际读取', String(scanState.readOk || 0) + ' 条', '') +
         row('失败/跳过', '读失败 ' + (scanState.readFail || 0) + ' 条 · 连续失败先跳过 ' + bp.stuck + ' 条 · 分支副本 ' + (scanState.branchDup || 0) + ' 条', '') +
         row('补全进度', esc(backfillText(bp)) + ' · 已补 ' + bp.done + ' / 待补 ' + bp.pending + ' / 失败跳过 ' + bp.stuck + (bp.ratePerMin ? ' · 约 ' + bp.ratePerMin + ' 条/分钟' : ''), '') +
+        row('最近点击诊断', esc((lastClickDiag.action || '还没点过') + ' → ' + lastClickDiag.result +
+          (lastClickDiag.target ? '（点到 ' + lastClickDiag.target + '）' : '') +
+          (lastClickDiag.at ? ' · ' + new Date(lastClickDiag.at).toLocaleTimeString() : '') +
+          '。封面点不开就截这一行发给我'), '') +
         '<div class="td-set-row td-set-col"><details><summary class="td-set-lab">每步日志（最近 30 条，点开看）</summary>' +
         '<div class="td-log" id="td-log">' + esc(logLines.slice(-30).join('\n')) + '</div></details></div>') +
       howHtml() +
@@ -5187,7 +5270,8 @@
     var slot = doc.getElementById('td-scan-slot');
     if (!slot) return;
     var sig = [scanState.running ? 1 : 0, scanState.error ? 1 : 0, scanState.showCard ? 1 : 0,
-      scanState.silent ? 1 : 0, Object.keys(cache.pending || {}).length ? 1 : 0].join('|');
+      scanState.silent ? 1 : 0, Object.keys(cache.pending || {}).length ? 1 : 0,
+      hasUsableData() ? 1 : 0, (scanState.found > 0 && scanProcessed() >= scanState.found) ? 1 : 0].join('|');
     if (slot._sig === sig) { updateScanUi(); return; }
     slot._sig = sig;
     slot.innerHTML = scanProgressHtml();
@@ -5272,8 +5356,8 @@
       log('页面渲染出错：' + e.message);
       try {
         body.innerHTML = '<div class="td-empty"><div class="td-h1">这一页没打开</div>' +
-          '<p>数据可能有点问题，点右上角 ✕ 能正常关掉。重新打开或去设置里清缓存再扫一次。</p>' +
-          '<div class="td-log" id="td-log">' + esc(logLines.join('\n')) + '</div></div>';
+          '<p>数据可能有点问题，点右上角 ✕ 能正常关掉。重新打开或去设置里清缓存再扫一次。日志在设置页里。</p>' +
+          '<button class="td-btn" data-td-action="goto-settings">去设置看日志</button></div>';
       } catch (e2) {}
       showErrorBar(e.message);
     }
@@ -5287,8 +5371,9 @@
   }
   function scanPct() {
     if (scanState.phase === 'discovering' || !scanState.found) return -1; // 还没数清，不显示假百分比
+    if (scanProcessed() >= scanState.found) return 100; // 全处理完就是100，不挂99
     var pct = Math.round(Math.min(scanProcessed(), scanState.found) / scanState.found * 100);
-    return scanState.running ? Math.min(99, pct) : Math.min(100, pct);
+    return Math.min(99, pct);
   }
   function scanText() {
     if (scanState.error) return scanState.error;
@@ -5324,8 +5409,6 @@
     if (txtEl && scanState.running) txtEl.textContent = scanText();
     var barEl = doc.getElementById('td-scan-bar');
     if (barEl) barEl.style.width = pct + '%';
-    var slogEl = doc.getElementById('td-scan-log');
-    if (slogEl) slogEl.textContent = logLines.slice(-5).join('\n');
     var countsEl = doc.getElementById('td-scan-counts');
     if (countsEl) countsEl.textContent = '发现 ' + scanState.found + ' 条线 · 没变的跳过 ' + scanState.unchanged + ' 条 · 已读 ' + scanState.readOk + ' 条';
     var cntEl = doc.getElementById('td-scan-count');
@@ -5354,7 +5437,7 @@
       ? '<div class="td-sub" id="td-backfill-progress">还有 ' + bp.pending + ' 条旧线在后台慢慢补，补完数据自动更新，先看已有数据就行。</div>'
       : '';
     if (scanState.error) {
-      if (scanState.silent && !scanState.showCard) {
+      if (hasUsableData() || (scanState.silent && !scanState.showCard)) {
         return '<div class="td-scan-mini" id="td-scan-mini"><span id="td-scan-text">' + esc(scanState.error) + '</span>' +
           '<button data-td-action="scan-retry">重试</button></div>';
       }
@@ -5363,7 +5446,9 @@
     }
     if (!scanState.running) return bp.pending ? topProgressHtml() +
       '<span class="td-scan-pill" id="td-backfill-progress"><span id="td-backfill-top-bar" style="display:none"></span>后台补全 ' + bp.done + '/' + bp.total + ' · ' + (bp.total ? Math.round(bp.done / bp.total * 100) : 100) + '%</span>' : '';
-    if (scanState.silent || !scanState.showCard) {
+    if (hasUsableData() || scanState.silent || !scanState.showCard ||
+        (scanState.found > 0 && scanProcessed() >= scanState.found)) {
+      // 有数据/增量检查/已全处理完：只顶部细条+小药丸，绝不大卡盖正文
       return topProgressHtml() + '<span class="td-scan-pill" id="td-scan-count">' + esc(scanCountText()) + '</span>';
     }
     var pct = Math.max(0, scanPct());
@@ -5382,7 +5467,6 @@
       '<div class="td-sub">扫过的都存好了，中途停下也没事；没扫完前页面先显示上次完整数据。' +
       (scanState.firstScan ? '第一次扫会慢一点，扫完存好以后秒开。' : '') + '</div>' +
       backfillLine +
-      '<div class="td-log" id="td-scan-log" style="margin-top:10px;max-height:96px">' + esc(logLines.slice(-5).join('\n')) + '</div>' +
       '<button class="td-btn" data-td-action="stop-scan" style="margin-top:8px">停止扫描</button></span></div></div>';
   }
   function syncNav() {
@@ -5433,34 +5517,48 @@
       '<div id="td-scan-slot"></div><div class="td-body" id="td-body"></div></div>';
     doc.body.appendChild(overlay);
     ui.open = true;
-    // 退出最先绑，渲染崩了也能关
+    try { installTapGuard(); } catch (e) {}
+    overlay.setAttribute('data-no-capture', '1');
+    // 退出最先绑，渲染崩了也能关；面板内点击走 document 级双保险委托
     overlay.addEventListener('click', function (e) { if (e.target === overlay) forceClosePanel(); });
     overlay.addEventListener('dblclick', function (e) { if (e.target === overlay) forceClosePanel(); });
-    overlay.addEventListener('click', onPanelClick, true);
     try { hdStop(false); } catch (e) {} // 面板开着停高清观察，不和滚动点按抢主线程
     backfillPaused = false;
     // 秒开：先同步把面板画出来。IDB 缓存还没读完就先显上次完整总览快照，绝不白屏等加载
     ensureCacheShape();
     var bodyEl = doc.getElementById('td-body');
-    if (bodyEl && !Object.keys(cache.chats).length) {
-      var snapHtml = loadOpenSnapshot();
-      if (snapHtml) bodyEl.innerHTML = '<div class="td-page-anim">' + snapHtml + '</div>';
+    var snapHtml = !Object.keys(cache.chats).length ? loadOpenSnapshot() : '';
+    if (!cacheReadySettled && !Object.keys(cache.chats).length) {
+      // 缓存还在从 IndexedDB 读：先显上次完整总览快照，绝不用空数据渲染覆盖、
+      // 绝不误判成第一次扫描出大卡。缓存读完再正式渲染。
+      if (bodyEl) bodyEl.innerHTML = snapHtml
+        ? '<div class="td-page-anim">' + snapHtml + '</div>'
+        : '<div class="td-empty"><div class="td-h1">正在打开你的日报…</div><p>马上就好。</p></div>';
+      updateScanSlot(); syncNav();
+      var openedAt = Date.now();
+      cacheReady.then(function () {
+        if (destroyed || !ui.open) return;
+        renderBody(); syncNav();
+        if (!hasUsableData()) maybeScan({}); // 真没数据才首次扫（大卡）
+      });
+      setTimeout(function () { // 缓存读太久也别一直等
+        if (!destroyed && ui.open && !cacheReadySettled && Date.now() - openedAt >= 3000) renderBody();
+      }, 3100);
+      return;
     }
     renderBody();
     syncNav();
-    // 扫描/补全/查更新全部延后到打开后空闲再跑，不和首屏抢帧、不闪屏
-    var hasCacheNow = Object.keys(cache.chats).length > 0;
     // 流畅优先：面板开着时后台扫描/补全/查更新全部暂停，关面板再跑；
-    // 只有完全没缓存（第一次用）才在开着时扫，不然没数据可看
-    if (!hasCacheNow) setTimeout(function () { if (!destroyed) maybeScan({}); }, 30);
+    // 只有完全没数据（第一次用）才在开着时扫，不然没数据可看
+    if (!hasUsableData()) setTimeout(function () { if (!destroyed && ui.open) maybeScan({}); }, 30);
   }
   function closePanel() { forceClosePanel(); }
   function maybeScan(opts) {
     opts = opts || {};
     var needScan = opts.force || !cache.updatedAt || Date.now() - scanState.lastRun > 5 * 60 * 1000;
     if (!needScan || scanState.running) return;
-    var hasCache = Object.keys(cache.chats || {}).length > 0;
-    var silent = opts.silent != null ? !!opts.silent : hasCache;
+    var hasCache = hasUsableData();
+    var silent = hasCache;
     var lastRender = 0;
     scanAll(function () {
       if (!ui.open) return;
@@ -5472,12 +5570,12 @@
       }
       lastRender = now;
       renderBody();
-    }, { silent: silent, showCard: opts.showCard != null ? !!opts.showCard : !hasCache });
+    }, { silent: silent, showCard: !hasCache });
     renderBody(); // 先显示缓存数据，后台增量更新
   }
-  function onPanelClick(e) {
+  function onPanelClick(e, btnOverride) {
     ui._forceRender = true; // 用户操作引起的重渲染不受输入保护拦截
-    var t = e.target;
+    var t = btnOverride || e.target;
     var reviewRangeBtn = t.closest ? t.closest('[data-td-review-range]') : null;
     if (reviewRangeBtn) { ui.reviewRange = reviewRangeBtn.getAttribute('data-td-review-range'); renderBody(); maybeBackfillPending(); return; }
     var reviewYearBtn = t.closest ? t.closest('[data-td-review-year]') : null;
@@ -5493,8 +5591,9 @@
       if (ui.page === 'board') loadPkBoardUi(); // 切到榜单页才拉榜
       return;
     }
-    var btn = t.closest ? t.closest('[data-td-action]') : null;
-    if (!btn) return;
+    var btn = btnOverride && btnOverride.getAttribute && btnOverride.getAttribute('data-td-action')
+      ? btnOverride : (t.closest ? t.closest('[data-td-action]') : null);
+    if (!btn) { recordClick('', '没找到可点元素', describeTapTarget(e.target)); return; }
     var action = btn.getAttribute('data-td-action');
     try {
       if (action === 'theme') {
@@ -5664,10 +5763,112 @@
       } else if (action === 'update') {
         doUpdate(btn);
       }
+      if (action !== 'char-detail') recordClick(action, '已执行', describeTapTarget(e.target));
     } catch (err) {
+      recordClick(action, '出错：' + err.message, describeTapTarget(e.target));
       log('操作出错：' + err.message);
       toast('这一步没成功：' + err.message, 'error');
+      if (action === 'char-detail') {
+        // 报错也给可见反馈，不许点完没反应
+        try { toast('详情没打开（' + err.message + '），去设置看最近点击诊断', 'error'); } catch (e2) {}
+      }
     }
+  }
+  function describeTapTarget(t) {
+    try {
+      if (!t || !t.tagName) return '未知';
+      var id = t.id ? '#' + t.id : '';
+      var cls = t.className && typeof t.className === 'string' ? '.' + t.className.split(' ').slice(0, 2).join('.') : '';
+      return t.tagName.toLowerCase() + id + cls;
+    } catch (e) { return '未知'; }
+  }
+  // 真机点击双保险：document 级 capture 委托（pointerup/touchend/click），
+  // 面板被别的插件挪走/透明层盖住/移动端 click 被吞时也能点。
+  var tapDown = null, lastTapAt = 0, lastTapKey = '', lastTapSource = '';
+  function tapPoint(e) {
+    var t = (e.changedTouches && e.changedTouches[0]) || (e.touches && e.touches[0]) || e;
+    return { x: t.clientX || 0, y: t.clientY || 0 };
+  }
+  function findTapButton(e) {
+    var t = e.target;
+    var btn = t && t.closest ? t.closest('[data-td-action],[data-td-page],[data-td-review-range],[data-td-review-year],[data-td-review-sub],[data-td-rank-range],[data-td-sheet]') : null;
+    if (btn && btn.closest && btn.closest('#td-overlay,#td-char-sheet')) return btn;
+    // 透明层盖住封面：按坐标穿透找下面的可点元素（只认自家面板内的）
+    var p = tapPoint(e);
+    if (!p.x && !p.y) return null;
+    if (!doc.elementsFromPoint) return null;
+    var stack = [];
+    try { stack = doc.elementsFromPoint(p.x, p.y) || []; } catch (err) { return null; }
+    var modal = doc.getElementById('td-modal');
+    if (!modal) return null;
+    var mr = modal.getBoundingClientRect ? modal.getBoundingClientRect() : null;
+    if (mr && (p.x < mr.left || p.x > mr.right || p.y < mr.top || p.y > mr.bottom)) return null;
+    var top = stack[0];
+    // 顶层是别人可交互的按钮/输入时不抢点击（团子、收纳盒自己的按钮优先）
+    if (top && top.closest && !top.closest('#td-overlay,#td-char-sheet') &&
+        top.closest('button,a,input,textarea,select,[role="button"]')) return null;
+    for (var i = 0; i < stack.length; i++) {
+      var el = stack[i];
+      var cand = el && el.closest ? el.closest('[data-td-action="char-detail"]') : null;
+      if (cand && cand.closest('#td-overlay')) return cand;
+    }
+    return null;
+  }
+  function handlePanelTap(e, source) {
+    if (destroyed) return false;
+    if (!ui.open && !doc.getElementById('td-char-sheet')) return false;
+    var btn = null;
+    try { btn = findTapButton(e); } catch (err) { recordClick('', '找点击元素出错：' + err.message, describeTapTarget(e.target)); }
+    if (!btn) return false;
+    var action = btn.getAttribute('data-td-action') || btn.getAttribute('data-td-sheet') ||
+      btn.getAttribute('data-td-page') || 'nav';
+    var key = action + '|' + (btn.getAttribute('data-td-avatar') || btn.getAttribute('data-td-value') ||
+      btn.getAttribute('data-td-page') || btn.getAttribute('data-td-review-sub') ||
+      btn.getAttribute('data-td-review-range') || btn.getAttribute('data-td-theme-id') || '') + '|' + (btn.id || '');
+    var now = Date.now();
+    // 只挡同一次点按的双发（pointerup/touchend 后跟随的 click），真连点不挡
+    if (key === lastTapKey && now - lastTapAt < 700 && source !== lastTapSource &&
+        (lastTapSource === 'pointerup' || source === 'click')) return true;
+    lastTapKey = key; lastTapAt = now; lastTapSource = source || 'click';
+    try { e.preventDefault(); e.stopPropagation(); } catch (err) {}
+    try {
+      if (btn.getAttribute('data-td-sheet')) {
+        if (btn.getAttribute('data-td-sheet') === 'close') { recordClick('sheet-close', '已关闭详情', describeTapTarget(e.target)); closeCharDetail(); }
+        else { recordClick('sheet-go', '开始跳转聊天', describeTapTarget(e.target)); goChatWithChar(); }
+        return true;
+      }
+      onPanelClick(e, btn);
+    } catch (err) {
+      recordClick(action, '出错：' + err.message, describeTapTarget(e.target));
+      toast('这一步没成功：' + err.message, 'error');
+    }
+    return true;
+  }
+  function installTapGuard() {
+    if (hostWin.__tavernDailyTapGuard === VERSION) return;
+    hostWin.__tavernDailyTapGuard = VERSION;
+    var downH = function (e) {
+      tapDown = tapPoint(e);
+      try {
+        var btn = findTapButton(e);
+        if (btn && btn.getAttribute('data-td-action') === 'char-detail') {
+          btn.classList.add('td-pressed'); // 立刻可见反馈：点到了
+          setTimeout(function () { try { btn.classList.remove('td-pressed'); } catch (err) {} }, 400);
+        }
+      } catch (err) {}
+    };
+    var upH = function (e) {
+      var p = tapPoint(e);
+      if (tapDown && (Math.abs(p.x - tapDown.x) > 14 || Math.abs(p.y - tapDown.y) > 14)) { tapDown = null; return; } // 滚动不算点
+      tapDown = null;
+      handlePanelTap(e, 'pointerup');
+    };
+    var clickH = function (e) { handlePanelTap(e, 'click'); };
+    doc.addEventListener('pointerdown', downH, true);
+    doc.addEventListener('pointerup', upH, true);
+    doc.addEventListener('touchend', upH, true);
+    doc.addEventListener('click', clickH, true);
+    hostWin.__tavernDailyTapHandlers = { downH: downH, upH: upH, clickH: clickH };
   }
 
   // ---------- 单独更新 ----------
@@ -5923,6 +6124,7 @@
   function hdSetEnabled(on) {
     if (on) hdStart(); else hdStop(true);
   }
+  try { installTapGuard(); } catch (e) {}
   var patrol = setInterval(function () {
     if (destroyed) return;
     try { if (doc.visibilityState !== 'hidden') ensureEntry(); } catch (e) {}
@@ -5972,6 +6174,17 @@
 
   function destroy() {
     destroyed = true;
+    try {
+      var th = hostWin.__tavernDailyTapHandlers;
+      if (th) {
+        doc.removeEventListener('pointerdown', th.downH, true);
+        doc.removeEventListener('pointerup', th.upH, true);
+        doc.removeEventListener('touchend', th.upH, true);
+        doc.removeEventListener('click', th.clickH, true);
+        delete hostWin.__tavernDailyTapHandlers;
+        if (hostWin.__tavernDailyTapGuard === VERSION) delete hostWin.__tavernDailyTapGuard;
+      }
+    } catch (e) {}
     try { hdStop(true); } catch (e) {}
     if (typeof precomputeTimer !== 'undefined' && precomputeTimer) clearTimeout(precomputeTimer);
     cancelIdleBackfill();
@@ -6005,7 +6218,7 @@
       gachaDiagText: gachaDiagText, getGachaDiag: function () { return gachaCache.diag; },
       cacheReady: cacheReady, getCacheStore: function () { return cacheStore; },
       saveCache: saveCache, clearCacheStore: clearCacheStore, forceClosePanel: forceClosePanel, ensureForceExit: ensureForceExit,
-      getCacheWriteCount: function () { return cacheWriteCount; }, lastChatTs: lastChatTs, scanText: scanText, scanProgressHtml: scanProgressHtml, checkScanWatchdog: checkScanWatchdog, mapTierName: mapTierName,
+      getCacheWriteCount: function () { return cacheWriteCount; }, lastChatTs: lastChatTs, scanText: scanText, scanProgressHtml: scanProgressHtml, hasUsableData: hasUsableData, getLastClickDiag: function () { return lastClickDiag; }, handlePanelTap: handlePanelTap, findTapButton: findTapButton, tierCardHtml: tierCardHtml, checkScanWatchdog: checkScanWatchdog, mapTierName: mapTierName,
       showErrorBar: showErrorBar, validPage: validPage, invalidateStats: invalidateStats,
       fpMatches: fpMatches, summaryNeedsUpgrade: summaryNeedsUpgrade, normalizeSummaryDefaults: normalizeSummaryDefaults,
       selectFetchJobs: selectFetchJobs, scanPendingBackfill: scanPendingBackfill, maybeBackfillPending: maybeBackfillPending, itemLastTs: itemLastTs,
