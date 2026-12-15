@@ -1,4 +1,4 @@
-/* 酒馆日报 v0.3.3
+/* 酒馆日报 v0.3.4
  * 像年度总结一样看自己在酒馆的日子：几点在聊、和哪张卡聊、聊了多久、
  * 推进了几条剧情线、关键词、题材占比、称号。
  * 日/周/月/年四档，八套美化主题。
@@ -8,14 +8,14 @@
  */
 (function () {
   'use strict';
-  var VERSION = '0.3.3';
+  var VERSION = '0.3.4';
   var DEFAULT_PK_SERVER = 'https://tavern-pk.mary123456abcat.workers.dev'; // 官方榜（公开地址）
   var SUMMARY_SCHEMA = 4; // 摘要结构版本：升级不触发全量补扫，缺字段用默认值
   var SCAN_FETCH_LIMIT = 300; // 首次/补扫单次最多拉全文条数，防 1643 条线卡死
   var SCAN_RECENT_DAYS = 90; // 常规扫描只拉近 90 天有活动的线全文
   var BACKFILL_BATCH = 150; // 待补线后台每批上限，空闲分批补完不卡
   var BACKFILL_FAIL_MAX = 2; // 同一条线连续读失败这么多次就先跳过，不堵后面的线
-  var CHANGELOG = 'v0.3.3：紧急修闪屏卡顿和数据被冲：扫描时不再整页重绘闪屏，进度只显示一个百分比；扫描没补完前先显示上次完整数据、绝不上报半成品累计冲掉榜上成绩；缓存没读完绝不重扫覆盖；榜单拉不到自动重试并显示上次排名；夜间主题黑色改柔和。';
+  var CHANGELOG = 'v0.3.4：只换夜间主题：辣眼睛的深夜酒馆/月夜/霓虹夜/夜读墨色下架，换成三套护眼夜间——暖纸夜读（米黄纸面）、淡粉夜奶（浅粉奶油）、雾灰柔光（雾灰柔米字），没有深底亮字，晚上看不刺眼；原来选了旧夜间的会自动换到最接近的新套。白天主题和功能都没动。';
   var REPO = '1066952783-coder/SillyTavern-Tavern-Daily';
   var SETTINGS_KEY = 'tavern_daily_settings_v1';
   var CACHE_KEY = 'tavern_daily_cache_v2';
@@ -71,23 +71,28 @@
     { id: 'pinkgold', name: '清透粉金 · 推荐', desc: '浅粉底 · 粉金点缀 · 圆润柔光', group: '新风格', sw: ['#fff6f9', '#c95d8d', '#bd8f35'] },
     { id: 'magazine', name: '年度报告杂志', desc: '奶油纸面 · 衬线大字 · 墨绿赭金', group: '新风格', sw: ['#f8f2e7', '#3f7d63', '#a97f3f'] },
     { id: 'mint', name: '清新薄荷手账', desc: '薄荷奶油 · 圆润可爱 · 橙绿点缀', group: '新风格', sw: ['#f0f8f1', '#2f9e77', '#ef9a52'] },
-    { id: 'tavernnight', name: '深夜酒馆', desc: '暖棕夜色 · 奶油字 · 琥珀金', group: '夜间主题', sw: ['#2e241b', '#d9a45b', '#f7ead2'] },
-    { id: 'moonblue', name: '月夜', desc: '深蓝夜色 · 月光字 · 清楚不刺眼', group: '夜间主题', sw: ['#263650', '#93bde9', '#eef3ff'] },
-    { id: 'neon', name: '霓虹夜', desc: '深紫粉 · 霓虹点缀 · 字保持清晰', group: '夜间主题', sw: ['#37264e', '#e58ac6', '#fbeeff'] },
+    { id: 'warmpaper', name: '暖纸夜读', desc: '夜间护眼 · 米黄纸面 · 深棕字不发光', group: '夜间主题', sw: ['#EFE2C4', '#8A5A1E', '#46311E'] },
+    { id: 'pinkmilk', name: '淡粉夜奶', desc: '夜间护眼 · 浅粉奶油 · 柔和低亮', group: '夜间主题', sw: ['#F0D9DB', '#9C4358', '#552C38'] },
+    { id: 'foggrey', name: '雾灰柔光', desc: '夜间护眼 · 雾灰底 · 柔米字不刺眼', group: '夜间主题', sw: ['#585D57', '#E3D29A', '#F2EDDE'] },
     { id: 'nocturne', name: '夜曲粉', desc: '粉色玻璃 · 衬线标题 · 爱心蝴蝶结', group: '经典主题', sw: ['#fdeef4', '#e58bb1', '#f2b183'] },
     { id: 'cream', name: '奶油日报', desc: '奶油纸面 · 薄荷蜜桃', group: '经典主题', sw: ['#fdfbf7', '#4f9278', '#e08a63'] },
     { id: 'mist', name: '雾蓝玻璃', desc: '雾蓝 · 青柠珊瑚', group: '经典主题', sw: ['#eef2f6', '#2f6da3', '#e58a6d'] },
     { id: 'sakura', name: '樱粉手账', desc: '樱粉 · 莓果薄荷', group: '经典主题', sw: ['#fdf1f3', '#b84f78', '#5da88c'] },
-    { id: 'night', name: '夜读墨色', desc: '墨色夜读 · 金与青', group: '经典主题', sw: ['#2c2822', '#cda96e', '#7db8a6'] },
     { id: 'celadon', name: '青瓷宣纸', desc: '青瓷釉 · 朱砂 · 赭石', group: '经典主题', sw: ['#f4f1e6', '#4f8271', '#bb4f3a'] },
     { id: 'peach', name: '蜜桃汽水', desc: '蜜桃薄荷 · 莓果点缀', group: '经典主题', sw: ['#fff4ec', '#e8784f', '#3d9b7a'] },
     { id: 'bluetears', name: '蓝眼泪', desc: '星辰大海 · 沙滩珊瑚', group: '经典主题', sw: ['#123a5f', '#2e7bab', '#e58a6d'] }
   ];
   function defaultSettings() { return { theme: 'pinkgold', pkConsent: '', hdImages: true, gapMin: 60, sleepDays: 7, motion: true, gachaLink: true, pkAuto: false, pkServer: DEFAULT_PK_SERVER, pkServerCleared: false }; }
+  // v0.3.4 旧夜间下架映射：选过旧夜间的自动落到最接近的新护眼套，不报错不丢设置
+  var THEME_MIGRATE = { tavernnight: 'warmpaper', moonblue: 'foggrey', neon: 'pinkmilk', night: 'foggrey' };
+  function migrateTheme(id) {
+    if (THEME_MIGRATE[id]) return THEME_MIGRATE[id];
+    return THEMES.some(function (t) { return t.id === id; }) ? id : 'pinkgold';
+  }
   function loadSettings() {
     try {
       var raw = hostWin.localStorage.getItem(SETTINGS_KEY);
-      if (raw) { var s = JSON.parse(raw); if (s && typeof s === 'object') { if (s.page === 'tide') delete s.page; if (!s.gapDefaultV2) { if (!s.gapMin || s.gapMin === 30 || s.gapMin === 45) s.gapMin = 60; s.gapDefaultV2 = true; } var merged = Object.assign(defaultSettings(), s); if (!merged.pkServer && !merged.pkServerCleared) merged.pkServer = DEFAULT_PK_SERVER; return merged; } }
+      if (raw) { var s = JSON.parse(raw); if (s && typeof s === 'object') { if (s.page === 'tide') delete s.page; if (!s.gapDefaultV2) { if (!s.gapMin || s.gapMin === 30 || s.gapMin === 45) s.gapMin = 60; s.gapDefaultV2 = true; } var merged = Object.assign(defaultSettings(), s); merged.theme = migrateTheme(merged.theme); if (!merged.pkServer && !merged.pkServerCleared) merged.pkServer = DEFAULT_PK_SERVER; return merged; } }
     } catch (e) {}
     return defaultSettings();
   }
@@ -2680,11 +2685,6 @@
       '.td-ring-bg{stroke:var(--td-track)}',
       '.td-ring-fg{stroke:var(--td-accent);stroke-linecap:round;transition:stroke-dashoffset .35s ease-out}',
       '#td-modal[data-td-theme="mist"] .td-card,#td-modal[data-td-theme="mist"] .td-line-card,#td-modal[data-td-theme="mist"] .td-peak{box-shadow:inset 0 1px 0 rgba(255,255,255,.8),var(--td-shadow)}',
-      '#td-modal[data-td-theme="night"] .td-card,#td-modal[data-td-theme="night"] .td-line-card,#td-modal[data-td-theme="night"] .td-set-list,#td-modal[data-td-theme="night"] .td-progress{background:linear-gradient(180deg,#3f392f,#38322a);border:1px solid #55483a;box-shadow:0 6px 20px rgba(0,0,0,.45),inset 0 1px 0 rgba(217,185,120,.14)}',
-      '#td-modal[data-td-theme="night"] .td-h1,#td-modal[data-td-theme="night"] .td-title{color:#f5ecd9}',
-      '#td-modal[data-td-theme="night"] .td-progress-fill,#td-modal[data-td-theme="night"] .td-top-progress-fill{background:linear-gradient(90deg,#c9a86a,#e8cf96)}',
-      '#td-modal[data-td-theme="night"] .td-progress-track{background:#3a332a}',
-      '#td-modal[data-td-theme="night"] .td-btn-primary{background:#c9a86a;color:#211a12;border-color:#c9a86a}',
       '#td-modal[data-td-theme="sakura"] .td-pill{border:1.5px solid rgba(255,255,255,.85)}',
       '#td-modal[data-td-theme="sakura"] .td-chip{transform:rotate(-.6deg)}',
       '#td-modal[data-td-theme="celadon"] .td-line-card{border-left:3px solid var(--td-accent)}',
@@ -2914,11 +2914,6 @@
       '#td-modal[data-td-theme="sakura"] .td-chip{border:1px dashed #d99ab2}',
       '#td-modal[data-td-theme="sakura"] .td-titlecard{background:linear-gradient(115deg,#d97b9c,#b84f78 60%,#5da88c)}',
       /* 夜读墨色：深底金线星点 */
-      '#td-modal[data-td-theme="night"]{background:radial-gradient(circle at 18% 8%,rgba(217,185,120,.16),transparent 34%),radial-gradient(circle at 84% 16%,rgba(111,174,157,.14),transparent 36%),linear-gradient(170deg,#38322a,#2c2822)}',
-      '#td-modal[data-td-theme="night"] .td-card{border-color:#554a3a;border-top:2px solid var(--td-gold);background:linear-gradient(180deg,#423b31,#3a352c)}',
-      '#td-modal[data-td-theme="night"] .td-card-lab:before{content:"✦ ";color:var(--td-gold)}',
-      '#td-modal[data-td-theme="night"] .td-titlecard{background:linear-gradient(115deg,#8a6f3c,#c9a86a 55%,#db8a6d);color:#2b2118}',
-      '#td-modal[data-td-theme="night"] .td-titlecard .td-card-lab,#td-modal[data-td-theme="night"] .td-titlecard-sub{color:rgba(43,33,24,.82)}',
       /* 青瓷宣纸：朱砂印章竖线 */
       '#td-modal[data-td-theme="celadon"]{background:linear-gradient(170deg,#f4f6e8,#e9eedd 55%,#f7efdd)}',
       '#td-modal[data-td-theme="celadon"] .td-card{border-left:3px solid var(--td-accent);border-top:1px solid var(--td-line)}',
@@ -3071,20 +3066,11 @@
       '#td-modal[data-td-theme="celadon"] .td-board-card{border-left:3px solid var(--td-accent);border-top:1px solid var(--td-line)}',
       '#td-modal[data-td-theme="peach"] .td-board-card{border-radius:28px;border-top-color:var(--td-accent2)}',
       '#td-modal[data-td-theme="bluetears"] .td-board-card{border-top-color:var(--td-accent2)}',
-      '#td-modal[data-td-theme="night"] .td-board-card{background:linear-gradient(180deg,#423b31,#38322a 78%);border-color:#554a3a;border-top:2px solid var(--td-gold);box-shadow:0 6px 20px rgba(0,0,0,.4)}',
-      '#td-modal[data-td-theme="night"] .td-bpod-card{background:#2b2620;border-color:#55483a}',
-      '#td-modal[data-td-theme="night"] .td-bpod-col.first .td-bpod-card{background:linear-gradient(180deg,#3d3020,#2b2620 80%);border-color:var(--td-gold)}',
-      '#td-modal[data-td-theme="night"] .td-bpod-ghost .td-bpod-card{background:transparent}',
-      '#td-modal[data-td-theme="night"] .td-my-strip{background:#474034}',
-      '#td-modal[data-td-theme="night"] .td-fold-card{background:#3a352c;border-color:#554a3a}',
-      '#td-modal[data-td-theme="night"] .td-board-entry-card{background:linear-gradient(180deg,#423b31,#3a352c)}',
 
       /* v0.2.10 榜单干净列表 + 流畅优先：砍领奖台/虚位/双框/大阴影/整页动画重播 */
       '#td-modal{box-shadow:0 4px 16px rgba(60,45,35,.12)}',
       '.td-card,.td-line-card,.td-peak,.td-set-list,.td-fold-card,.td-board-card,.td-titlecard,.td-cover{box-shadow:none}',
-      '#td-modal[data-td-theme="cream"] .td-card,#td-modal[data-td-theme="mist"] .td-card,#td-modal[data-td-theme="night"] .td-card,#td-modal[data-td-theme="nocturne"] .td-card,#td-modal[data-td-theme="sakura"] .td-card{background:var(--td-surface);box-shadow:none}',
       '#td-modal[data-td-theme="nocturne"]{background:var(--td-bg)}',
-      '#td-modal[data-td-theme="night"] .td-board-card{background:var(--td-surface);border-color:#554a3a;box-shadow:none}',
       '#td-modal[data-td-theme="sakura"] .td-board-card{border:1px solid var(--td-line)}',
       '.td-masthead{margin-top:12px}',
       '.td-masthead-title{font-size:23px}',
@@ -3120,7 +3106,6 @@
       '.td-invite-row{display:flex;align-items:center;gap:10px;margin-top:14px;padding:4px 2px;font-size:13.5px;color:var(--td-sub)}',
       '.td-invite-row span{flex:1;min-width:0}',
       '.td-fold-card{margin-top:6px;border:none;border-top:1px solid var(--td-line);border-radius:0;background:transparent;padding:2px 2px 10px}',
-      '#td-modal[data-td-theme="night"] .td-fold-card{background:transparent;border-color:#554a3a}',
       '.td-fold-card>summary{padding:12px 0 6px;font-size:14px}',
       '.td-tier-row{display:flex;align-items:flex-start;gap:9px;padding:8px 10px;border-radius:11px;font-size:13.5px;color:var(--td-sub)}',
       '.td-tier-row.on{outline:none;background:var(--td-chip)}',
@@ -3151,7 +3136,6 @@
       '#td-modal[data-td-theme="nocturne"]{--td-bg:#fdf3f7;--td-surface:#ffffff;--td-ink:#3d2430;--td-sub:#6f4a5a;--td-line:#ecd3dd;--td-accent:#ad4272;--td-accent2:#e39a63;--td-accent3:#7fb8a4;--td-gold:#c79a3f;--td-chip:#fbe9f0;--td-bar:#efc3d4;--td-track:#f5e3ea;--td-peak-bg:#fff6ef;--td-quote:#9c4a6d;--td-radius:24px;--td-border-style:solid;--td-shadow:0 3px 14px rgba(180,105,140,.08);--td-seg-bg:#f7e7ee;--td-seg-on:#ffffff;--td-deco:#d98bab;--td-font-title:"Noto Serif SC","Songti SC",serif}',
       '#td-modal[data-td-theme="mist"]{--td-bg:#d7e7f3;--td-surface:#ffffff;--td-ink:#10263a;--td-sub:#2b465e;--td-line:#8fb2cb;--td-accent:#2f6da3;--td-accent2:#e58a6d;--td-accent3:#58a88f;--td-gold:#8a7a4a;--td-chip:#dcebf5;--td-bar:#a9c8e0;--td-track:#d7e6f2;--td-peak-bg:#fdeee7;--td-quote:#33566f;--td-radius:20px;--td-border-style:solid;--td-shadow:0 2px 10px rgba(50,90,130,.12);--td-seg-bg:#bcd4e8;--td-seg-on:#ffffff;--td-deco:#4a90c4;--td-font-title:"Noto Serif SC","Songti SC",serif}',
       '#td-modal[data-td-theme="sakura"]{--td-bg:#fbe7ee;--td-surface:#ffffff;--td-ink:#3d1f2a;--td-sub:#6d3549;--td-line:#d99ab2;--td-accent:#b84f78;--td-accent2:#d97b9c;--td-accent3:#5da88c;--td-gold:#b98a4a;--td-chip:#f7dbe4;--td-bar:#eeb9cb;--td-track:#f3d3de;--td-peak-bg:#fdeef3;--td-quote:#8a3f5c;--td-radius:20px;--td-border-style:solid;--td-shadow:0 2px 12px rgba(160,80,115,.14);--td-seg-bg:#f3d3de;--td-seg-on:#ffffff;--td-deco:#d97b9c;--td-font-title:"Noto Serif SC","Songti SC",serif}',
-      '#td-modal[data-td-theme="night"]{--td-bg:#2c2822;--td-surface:#3a352c;--td-ink:#f5ecd9;--td-sub:#decba9;--td-line:#5f5240;--td-accent:#cda96e;--td-accent2:#dd9276;--td-accent3:#7db8a6;--td-gold:#dcbd7e;--td-chip:#474034;--td-bar:#77664a;--td-track:#474034;--td-peak-bg:#4a3d2a;--td-quote:#dcc69c;--td-radius:18px;--td-border-style:solid;--td-shadow:0 4px 18px rgba(0,0,0,.35);--td-seg-bg:#474034;--td-seg-on:#5d5344;--td-deco:#c9a86a;--td-font-title:"Noto Serif SC","Songti SC",serif}',
       '#td-modal[data-td-theme="celadon"]{--td-bg:#e9eedd;--td-surface:#fffdf4;--td-ink:#22332a;--td-sub:#46584a;--td-line:#b3c29c;--td-accent:#4f8271;--td-accent2:#bb4f3a;--td-accent3:#c99a3f;--td-gold:#a98f57;--td-chip:#e2ead2;--td-bar:#c9dcbc;--td-track:#e6e8d2;--td-peak-bg:#f7e9dc;--td-quote:#546a5b;--td-radius:14px;--td-border-style:solid;--td-shadow:0 2px 12px rgba(90,110,85,.1);--td-seg-bg:#e6e8d2;--td-seg-on:#fdfbf3;--td-deco:#bb4f3a;--td-font-title:"Noto Serif SC","Songti SC","SimSun",serif}',
       '#td-modal[data-td-theme="peach"]{--td-bg:#fff0e2;--td-surface:#ffffff;--td-ink:#3c2a20;--td-sub:#6f5040;--td-line:#eda87e;--td-accent:#3d9b7a;--td-accent2:#e8784f;--td-accent3:#d97b9c;--td-gold:#c9933f;--td-chip:#fde3d2;--td-bar:#f7cdb2;--td-track:#fde6d4;--td-peak-bg:#fff0e2;--td-quote:#a85f3f;--td-radius:24px;--td-border-style:solid;--td-shadow:0 3px 16px rgba(220,140,95,.13);--td-seg-bg:#fde6d4;--td-seg-on:#ffffff;--td-deco:#e8784f;--td-font-title:"Noto Serif SC","Songti SC",serif}',
       '#td-modal[data-td-theme="bluetears"]{--td-bg:#e8efec;--td-surface:#ffffff;--td-ink:#0f2c47;--td-sub:#38546e;--td-line:#b9c8bd;--td-accent:#14507f;--td-accent2:#2e7bab;--td-accent3:#e58a6d;--td-gold:#c9a86a;--td-chip:#d8e5ec;--td-bar:#a9c8de;--td-track:#d8e2da;--td-peak-bg:#fdeee7;--td-quote:#3d6079;--td-radius:16px;--td-border-style:solid;--td-shadow:0 2px 14px rgba(30,60,90,.1);--td-seg-bg:#d8e2da;--td-seg-on:#ffffff;--td-deco:#7fb2d9;--td-font-title:"Noto Serif SC","Songti SC",serif}',
@@ -3214,14 +3198,17 @@
       '#td-modal[data-td-theme=\'mint\'] .td-card{border:1.5px dashed #a9d8bf}',
       '#td-modal[data-td-theme=\'mint\'] .td-chip{border:1px dashed #a9d8bf}',
       '#td-modal[data-td-theme=\'mint\'] .td-titlecard{background:linear-gradient(115deg,#2f9e77,#57b98a 55%,#ef9a52)}',
-      '#td-modal[data-td-theme=\'tavernnight\'] .td-card-lab:before{content:\'✦ \';color:var(--td-gold)}',
-      '#td-modal[data-td-theme=\'tavernnight\'] .td-titlecard{background:linear-gradient(115deg,#8a6428,#d9a45b 55%,#c97b5a);color:#2b1d10}',
-      '#td-modal[data-td-theme=\'tavernnight\'] .td-titlecard .td-card-lab,#td-modal[data-td-theme=\'tavernnight\'] .td-titlecard-sub,#td-modal[data-td-theme=\'tavernnight\'] .td-titlecard .td-concept{color:rgba(43,29,16,.85)}',
-      '#td-modal[data-td-theme=\'moonblue\'] .td-card-lab:before{content:\'☾ \';color:var(--td-gold)}',
-      '#td-modal[data-td-theme=\'moonblue\'] .td-titlecard{background:linear-gradient(115deg,#2c4a7c,#4a74b8 55%,#86b6e8)}',
-      '#td-modal[data-td-theme=\'neon\'] .td-card{border-color:#6b4496}',
-      '#td-modal[data-td-theme=\'neon\'] .td-titlecard{background:linear-gradient(115deg,#b84fd0,#ec83cb 55%,#9d8cff)}',
-      '#td-modal[data-td-theme=\'neon\'] .td-nav button.on{color:var(--td-accent)}',
+      '#td-modal[data-td-theme=\'warmpaper\']{background:linear-gradient(170deg,#EFE2C4,#E6D5B0)}',
+      '#td-modal[data-td-theme=\'warmpaper\'] .td-card-lab:before{content:\'✦ \';color:var(--td-gold)}',
+      '#td-modal[data-td-theme=\'warmpaper\'] .td-titlecard{background:linear-gradient(115deg,#A8763A,#C49A58 55%,#B07A4F);color:#3A2812}',
+      '#td-modal[data-td-theme=\'warmpaper\'] .td-titlecard .td-card-lab,#td-modal[data-td-theme=\'warmpaper\'] .td-titlecard-sub,#td-modal[data-td-theme=\'warmpaper\'] .td-titlecard .td-concept{color:rgba(58,40,18,.88)}',
+      '#td-modal[data-td-theme=\'pinkmilk\']{background:linear-gradient(170deg,#F0D9DB,#E8C9CE)}',
+      '#td-modal[data-td-theme=\'pinkmilk\'] .td-card{border-radius:24px}',
+      '#td-modal[data-td-theme=\'pinkmilk\'] .td-titlecard{background:linear-gradient(115deg,#C4748A,#A85A72 55%,#C98A6A);color:#FFF6F2}',
+      '#td-modal[data-td-theme=\'foggrey\']{background:linear-gradient(170deg,#585D57,#4E534D)}',
+      '#td-modal[data-td-theme=\'foggrey\'] .td-card-lab:before{content:\'☾ \';color:var(--td-gold)}',
+      '#td-modal[data-td-theme=\'foggrey\'] .td-titlecard{background:linear-gradient(115deg,#6E7468,#8A927E 55%,#A89A72);color:#2E332B}',
+      '#td-modal[data-td-theme=\'foggrey\'] .td-titlecard .td-card-lab,#td-modal[data-td-theme=\'foggrey\'] .td-titlecard-sub,#td-modal[data-td-theme=\'foggrey\'] .td-titlecard .td-concept{color:rgba(46,51,43,.88)}',
       '#td-modal .td-page-anim{animation:none}',
       '.td-cover-img{object-position:50% 12%}',
       '.td-cover-img.td-img-lowres{object-fit:contain;background:linear-gradient(160deg,var(--td-chip),var(--td-peak-bg))}',
@@ -3244,12 +3231,12 @@
       '#td-char-sheet[data-td-theme=\'magazine\']{--td-bg:#f8f2e7;--td-surface:#fffdf7;--td-ink:#2d2117;--td-sub:#6f5c44;--td-line:#e0d2ba;--td-accent:#33684f;--td-accent2:#c96f4a;--td-accent3:#7aa7c7;--td-gold:#96702f;--td-chip:#efe6d2;--td-bar:#cfe3d8;--td-track:#efe6d2;--td-peak-bg:#fdf1e9;--td-quote:#7d5f47;--td-radius:14px;--td-border-style:solid;--td-shadow:none;--td-seg-bg:#efe6d2;--td-seg-on:#fffdf7;--td-deco:#a97f3f;--td-font-title:"Noto Serif SC","Songti SC",serif}',
       '#td-modal[data-td-theme=\'mint\']{--td-bg:#f0f8f1;--td-surface:#ffffff;--td-ink:#21352b;--td-sub:#4f6d5b;--td-line:#cfe6d8;--td-accent:#22795a;--td-accent2:#d97c33;--td-accent3:#5da88c;--td-gold:#96702f;--td-chip:#e2f2e7;--td-bar:#bfe3cf;--td-track:#e2f2e7;--td-peak-bg:#fdf3e7;--td-quote:#3f6d57;--td-radius:22px;--td-border-style:solid;--td-shadow:none;--td-seg-bg:#e2f2e7;--td-seg-on:#ffffff;--td-deco:#2f9e77;--td-font-title:"Noto Sans SC","PingFang SC",sans-serif}',
       '#td-char-sheet[data-td-theme=\'mint\']{--td-bg:#f0f8f1;--td-surface:#ffffff;--td-ink:#21352b;--td-sub:#4f6d5b;--td-line:#cfe6d8;--td-accent:#22795a;--td-accent2:#d97c33;--td-accent3:#5da88c;--td-gold:#96702f;--td-chip:#e2f2e7;--td-bar:#bfe3cf;--td-track:#e2f2e7;--td-peak-bg:#fdf3e7;--td-quote:#3f6d57;--td-radius:22px;--td-border-style:solid;--td-shadow:none;--td-seg-bg:#e2f2e7;--td-seg-on:#ffffff;--td-deco:#2f9e77;--td-font-title:"Noto Sans SC","PingFang SC",sans-serif}',
-      '#td-modal[data-td-theme=\'tavernnight\']{--td-bg:#2e241b;--td-surface:#3b2f23;--td-ink:#f7ead2;--td-sub:#e2cba8;--td-line:#5f4a36;--td-accent:#d9a45b;--td-accent2:#e0a37e;--td-accent3:#93c9b2;--td-gold:#e6c078;--td-chip:#473827;--td-bar:#7a5f3a;--td-track:#473827;--td-peak-bg:#4a3823;--td-quote:#ecd9b2;--td-radius:18px;--td-border-style:solid;--td-shadow:none;--td-seg-bg:#473827;--td-seg-on:#63503a;--td-deco:#d9a45b;--td-font-title:"Noto Serif SC","Songti SC",serif}',
-      '#td-char-sheet[data-td-theme=\'tavernnight\']{--td-bg:#2e241b;--td-surface:#3b2f23;--td-ink:#f7ead2;--td-sub:#e2cba8;--td-line:#5f4a36;--td-accent:#d9a45b;--td-accent2:#e0a37e;--td-accent3:#93c9b2;--td-gold:#e6c078;--td-chip:#473827;--td-bar:#7a5f3a;--td-track:#473827;--td-peak-bg:#4a3823;--td-quote:#ecd9b2;--td-radius:18px;--td-border-style:solid;--td-shadow:none;--td-seg-bg:#473827;--td-seg-on:#63503a;--td-deco:#d9a45b;--td-font-title:"Noto Serif SC","Songti SC",serif}',
-      '#td-modal[data-td-theme=\'moonblue\']{--td-bg:#263650;--td-surface:#31466a;--td-ink:#eef3ff;--td-sub:#cbdaf3;--td-line:#4c6591;--td-accent:#93bde9;--td-accent2:#b0cdef;--td-accent3:#97d4c6;--td-gold:#e2c887;--td-chip:#3a527c;--td-bar:#52719f;--td-track:#3a527c;--td-peak-bg:#3a527c;--td-quote:#d3e1f5;--td-radius:18px;--td-border-style:solid;--td-shadow:none;--td-seg-bg:#3a527c;--td-seg-on:#4c6591;--td-deco:#86b6e8;--td-font-title:"Noto Serif SC","Songti SC",serif}',
-      '#td-char-sheet[data-td-theme=\'moonblue\']{--td-bg:#263650;--td-surface:#31466a;--td-ink:#eef3ff;--td-sub:#cbdaf3;--td-line:#4c6591;--td-accent:#93bde9;--td-accent2:#b0cdef;--td-accent3:#97d4c6;--td-gold:#e2c887;--td-chip:#3a527c;--td-bar:#52719f;--td-track:#3a527c;--td-peak-bg:#3a527c;--td-quote:#d3e1f5;--td-radius:18px;--td-border-style:solid;--td-shadow:none;--td-seg-bg:#3a527c;--td-seg-on:#4c6591;--td-deco:#86b6e8;--td-font-title:"Noto Serif SC","Songti SC",serif}',
-      '#td-modal[data-td-theme=\'neon\']{--td-bg:#37264e;--td-surface:#44315e;--td-ink:#fbeeff;--td-sub:#e7cff2;--td-line:#684a8a;--td-accent:#e58ac6;--td-accent2:#a894e8;--td-accent3:#8ad8cc;--td-gold:#eec25e;--td-chip:#503a6e;--td-bar:#6f4f94;--td-track:#503a6e;--td-peak-bg:#503a6e;--td-quote:#f0d4f7;--td-radius:20px;--td-border-style:solid;--td-shadow:none;--td-seg-bg:#503a6e;--td-seg-on:#684a8a;--td-deco:#ec83cb;--td-font-title:"Noto Sans SC","PingFang SC",sans-serif}',
-      '#td-char-sheet[data-td-theme=\'neon\']{--td-bg:#37264e;--td-surface:#44315e;--td-ink:#fbeeff;--td-sub:#e7cff2;--td-line:#684a8a;--td-accent:#e58ac6;--td-accent2:#a894e8;--td-accent3:#8ad8cc;--td-gold:#eec25e;--td-chip:#503a6e;--td-bar:#6f4f94;--td-track:#503a6e;--td-peak-bg:#503a6e;--td-quote:#f0d4f7;--td-radius:20px;--td-border-style:solid;--td-shadow:none;--td-seg-bg:#503a6e;--td-seg-on:#684a8a;--td-deco:#ec83cb;--td-font-title:"Noto Sans SC","PingFang SC",sans-serif}',
+      '#td-modal[data-td-theme=\'warmpaper\']{--td-bg:#E6D5B0;--td-surface:#F5EAD0;--td-ink:#46311E;--td-sub:#6E5638;--td-line:#D8C39A;--td-accent:#8A5A1E;--td-accent2:#8F5A20;--td-accent3:#6E7F4E;--td-gold:#7E5C12;--td-chip:#EBDCBB;--td-bar:#C8A96A;--td-track:#E4D2AC;--td-peak-bg:#F0E0BC;--td-quote:#7A5A34;--td-radius:18px;--td-border-style:solid;--td-shadow:none;--td-seg-bg:#E7D6B2;--td-seg-on:#F8EFDA;--td-deco:#B07A3F;--td-font-title:"Noto Serif SC","Songti SC",serif}',
+      '#td-char-sheet[data-td-theme=\'warmpaper\']{--td-bg:#E6D5B0;--td-surface:#F5EAD0;--td-ink:#46311E;--td-sub:#6E5638;--td-line:#D8C39A;--td-accent:#8A5A1E;--td-accent2:#8F5A20;--td-accent3:#6E7F4E;--td-gold:#7E5C12;--td-chip:#EBDCBB;--td-bar:#C8A96A;--td-track:#E4D2AC;--td-peak-bg:#F0E0BC;--td-quote:#7A5A34;--td-radius:18px;--td-border-style:solid;--td-shadow:none;--td-seg-bg:#E7D6B2;--td-seg-on:#F8EFDA;--td-deco:#B07A3F;--td-font-title:"Noto Serif SC","Songti SC",serif}',
+      '#td-modal[data-td-theme=\'pinkmilk\']{--td-bg:#E8C9CE;--td-surface:#F6E4E2;--td-ink:#552C38;--td-sub:#7E4E5C;--td-line:#DDB4BA;--td-accent:#9C4358;--td-accent2:#96503F;--td-accent3:#6E8A72;--td-gold:#7E5E1E;--td-chip:#F0D5D8;--td-bar:#D9A3AC;--td-track:#EDD2D5;--td-peak-bg:#F3DEDC;--td-quote:#8A4A5A;--td-radius:22px;--td-border-style:solid;--td-shadow:none;--td-seg-bg:#EFD3D6;--td-seg-on:#FBF0EE;--td-deco:#C47A8A;--td-font-title:"Noto Serif SC","Songti SC",serif}',
+      '#td-char-sheet[data-td-theme=\'pinkmilk\']{--td-bg:#E8C9CE;--td-surface:#F6E4E2;--td-ink:#552C38;--td-sub:#7E4E5C;--td-line:#DDB4BA;--td-accent:#9C4358;--td-accent2:#96503F;--td-accent3:#6E8A72;--td-gold:#7E5E1E;--td-chip:#F0D5D8;--td-bar:#D9A3AC;--td-track:#EDD2D5;--td-peak-bg:#F3DEDC;--td-quote:#8A4A5A;--td-radius:22px;--td-border-style:solid;--td-shadow:none;--td-seg-bg:#EFD3D6;--td-seg-on:#FBF0EE;--td-deco:#C47A8A;--td-font-title:"Noto Serif SC","Songti SC",serif}',
+      '#td-modal[data-td-theme=\'foggrey\']{--td-bg:#4E534D;--td-surface:#5F645D;--td-ink:#F2EDDE;--td-sub:#E6E0CC;--td-line:#767C72;--td-accent:#F0E2B0;--td-accent2:#D8E4C4;--td-accent3:#B9CDB4;--td-gold:#F0E2B0;--td-chip:#565B53;--td-bar:#9AA48E;--td-track:#565B53;--td-peak-bg:#666B62;--td-quote:#E8E2CE;--td-radius:18px;--td-border-style:solid;--td-shadow:none;--td-seg-bg:#565B53;--td-seg-on:#6E7468;--td-deco:#B9C4A8;--td-font-title:"Noto Serif SC","Songti SC",serif}',
+      '#td-char-sheet[data-td-theme=\'foggrey\']{--td-bg:#4E534D;--td-surface:#5F645D;--td-ink:#F2EDDE;--td-sub:#E6E0CC;--td-line:#767C72;--td-accent:#F0E2B0;--td-accent2:#D8E4C4;--td-accent3:#B9CDB4;--td-gold:#F0E2B0;--td-chip:#565B53;--td-bar:#9AA48E;--td-track:#565B53;--td-peak-bg:#666B62;--td-quote:#E8E2CE;--td-radius:18px;--td-border-style:solid;--td-shadow:none;--td-seg-bg:#565B53;--td-seg-on:#6E7468;--td-deco:#B9C4A8;--td-font-title:"Noto Serif SC","Songti SC",serif}',
     ].join('\n');
     return themeCssCache;
   }
@@ -4858,7 +4845,7 @@
     }
     var themeRows = ['新风格', '夜间主题', '经典主题'].map(function (g) {
       var rows = THEMES.filter(function (t) { return (t.group || '经典主题') === g; }).map(themeRowHtml).join('');
-      return rows ? '<div class="td-theme-group-lab">' + g + (g === '夜间主题' ? ' · 晚上看字清楚' : '') + '</div>' + rows : '';
+      return rows ? '<div class="td-theme-group-lab">' + g + (g === '夜间主题' ? ' · 护眼不辣眼睛' : '') + '</div>' + rows : '';
     }).join('');
     var bp = backfillProgress();
     var bpPct = bp.total ? Math.round(bp.done / bp.total * 100) : 100;
@@ -5743,7 +5730,7 @@
       getLog: function () { return logLines.slice(); },
       estimateGenres: estimateGenres, gachaTagsFor: gachaTagsFor, gachaInfoFor: gachaInfoFor,
       normalizeModel: normalizeModel, extractModel: extractModel, extractModelDetail: extractModelDetail, cleanModelName: cleanModelName, computeSleep: computeSleep, computeModels: computeModels,
-      parseListResponse2: parseListResponse, computeRankTier: computeRankTier, encodePk: encodePk, decodePk: decodePk, pkLeaderboard: pkLeaderboard, pkReportPayload: pkReportPayload, renderPkBoardRows: renderPkBoardRows, renderMemory: renderMemory, tierLadderHtml: tierLadderHtml, renderPk: renderPk, recalculateAllTimes: recalculateAllTimes, getRecalcState: function () { return recalcState; }, kwWeight: kwWeight, renamePk: renamePk, addPkAlias: addPkAlias, playerFp: playerFp, renderBoardPage: renderBoardPage, consentCardHtml: consentCardHtml, pkJoined: pkJoined, joinPk: joinPk, exitPk: exitPk, removePkRow: removePkRow, openCharDetail: openCharDetail, closeCharDetail: closeCharDetail, goChatWithChar: goChatWithChar, boardAvatar: boardAvatar, avatarImg: avatarImg, hdOriginalUrl: hdOriginalUrl, hdShouldSwap: hdShouldSwap, hdSwap: hdSwap, hdRestore: hdRestore, hdSetEnabled: hdSetEnabled, hdScanRoot: hdScanRoot, getHdState: function () { return { observing: !!hdObserver, swapped: hdSwapped, queued: hdQueue.length }; }, THEMES: THEMES, renderBoardEntry: renderBoardEntry, renderReview: renderReview, renderRank: renderRank, renderOverview: renderOverview, scanCountText: scanCountText, scanPct: scanPct, scanProcessed: scanProcessed, updateScanUi: updateScanUi, loadSnapshot: loadSnapshot, saveSnapshot: saveSnapshot, freezeStats: freezeStats, unfreezeStats: unfreezeStats, getFrozenStats: function () { return frozenStats; }, persistBoardCache: persistBoardCache, restoreBoardCache: restoreBoardCache, hdInOwnPanel: hdInOwnPanel, DEFAULT_PK_SERVER: DEFAULT_PK_SERVER, loadPk: loadPk, reportPkAuto: reportPkAuto, fetchPkBoard: fetchPkBoard, getPkAutoState: function () { return pkAutoState; }, resetPkAutoThrottle: resetPkAutoThrottle, shapeFingerprint: shapeFingerprint, availableYears: availableYears, rangeBounds: rangeBounds,
+      parseListResponse2: parseListResponse, computeRankTier: computeRankTier, encodePk: encodePk, decodePk: decodePk, pkLeaderboard: pkLeaderboard, pkReportPayload: pkReportPayload, renderPkBoardRows: renderPkBoardRows, renderMemory: renderMemory, tierLadderHtml: tierLadderHtml, renderPk: renderPk, recalculateAllTimes: recalculateAllTimes, getRecalcState: function () { return recalcState; }, kwWeight: kwWeight, renamePk: renamePk, addPkAlias: addPkAlias, playerFp: playerFp, renderBoardPage: renderBoardPage, consentCardHtml: consentCardHtml, pkJoined: pkJoined, joinPk: joinPk, exitPk: exitPk, removePkRow: removePkRow, openCharDetail: openCharDetail, closeCharDetail: closeCharDetail, goChatWithChar: goChatWithChar, boardAvatar: boardAvatar, avatarImg: avatarImg, hdOriginalUrl: hdOriginalUrl, hdShouldSwap: hdShouldSwap, hdSwap: hdSwap, hdRestore: hdRestore, hdSetEnabled: hdSetEnabled, hdScanRoot: hdScanRoot, getHdState: function () { return { observing: !!hdObserver, swapped: hdSwapped, queued: hdQueue.length }; }, THEMES: THEMES, migrateTheme: migrateTheme, THEME_MIGRATE: THEME_MIGRATE, renderBoardEntry: renderBoardEntry, renderReview: renderReview, renderRank: renderRank, renderOverview: renderOverview, scanCountText: scanCountText, scanPct: scanPct, scanProcessed: scanProcessed, updateScanUi: updateScanUi, loadSnapshot: loadSnapshot, saveSnapshot: saveSnapshot, freezeStats: freezeStats, unfreezeStats: unfreezeStats, getFrozenStats: function () { return frozenStats; }, persistBoardCache: persistBoardCache, restoreBoardCache: restoreBoardCache, hdInOwnPanel: hdInOwnPanel, DEFAULT_PK_SERVER: DEFAULT_PK_SERVER, loadPk: loadPk, reportPkAuto: reportPkAuto, fetchPkBoard: fetchPkBoard, getPkAutoState: function () { return pkAutoState; }, resetPkAutoThrottle: resetPkAutoThrottle, shapeFingerprint: shapeFingerprint, availableYears: availableYears, rangeBounds: rangeBounds,
       readGachaSummaries: readGachaSummaries, nameFragments: nameFragments, isBadKeyword: isBadKeyword,
       gachaDiagText: gachaDiagText, getGachaDiag: function () { return gachaCache.diag; },
       cacheReady: cacheReady, getCacheStore: function () { return cacheStore; },
