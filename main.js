@@ -1,4 +1,4 @@
-/* 酒馆日报 v0.3.1
+/* 酒馆日报 v0.3.2
  * 像年度总结一样看自己在酒馆的日子：几点在聊、和哪张卡聊、聊了多久、
  * 推进了几条剧情线、关键词、题材占比、称号。
  * 日/周/月/年四档，八套美化主题。
@@ -8,14 +8,14 @@
  */
 (function () {
   'use strict';
-  var VERSION = '0.3.1';
+  var VERSION = '0.3.2';
   var DEFAULT_PK_SERVER = 'https://tavern-pk.mary123456abcat.workers.dev'; // 官方榜（公开地址）
   var SUMMARY_SCHEMA = 4; // 摘要结构版本：升级不触发全量补扫，缺字段用默认值
   var SCAN_FETCH_LIMIT = 300; // 首次/补扫单次最多拉全文条数，防 1643 条线卡死
   var SCAN_RECENT_DAYS = 90; // 常规扫描只拉近 90 天有活动的线全文
   var BACKFILL_BATCH = 150; // 待补线后台每批上限，空闲分批补完不卡
   var BACKFILL_FAIL_MAX = 2; // 同一条线连续读失败这么多次就先跳过，不堵后面的线
-  var CHANGELOG = 'v0.3.1：新增「酒馆图片高清」（设置里可关，默认开）：整个酒馆里显示较大的糊缩略图自动换成原图，聊天头像、角色大图、背景图都清楚，不用再装高清插件；小列表头像保持缩略图省内存，图多的手机也不卡，关掉立即恢复原样。';
+  var CHANGELOG = 'v0.3.2：紧急修闪屏卡顿和数据被冲：扫描时不再整页重绘闪屏，进度只显示一个百分比说清扫到哪；扫描没扫完前总览/回顾/榜单先显示上次完整数据，累计不会再被半成品冲小；缓存没读完绝不从头重扫、绝不覆盖好缓存；榜单拉不到自动重试并显示上次排名；夜间主题黑色改柔和，晚上看不刺眼。';
   var REPO = '1066952783-coder/SillyTavern-Tavern-Daily';
   var SETTINGS_KEY = 'tavern_daily_settings_v1';
   var CACHE_KEY = 'tavern_daily_cache_v2';
@@ -71,14 +71,14 @@
     { id: 'pinkgold', name: '清透粉金 · 推荐', desc: '浅粉底 · 粉金点缀 · 圆润柔光', group: '新风格', sw: ['#fff6f9', '#c95d8d', '#bd8f35'] },
     { id: 'magazine', name: '年度报告杂志', desc: '奶油纸面 · 衬线大字 · 墨绿赭金', group: '新风格', sw: ['#f8f2e7', '#3f7d63', '#a97f3f'] },
     { id: 'mint', name: '清新薄荷手账', desc: '薄荷奶油 · 圆润可爱 · 橙绿点缀', group: '新风格', sw: ['#f0f8f1', '#2f9e77', '#ef9a52'] },
-    { id: 'tavernnight', name: '深夜酒馆', desc: '暖棕夜色 · 奶油字 · 琥珀金', group: '夜间主题', sw: ['#211913', '#d9a45b', '#f8ecd4'] },
-    { id: 'moonblue', name: '月夜', desc: '深蓝夜色 · 月光字 · 清楚不刺眼', group: '夜间主题', sw: ['#14213c', '#86b6e8', '#f0f5ff'] },
-    { id: 'neon', name: '霓虹夜', desc: '深紫粉 · 霓虹点缀 · 字保持清晰', group: '夜间主题', sw: ['#251536', '#ec83cb', '#fdf0ff'] },
+    { id: 'tavernnight', name: '深夜酒馆', desc: '暖棕夜色 · 奶油字 · 琥珀金', group: '夜间主题', sw: ['#2e241b', '#d9a45b', '#f7ead2'] },
+    { id: 'moonblue', name: '月夜', desc: '深蓝夜色 · 月光字 · 清楚不刺眼', group: '夜间主题', sw: ['#263650', '#93bde9', '#eef3ff'] },
+    { id: 'neon', name: '霓虹夜', desc: '深紫粉 · 霓虹点缀 · 字保持清晰', group: '夜间主题', sw: ['#37264e', '#e58ac6', '#fbeeff'] },
     { id: 'nocturne', name: '夜曲粉', desc: '粉色玻璃 · 衬线标题 · 爱心蝴蝶结', group: '经典主题', sw: ['#fdeef4', '#e58bb1', '#f2b183'] },
     { id: 'cream', name: '奶油日报', desc: '奶油纸面 · 薄荷蜜桃', group: '经典主题', sw: ['#fdfbf7', '#4f9278', '#e08a63'] },
     { id: 'mist', name: '雾蓝玻璃', desc: '雾蓝 · 青柠珊瑚', group: '经典主题', sw: ['#eef2f6', '#2f6da3', '#e58a6d'] },
     { id: 'sakura', name: '樱粉手账', desc: '樱粉 · 莓果薄荷', group: '经典主题', sw: ['#fdf1f3', '#b84f78', '#5da88c'] },
-    { id: 'night', name: '夜读墨色', desc: '墨色夜读 · 金与青', group: '经典主题', sw: ['#23211f', '#c9a86a', '#6fae9d'] },
+    { id: 'night', name: '夜读墨色', desc: '墨色夜读 · 金与青', group: '经典主题', sw: ['#2c2822', '#cda96e', '#7db8a6'] },
     { id: 'celadon', name: '青瓷宣纸', desc: '青瓷釉 · 朱砂 · 赭石', group: '经典主题', sw: ['#f4f1e6', '#4f8271', '#bb4f3a'] },
     { id: 'peach', name: '蜜桃汽水', desc: '蜜桃薄荷 · 莓果点缀', group: '经典主题', sw: ['#fff4ec', '#e8784f', '#3d9b7a'] },
     { id: 'bluetears', name: '蓝眼泪', desc: '星辰大海 · 沙滩珊瑚', group: '经典主题', sw: ['#123a5f', '#2e7bab', '#e58a6d'] }
@@ -137,11 +137,29 @@
   function idbPut(key, val) { return idbTx('readwrite', function (st) { return st.put(val, key); }); }
   function idbDel(key) { return idbTx('readwrite', function (st) { return st.delete(key); }); }
   var cacheLoadAbandoned = false;
+  // 迟到的好缓存和内存里已扫的部分合并：完整摘要优先，绝不让半成品冲掉完整数据
+  function mergeLateCache(saved) {
+    if (!saved || !saved.chats) return;
+    ensureCacheShape();
+    Object.keys(saved.chats).forEach(function (k) {
+      var cur = cache.chats[k], old = saved.chats[k];
+      if (!cur || (cur.estimated && old && !old.estimated)) cache.chats[k] = old;
+    });
+    Object.keys(saved.chars || {}).forEach(function (k) { if (!cache.chars[k]) cache.chars[k] = saved.chars[k]; });
+    Object.keys(saved.pending || {}).forEach(function (k) {
+      var curS = cache.chats[k];
+      if (!cache.pending[k] && !(curS && !curS.estimated)) cache.pending[k] = saved.pending[k];
+    });
+    if ((saved.updatedAt || 0) > (cache.updatedAt || 0)) cache.updatedAt = saved.updatedAt;
+    invalidateStats();
+  }
   var cacheReady = (function () {
     return idbGet('cache_v2').then(function (saved) {
-      if (cacheLoadAbandoned) return false;
       cacheStore = 'idb';
-      if (saved && saved.chats) { cache = saved; log('缓存已从 IndexedDB 读出（' + Object.keys(cache.chats).length + ' 条线），打开不用重扫'); return true; }
+      if (saved && saved.chats) {
+        if (Object.keys(cache.chats || {}).length) mergeLateCache(saved); else cache = saved;
+        log('缓存已从 IndexedDB 读出（' + Object.keys(cache.chats).length + ' 条线），打开不用重扫'); return true;
+      }
       // 迁移旧 localStorage 缓存，迁完删掉腾空间
       try {
         var raw = hostWin.localStorage.getItem(CACHE_KEY);
@@ -159,7 +177,6 @@
       } catch (e) {}
       return true;
     }).catch(function (e) {
-      if (cacheLoadAbandoned) return false;
       cacheStore = 'memory';
       // IDB 不可用：退回读旧 localStorage（有就用），结果只放内存并提示
       try {
@@ -171,25 +188,25 @@
     });
   })();
   cacheReady = cacheReady.then(function (v) { ensureCacheShape(); return v; });
-  // IndexedDB 偶发挂住时不能让扫描永远等缓存：5 秒先按内存/空缓存走，迟到的缓存不再覆盖
+  // 缓存没读完绝不按空缓存扫描：那会全量重扫，还会把半成品写回覆盖好缓存（累计被冲小的根因）。
+  // 等最多15秒；超时就先不扫、提示重试，迟到的缓存到了会合并进来。
   var cacheReadySettled = false;
   cacheReady.then(function () { cacheReadySettled = true; });
   function waitCacheReady() {
-    if (cacheReadySettled || cacheLoadAbandoned) return cacheReady;
+    if (cacheReadySettled) return cacheReady;
     var timer = 0;
     return Promise.race([cacheReady.then(function (v) { clearTimeout(timer); return v; }),
       new Promise(function (resolve) {
         timer = setTimeout(function () {
-          if (!cacheLoadAbandoned && !cacheReadySettled) {
-            cacheLoadAbandoned = true; log('缓存读取超时，先用已有数据更新聊天记录');
-          }
+          if (!cacheReadySettled) log('缓存还在读，先不扫描，免得把好数据冲掉');
           resolve(false);
-        }, 5000);
+        }, 15000);
       })]);
   }
   // IDB 批量合并写：攒满 20 次保存请求或等 2 秒才真正写一次事务，
   // 扫描时每条线都写盘是安卓 WebView 卡顿源之一。force=true 立即写（扫描结束）。
   function flushCacheSave() {
+    if (!cacheReadySettled) return Promise.resolve(false); // 好缓存没读出来前绝不写盘覆盖
     if (cacheSaveTimer) { clearTimeout(cacheSaveTimer); cacheSaveTimer = 0; }
     cacheSavePending = 0;
     cache.updatedAt = Date.now();
@@ -678,6 +695,9 @@
   // 两接口字段口径不一（大小含不含头、楼数算不算 header）曾导致 1151 条误判全量拉全文。
   function fpMatches(oldFp, item) {
     if (!oldFp) return false;
+    // 列表接口没给大小/楼数/时间（simple 列表）时没法证明变了：认没变，不全量重读
+    var probe = itemFingerprint(item || {}).split('|');
+    if (!probe[0] && !probe[1] && !probe[2]) return true;
     if (oldFp === itemFingerprint(item)) return true;
     var a = String(oldFp).split('|'), b = itemFingerprint(item).split('|');
     var sizeOk = a[1] && b[1] && a[1] === b[1];
@@ -816,8 +836,11 @@
   }
   function scanAll(onProgress, opts) {
     if (scanState.running) return Promise.resolve(false);
-    // 等 IndexedDB 缓存读完再扫（最多 5 秒），否则缓存没到会误判全量重扫
-    return waitCacheReady().then(function () { return scanAllInner(onProgress, opts); })
+    // 等 IndexedDB 缓存读完再扫；没读完宁可这次不扫，也不全量重扫冲数据
+    return waitCacheReady().then(function () {
+      if (!cacheReadySettled) { failScan('聊天记录缓存还在读，这次先不扫，免得把已有数据冲掉。等几秒点重试。', onProgress); return false; }
+      return scanAllInner(onProgress, opts);
+    })
       .catch(function (e) { failScan('更新聊天记录没成功：' + e.message + '。已有数据还能看，点重试再试一次。', onProgress); return false; });
   }
   function lastChatTs(ch) { return parseTs(ch && ch.date_last_chat) || 0; }
@@ -826,7 +849,7 @@
     return function (st) {
       if (!onProgress) return;
       var t = Date.now();
-      if (st.running && t - lastAt < 250) return;
+      if (st.running && t - lastAt < 1000) return; // 进度最多1秒刷一次，不闪屏
       lastAt = t;
       st.lastProgressAt = t;
       onProgress(st);
@@ -893,6 +916,8 @@
       includeCurrentChat();
       stopScanWatchdog();
       scanState.running = false;
+      ensureCacheShape();
+      if (!Object.keys(cache.pending || {}).length) { unfreezeStats(); saveSnapshot(); }
       scanState.phase = 'done';
       scanState.lastProgressAt = Date.now();
       scanState.lastRun = Date.now();
@@ -946,8 +971,8 @@
   }
   // 一次 recent 发现全部聊天：avatar/file_name/last_mes/file_size/chat_items/group
   function fetchRecentDiscovery() {
-    var payloads = [{ max: 10000, metadata: true }, { max: 10000 }, { max: 1000, metadata: true }, {}];
-    var pi = 0, deadline = Date.now() + 15000, lastErr = null;
+    var payloads = [{ max: 3000, metadata: true }, { max: 1000, metadata: true }, {}];
+    var pi = 0, deadline = Date.now() + 12000, lastErr = null;
     function next() {
       var remain = deadline - Date.now();
       if (pi >= payloads.length || remain <= 0) {
@@ -1006,7 +1031,7 @@
     // 待补估算分片：1343 条也不能一口气同步处理，每 40 条让出主线程
     var deferred = sel.deferred, di = 0;
     function deferChunk() {
-      var t0 = perfNow(), end = Math.min(deferred.length, di + 40);
+      var t0 = perfNow(), end = Math.min(deferred.length, di + 20);
       for (; di < end; di++) {
         var d = deferred[di];
         if (d && d.job) deferJob(d.job, d.reason);
@@ -1030,10 +1055,9 @@
         if (cacheDirty && scanState.done % 20 === 0) saveCache();
         if (onProgress) onProgress(scanState);
         // 后台补扫再慢一点，别和用户操作抢主线程；X/切 tab 不受扫描阻塞
-        if (opts.backfill) {
-          return new Promise(function (r) { setTimeout(r, ui.open ? 8 : 0); }).then(worker); // 面板打开优先响应
-        }
-        return yieldMain().then(worker);
+        // 面板开着时每条之间歇一下，把主线程让给滚动和点按
+        perfState.yields++;
+        return new Promise(function (r) { setTimeout(r, ui.open ? 16 : 0); }).then(worker);
       };
       scanState.requests++;
       var fetchBody = job.group
@@ -1065,7 +1089,7 @@
         log('读「' + job.name + '」的一条线失败：' + e.message);
       }).then(done);
     }
-    var conc = opts.backfill ? (ui.open ? 3 : 4) : (ui.open ? 2 : 3); // 并发拉全文，单条处理仍让出主线程
+    var conc = ui.open ? 1 : (opts.backfill ? 3 : 2); // 面板开着时只用1条线慢慢扫，操作优先不卡
     var workers = []; for (var wi = 0; wi < conc; wi++) workers.push(worker());
     return Promise.all(workers);
   }
@@ -1120,6 +1144,7 @@
   function scanPendingBackfill(onProgress) {
     if (scanState.running || destroyed) { backfillQueued = true; return Promise.resolve(false); }
     return waitCacheReady().then(function () {
+      if (!cacheReadySettled) return false; // 缓存没读完不补扫
       ensureCacheShape();
       var allPending = Object.keys(cache.pending).map(function (k) { return cache.pending[k]; })
         .filter(function (j) { return j && j.key && j.file; });
@@ -1131,6 +1156,7 @@
       }
       backfillRate = { startAt: Date.now(), startDone: backfillProgress().done, etaSec: 0 };
       var allChars = getCharacters();
+      freezeStats();
       initScanState(allChars, false, { phase: 'backfill', silent: true, showCard: false });
       scanState.route = '待补线后台补全';
       scanState.backfill = true;
@@ -1147,15 +1173,12 @@
     ensureCacheShape();
     if (!Object.keys(cache.pending).length) return;
     if (scanState.running) { backfillQueued = true; return; }
-    var lastLive = 0;
     scanPendingBackfill(onProgress || function () {
       if (!ui.open) return;
-      updateScanUi();
-      var now = Date.now();
-      // 补全中别频繁整页重算重渲染抢滚动：10 秒一次，榜单/设置页只刷进度不重渲染
-      if (now - lastLive > 10000 && ui.page !== 'board' && ui.page !== 'settings') {
-        lastLive = now; invalidateStats(); renderBody();
-      }
+      // 补全中只刷进度小条，绝不整页重渲染（闪屏根因）；全部补完才整页切换一次
+      if (scanState.running) { updateScanUi(); return; }
+      if (!Object.keys(cache.pending || {}).length) renderBody();
+      else updateScanUi();
     });
   }
   // 重新计算所有时间：先把待补线全部补全，再清时长缓存用最新算法重算。进度可见可停。
@@ -1363,9 +1386,11 @@
           scanState.found += foundHere;
           scanState.soloFound += foundHere;
           var before = scanState.readFail;
+          var keepDone = scanState.done;
           return runChatJobs(jobs, null).then(function () {
             jobFail = scanState.readFail - before;
-            scanState.total = chars.length; // runChatJobs 改过 total，恢复成卡数
+            scanState.total = chars.length; // runChatJobs 改过 total/done，恢复成卡数口径
+            scanState.done = keepDone;
           });
         })
         .catch(function (e) {
@@ -1394,6 +1419,7 @@
     var allChars = getCharacters();
     var firstScan = !cache.updatedAt && !Object.keys(cache.chats).length;
     var silent = opts.silent != null ? !!opts.silent : !firstScan;
+    freezeStats(); // 先冻住当前完整统计，扫描中途不污染页面
     initScanState(allChars, firstScan, { phase: 'discovering', silent: silent, showCard: opts.showCard != null ? !!opts.showCard : firstScan });
     onProgress = throttleProgress(onProgress);
     if (onProgress) onProgress(scanState);
@@ -1947,6 +1973,56 @@
       unknownPct: totalAi ? Math.round(unknown / totalAi * 100) : 0 };
   }
 
+  // 上次完整数据快照：扫描/补全没完成前，累计和各档时长先显示它，不被半成品冲小
+  var SNAPSHOT_KEY = 'tavern_daily_snapshot_v1';
+  var statsSnapshot = null;
+  function loadSnapshot() {
+    if (statsSnapshot) return statsSnapshot;
+    try { var raw = hostWin.localStorage.getItem(SNAPSHOT_KEY); if (raw) statsSnapshot = JSON.parse(raw); } catch (e) {}
+    return statsSnapshot;
+  }
+  function saveSnapshot() {
+    try {
+      ensureCacheShape();
+      if (Object.keys(cache.pending || {}).length) return false; // 没补完不算完整
+      var day = computeStatsInner('day', Date.now());
+      var week = computeStatsInner('week', Date.now());
+      var month = computeStatsInner('month', Date.now());
+      var nowD = new Date();
+      statsSnapshot = { at: Date.now(), date: dateKey(Date.now()),
+        weekKey: dateKey(rangeBounds('week', Date.now()).start), monthKey: nowD.getFullYear() + '-' + (nowD.getMonth() + 1),
+        allMinutes: Math.round(day.allMinutes || 0), todayMinutes: Math.round(day.totalMinutes || 0),
+        weekMinutes: Math.round(week.totalMinutes || 0), monthMinutes: Math.round(month.totalMinutes || 0) };
+      hostWin.localStorage.setItem(SNAPSHOT_KEY, JSON.stringify(statsSnapshot));
+      return true;
+    } catch (e) { return false; }
+  }
+  function snapshotFloor(range) {
+    var snap = loadSnapshot();
+    if (!snap) return 0;
+    var nowD = new Date();
+    if (range === 'day') return snap.date === dateKey(Date.now()) ? (snap.todayMinutes || 0) : 0;
+    if (range === 'week') return snap.weekKey === dateKey(rangeBounds('week', Date.now()).start) ? (snap.weekMinutes || 0) : 0;
+    if (range === 'month') return snap.monthKey === nowD.getFullYear() + '-' + (nowD.getMonth() + 1) ? (snap.monthMinutes || 0) : 0;
+    return 0;
+  }
+  // 扫描期间冻结统计：扫到一半的数据不进总览/回顾/角色，扫完一次性切换
+  var frozenStats = null, freezingStats = false;
+  function freezeStats() {
+    if (frozenStats || freezingStats) return;
+    if (!Object.keys(cache.chats || {}).length) return;
+    freezingStats = true;
+    try {
+      frozenStats = {
+        day: computeStatsInner('day', Date.now()),
+        week: computeStatsInner('week', Date.now()),
+        month: computeStatsInner('month', Date.now()),
+        all: computeStatsInner('year', Date.now(), 'all')
+      };
+    } catch (e) { frozenStats = null; }
+    freezingStats = false;
+  }
+  function unfreezeStats() { frozenStats = null; invalidateStats(); }
   var statsMemo = {}; // 多档缓存：总览同时要日/周/累计，单槽会互相挤掉反复重算
   var derivedCache = { key: '', allTs: null, allEntries: null, allMinutes: 0, realMinutes: 0, estMinutes: 0, estByYear: {}, minPerFloor: 0, allSessions: [], dailyMinutes: {}, topName: '' }; // PK/段位轻量派生
   function derivedKey() {
@@ -1955,6 +2031,10 @@
   function invalidateStats() { statsMemo = {}; }
   function computeStats(range, now, yearSel) {
     now = now || Date.now();
+    if (!freezingStats && frozenStats && (scanState.running || Object.keys(cache.pending || {}).length)) {
+      var fz = range === 'year' && yearSel === 'all' ? frozenStats.all : frozenStats[range];
+      if (fz) return fz;
+    }
     var memoKey = [range, yearSel === undefined ? ui.year : yearSel, settings.gapMin, settings.sleepDays,
       settings.gachaLink === false ? 0 : 1, cache.updatedAt, Object.keys(cache.chats).length,
       scanState.lines, Object.keys(cache.pending || {}).length, dateKey(now)].join('|');
@@ -1962,6 +2042,16 @@
     if (memoHit && now - memoHit.at < 30000) return memoHit.value;
     var computeT0 = perfNow();
     var result = computeStatsInner(range, now, yearSel);
+    // 扫描/补全未完成时，累计与本档时长不低于上次完整快照（半成品不许把830冲成183）
+    if (scanState.running || Object.keys(cache.pending || {}).length) {
+      var snap = loadSnapshot();
+      if (snap && snap.allMinutes > (result.allMinutes || 0)) {
+        result.allMinutes = snap.allMinutes;
+        result.rankTier = computeRankTier(result.allMinutes);
+      }
+      var floorMin = snapshotFloor(range);
+      if (floorMin > (result.totalMinutes || 0)) result.totalMinutes = floorMin;
+    }
     var computeMs = perfNow() - computeT0;
     if (computeMs > perfState.maxComputeMs) perfState.maxComputeMs = computeMs;
     if (Object.keys(statsMemo).length > 16) statsMemo = {};
@@ -2590,7 +2680,7 @@
       '.td-ring-bg{stroke:var(--td-track)}',
       '.td-ring-fg{stroke:var(--td-accent);stroke-linecap:round;transition:stroke-dashoffset .35s ease-out}',
       '#td-modal[data-td-theme="mist"] .td-card,#td-modal[data-td-theme="mist"] .td-line-card,#td-modal[data-td-theme="mist"] .td-peak{box-shadow:inset 0 1px 0 rgba(255,255,255,.8),var(--td-shadow)}',
-      '#td-modal[data-td-theme="night"] .td-card,#td-modal[data-td-theme="night"] .td-line-card,#td-modal[data-td-theme="night"] .td-set-list,#td-modal[data-td-theme="night"] .td-progress{background:linear-gradient(180deg,#2b2620,#241f1a);border:1px solid #55483a;box-shadow:0 6px 20px rgba(0,0,0,.45),inset 0 1px 0 rgba(217,185,120,.14)}',
+      '#td-modal[data-td-theme="night"] .td-card,#td-modal[data-td-theme="night"] .td-line-card,#td-modal[data-td-theme="night"] .td-set-list,#td-modal[data-td-theme="night"] .td-progress{background:linear-gradient(180deg,#3f392f,#38322a);border:1px solid #55483a;box-shadow:0 6px 20px rgba(0,0,0,.45),inset 0 1px 0 rgba(217,185,120,.14)}',
       '#td-modal[data-td-theme="night"] .td-h1,#td-modal[data-td-theme="night"] .td-title{color:#f5ecd9}',
       '#td-modal[data-td-theme="night"] .td-progress-fill,#td-modal[data-td-theme="night"] .td-top-progress-fill{background:linear-gradient(90deg,#c9a86a,#e8cf96)}',
       '#td-modal[data-td-theme="night"] .td-progress-track{background:#3a332a}',
@@ -2824,8 +2914,8 @@
       '#td-modal[data-td-theme="sakura"] .td-chip{border:1px dashed #d99ab2}',
       '#td-modal[data-td-theme="sakura"] .td-titlecard{background:linear-gradient(115deg,#d97b9c,#b84f78 60%,#5da88c)}',
       /* 夜读墨色：深底金线星点 */
-      '#td-modal[data-td-theme="night"]{background:radial-gradient(circle at 18% 8%,rgba(217,185,120,.16),transparent 34%),radial-gradient(circle at 84% 16%,rgba(111,174,157,.14),transparent 36%),linear-gradient(170deg,#29241f,#211e1b)}',
-      '#td-modal[data-td-theme="night"] .td-card{border-color:#554a3a;border-top:2px solid var(--td-gold);background:linear-gradient(180deg,#2f2a25,#2b2723)}',
+      '#td-modal[data-td-theme="night"]{background:radial-gradient(circle at 18% 8%,rgba(217,185,120,.16),transparent 34%),radial-gradient(circle at 84% 16%,rgba(111,174,157,.14),transparent 36%),linear-gradient(170deg,#38322a,#2c2822)}',
+      '#td-modal[data-td-theme="night"] .td-card{border-color:#554a3a;border-top:2px solid var(--td-gold);background:linear-gradient(180deg,#423b31,#3a352c)}',
       '#td-modal[data-td-theme="night"] .td-card-lab:before{content:"✦ ";color:var(--td-gold)}',
       '#td-modal[data-td-theme="night"] .td-titlecard{background:linear-gradient(115deg,#8a6f3c,#c9a86a 55%,#db8a6d);color:#2b2118}',
       '#td-modal[data-td-theme="night"] .td-titlecard .td-card-lab,#td-modal[data-td-theme="night"] .td-titlecard-sub{color:rgba(43,33,24,.82)}',
@@ -2981,13 +3071,13 @@
       '#td-modal[data-td-theme="celadon"] .td-board-card{border-left:3px solid var(--td-accent);border-top:1px solid var(--td-line)}',
       '#td-modal[data-td-theme="peach"] .td-board-card{border-radius:28px;border-top-color:var(--td-accent2)}',
       '#td-modal[data-td-theme="bluetears"] .td-board-card{border-top-color:var(--td-accent2)}',
-      '#td-modal[data-td-theme="night"] .td-board-card{background:linear-gradient(180deg,#2f2a25,#28231f 78%);border-color:#554a3a;border-top:2px solid var(--td-gold);box-shadow:0 6px 20px rgba(0,0,0,.4)}',
+      '#td-modal[data-td-theme="night"] .td-board-card{background:linear-gradient(180deg,#423b31,#38322a 78%);border-color:#554a3a;border-top:2px solid var(--td-gold);box-shadow:0 6px 20px rgba(0,0,0,.4)}',
       '#td-modal[data-td-theme="night"] .td-bpod-card{background:#2b2620;border-color:#55483a}',
       '#td-modal[data-td-theme="night"] .td-bpod-col.first .td-bpod-card{background:linear-gradient(180deg,#3d3020,#2b2620 80%);border-color:var(--td-gold)}',
       '#td-modal[data-td-theme="night"] .td-bpod-ghost .td-bpod-card{background:transparent}',
-      '#td-modal[data-td-theme="night"] .td-my-strip{background:#332c24}',
-      '#td-modal[data-td-theme="night"] .td-fold-card{background:#2b2723;border-color:#554a3a}',
-      '#td-modal[data-td-theme="night"] .td-board-entry-card{background:linear-gradient(180deg,#2f2a25,#2b2723)}',
+      '#td-modal[data-td-theme="night"] .td-my-strip{background:#474034}',
+      '#td-modal[data-td-theme="night"] .td-fold-card{background:#3a352c;border-color:#554a3a}',
+      '#td-modal[data-td-theme="night"] .td-board-entry-card{background:linear-gradient(180deg,#423b31,#3a352c)}',
 
       /* v0.2.10 榜单干净列表 + 流畅优先：砍领奖台/虚位/双框/大阴影/整页动画重播 */
       '#td-modal{box-shadow:0 4px 16px rgba(60,45,35,.12)}',
@@ -3061,7 +3151,7 @@
       '#td-modal[data-td-theme="nocturne"]{--td-bg:#fdf3f7;--td-surface:#ffffff;--td-ink:#3d2430;--td-sub:#6f4a5a;--td-line:#ecd3dd;--td-accent:#ad4272;--td-accent2:#e39a63;--td-accent3:#7fb8a4;--td-gold:#c79a3f;--td-chip:#fbe9f0;--td-bar:#efc3d4;--td-track:#f5e3ea;--td-peak-bg:#fff6ef;--td-quote:#9c4a6d;--td-radius:24px;--td-border-style:solid;--td-shadow:0 3px 14px rgba(180,105,140,.08);--td-seg-bg:#f7e7ee;--td-seg-on:#ffffff;--td-deco:#d98bab;--td-font-title:"Noto Serif SC","Songti SC",serif}',
       '#td-modal[data-td-theme="mist"]{--td-bg:#d7e7f3;--td-surface:#ffffff;--td-ink:#10263a;--td-sub:#2b465e;--td-line:#8fb2cb;--td-accent:#2f6da3;--td-accent2:#e58a6d;--td-accent3:#58a88f;--td-gold:#8a7a4a;--td-chip:#dcebf5;--td-bar:#a9c8e0;--td-track:#d7e6f2;--td-peak-bg:#fdeee7;--td-quote:#33566f;--td-radius:20px;--td-border-style:solid;--td-shadow:0 2px 10px rgba(50,90,130,.12);--td-seg-bg:#bcd4e8;--td-seg-on:#ffffff;--td-deco:#4a90c4;--td-font-title:"Noto Serif SC","Songti SC",serif}',
       '#td-modal[data-td-theme="sakura"]{--td-bg:#fbe7ee;--td-surface:#ffffff;--td-ink:#3d1f2a;--td-sub:#6d3549;--td-line:#d99ab2;--td-accent:#b84f78;--td-accent2:#d97b9c;--td-accent3:#5da88c;--td-gold:#b98a4a;--td-chip:#f7dbe4;--td-bar:#eeb9cb;--td-track:#f3d3de;--td-peak-bg:#fdeef3;--td-quote:#8a3f5c;--td-radius:20px;--td-border-style:solid;--td-shadow:0 2px 12px rgba(160,80,115,.14);--td-seg-bg:#f3d3de;--td-seg-on:#ffffff;--td-deco:#d97b9c;--td-font-title:"Noto Serif SC","Songti SC",serif}',
-      '#td-modal[data-td-theme="night"]{--td-bg:#171512;--td-surface:#26221d;--td-ink:#f5ecd9;--td-sub:#d8c6a4;--td-line:#55483a;--td-accent:#c9a86a;--td-accent2:#db8a6d;--td-accent3:#6fae9d;--td-gold:#d9b978;--td-chip:#332c24;--td-bar:#6b5a40;--td-track:#3a332a;--td-peak-bg:#3d3020;--td-quote:#d3bd93;--td-radius:18px;--td-border-style:solid;--td-shadow:0 4px 18px rgba(0,0,0,.35);--td-seg-bg:#332e29;--td-seg-on:#4a4238;--td-deco:#c9a86a;--td-font-title:"Noto Serif SC","Songti SC",serif}',
+      '#td-modal[data-td-theme="night"]{--td-bg:#2c2822;--td-surface:#3a352c;--td-ink:#f5ecd9;--td-sub:#decba9;--td-line:#5f5240;--td-accent:#cda96e;--td-accent2:#dd9276;--td-accent3:#7db8a6;--td-gold:#dcbd7e;--td-chip:#474034;--td-bar:#77664a;--td-track:#474034;--td-peak-bg:#4a3d2a;--td-quote:#dcc69c;--td-radius:18px;--td-border-style:solid;--td-shadow:0 4px 18px rgba(0,0,0,.35);--td-seg-bg:#474034;--td-seg-on:#5d5344;--td-deco:#c9a86a;--td-font-title:"Noto Serif SC","Songti SC",serif}',
       '#td-modal[data-td-theme="celadon"]{--td-bg:#e9eedd;--td-surface:#fffdf4;--td-ink:#22332a;--td-sub:#46584a;--td-line:#b3c29c;--td-accent:#4f8271;--td-accent2:#bb4f3a;--td-accent3:#c99a3f;--td-gold:#a98f57;--td-chip:#e2ead2;--td-bar:#c9dcbc;--td-track:#e6e8d2;--td-peak-bg:#f7e9dc;--td-quote:#546a5b;--td-radius:14px;--td-border-style:solid;--td-shadow:0 2px 12px rgba(90,110,85,.1);--td-seg-bg:#e6e8d2;--td-seg-on:#fdfbf3;--td-deco:#bb4f3a;--td-font-title:"Noto Serif SC","Songti SC","SimSun",serif}',
       '#td-modal[data-td-theme="peach"]{--td-bg:#fff0e2;--td-surface:#ffffff;--td-ink:#3c2a20;--td-sub:#6f5040;--td-line:#eda87e;--td-accent:#3d9b7a;--td-accent2:#e8784f;--td-accent3:#d97b9c;--td-gold:#c9933f;--td-chip:#fde3d2;--td-bar:#f7cdb2;--td-track:#fde6d4;--td-peak-bg:#fff0e2;--td-quote:#a85f3f;--td-radius:24px;--td-border-style:solid;--td-shadow:0 3px 16px rgba(220,140,95,.13);--td-seg-bg:#fde6d4;--td-seg-on:#ffffff;--td-deco:#e8784f;--td-font-title:"Noto Serif SC","Songti SC",serif}',
       '#td-modal[data-td-theme="bluetears"]{--td-bg:#e8efec;--td-surface:#ffffff;--td-ink:#0f2c47;--td-sub:#38546e;--td-line:#b9c8bd;--td-accent:#14507f;--td-accent2:#2e7bab;--td-accent3:#e58a6d;--td-gold:#c9a86a;--td-chip:#d8e5ec;--td-bar:#a9c8de;--td-track:#d8e2da;--td-peak-bg:#fdeee7;--td-quote:#3d6079;--td-radius:16px;--td-border-style:solid;--td-shadow:0 2px 14px rgba(30,60,90,.1);--td-seg-bg:#d8e2da;--td-seg-on:#ffffff;--td-deco:#7fb2d9;--td-font-title:"Noto Serif SC","Songti SC",serif}',
@@ -3154,12 +3244,12 @@
       '#td-char-sheet[data-td-theme=\'magazine\']{--td-bg:#f8f2e7;--td-surface:#fffdf7;--td-ink:#2d2117;--td-sub:#6f5c44;--td-line:#e0d2ba;--td-accent:#33684f;--td-accent2:#c96f4a;--td-accent3:#7aa7c7;--td-gold:#96702f;--td-chip:#efe6d2;--td-bar:#cfe3d8;--td-track:#efe6d2;--td-peak-bg:#fdf1e9;--td-quote:#7d5f47;--td-radius:14px;--td-border-style:solid;--td-shadow:none;--td-seg-bg:#efe6d2;--td-seg-on:#fffdf7;--td-deco:#a97f3f;--td-font-title:"Noto Serif SC","Songti SC",serif}',
       '#td-modal[data-td-theme=\'mint\']{--td-bg:#f0f8f1;--td-surface:#ffffff;--td-ink:#21352b;--td-sub:#4f6d5b;--td-line:#cfe6d8;--td-accent:#22795a;--td-accent2:#d97c33;--td-accent3:#5da88c;--td-gold:#96702f;--td-chip:#e2f2e7;--td-bar:#bfe3cf;--td-track:#e2f2e7;--td-peak-bg:#fdf3e7;--td-quote:#3f6d57;--td-radius:22px;--td-border-style:solid;--td-shadow:none;--td-seg-bg:#e2f2e7;--td-seg-on:#ffffff;--td-deco:#2f9e77;--td-font-title:"Noto Sans SC","PingFang SC",sans-serif}',
       '#td-char-sheet[data-td-theme=\'mint\']{--td-bg:#f0f8f1;--td-surface:#ffffff;--td-ink:#21352b;--td-sub:#4f6d5b;--td-line:#cfe6d8;--td-accent:#22795a;--td-accent2:#d97c33;--td-accent3:#5da88c;--td-gold:#96702f;--td-chip:#e2f2e7;--td-bar:#bfe3cf;--td-track:#e2f2e7;--td-peak-bg:#fdf3e7;--td-quote:#3f6d57;--td-radius:22px;--td-border-style:solid;--td-shadow:none;--td-seg-bg:#e2f2e7;--td-seg-on:#ffffff;--td-deco:#2f9e77;--td-font-title:"Noto Sans SC","PingFang SC",sans-serif}',
-      '#td-modal[data-td-theme=\'tavernnight\']{--td-bg:#211913;--td-surface:#2c221a;--td-ink:#f8ecd4;--td-sub:#d8c3a2;--td-line:#4f3e2f;--td-accent:#d9a45b;--td-accent2:#e09a72;--td-accent3:#8fc7ae;--td-gold:#e6c078;--td-chip:#3a2c20;--td-bar:#6b5233;--td-track:#3a2c20;--td-peak-bg:#3d2c1c;--td-quote:#e8d5ae;--td-radius:18px;--td-border-style:solid;--td-shadow:none;--td-seg-bg:#3a2c20;--td-seg-on:#54402c;--td-deco:#d9a45b;--td-font-title:"Noto Serif SC","Songti SC",serif}',
-      '#td-char-sheet[data-td-theme=\'tavernnight\']{--td-bg:#211913;--td-surface:#2c221a;--td-ink:#f8ecd4;--td-sub:#d8c3a2;--td-line:#4f3e2f;--td-accent:#d9a45b;--td-accent2:#e09a72;--td-accent3:#8fc7ae;--td-gold:#e6c078;--td-chip:#3a2c20;--td-bar:#6b5233;--td-track:#3a2c20;--td-peak-bg:#3d2c1c;--td-quote:#e8d5ae;--td-radius:18px;--td-border-style:solid;--td-shadow:none;--td-seg-bg:#3a2c20;--td-seg-on:#54402c;--td-deco:#d9a45b;--td-font-title:"Noto Serif SC","Songti SC",serif}',
-      '#td-modal[data-td-theme=\'moonblue\']{--td-bg:#14213c;--td-surface:#1c2a47;--td-ink:#f0f5ff;--td-sub:#bccde9;--td-line:#354c73;--td-accent:#86b6e8;--td-accent2:#a8c8ef;--td-accent3:#8fd0c2;--td-gold:#dec27e;--td-chip:#24365a;--td-bar:#3d5a8c;--td-track:#24365a;--td-peak-bg:#24365a;--td-quote:#c9d9f2;--td-radius:18px;--td-border-style:solid;--td-shadow:none;--td-seg-bg:#24365a;--td-seg-on:#354c73;--td-deco:#86b6e8;--td-font-title:"Noto Serif SC","Songti SC",serif}',
-      '#td-char-sheet[data-td-theme=\'moonblue\']{--td-bg:#14213c;--td-surface:#1c2a47;--td-ink:#f0f5ff;--td-sub:#bccde9;--td-line:#354c73;--td-accent:#86b6e8;--td-accent2:#a8c8ef;--td-accent3:#8fd0c2;--td-gold:#dec27e;--td-chip:#24365a;--td-bar:#3d5a8c;--td-track:#24365a;--td-peak-bg:#24365a;--td-quote:#c9d9f2;--td-radius:18px;--td-border-style:solid;--td-shadow:none;--td-seg-bg:#24365a;--td-seg-on:#354c73;--td-deco:#86b6e8;--td-font-title:"Noto Serif SC","Songti SC",serif}',
-      '#td-modal[data-td-theme=\'neon\']{--td-bg:#251536;--td-surface:#2f1e45;--td-ink:#fdf0ff;--td-sub:#dec0ec;--td-line:#50356e;--td-accent:#ec83cb;--td-accent2:#9d8cff;--td-accent3:#7fe0d4;--td-gold:#f2c14e;--td-chip:#3c2657;--td-bar:#5c3d82;--td-track:#3c2657;--td-peak-bg:#3c2657;--td-quote:#eecdf5;--td-radius:20px;--td-border-style:solid;--td-shadow:none;--td-seg-bg:#3c2657;--td-seg-on:#50356e;--td-deco:#ec83cb;--td-font-title:"Noto Sans SC","PingFang SC",sans-serif}',
-      '#td-char-sheet[data-td-theme=\'neon\']{--td-bg:#251536;--td-surface:#2f1e45;--td-ink:#fdf0ff;--td-sub:#dec0ec;--td-line:#50356e;--td-accent:#ec83cb;--td-accent2:#9d8cff;--td-accent3:#7fe0d4;--td-gold:#f2c14e;--td-chip:#3c2657;--td-bar:#5c3d82;--td-track:#3c2657;--td-peak-bg:#3c2657;--td-quote:#eecdf5;--td-radius:20px;--td-border-style:solid;--td-shadow:none;--td-seg-bg:#3c2657;--td-seg-on:#50356e;--td-deco:#ec83cb;--td-font-title:"Noto Sans SC","PingFang SC",sans-serif}',
+      '#td-modal[data-td-theme=\'tavernnight\']{--td-bg:#2e241b;--td-surface:#3b2f23;--td-ink:#f7ead2;--td-sub:#e2cba8;--td-line:#5f4a36;--td-accent:#d9a45b;--td-accent2:#e0a37e;--td-accent3:#93c9b2;--td-gold:#e6c078;--td-chip:#473827;--td-bar:#7a5f3a;--td-track:#473827;--td-peak-bg:#4a3823;--td-quote:#ecd9b2;--td-radius:18px;--td-border-style:solid;--td-shadow:none;--td-seg-bg:#473827;--td-seg-on:#63503a;--td-deco:#d9a45b;--td-font-title:"Noto Serif SC","Songti SC",serif}',
+      '#td-char-sheet[data-td-theme=\'tavernnight\']{--td-bg:#2e241b;--td-surface:#3b2f23;--td-ink:#f7ead2;--td-sub:#e2cba8;--td-line:#5f4a36;--td-accent:#d9a45b;--td-accent2:#e0a37e;--td-accent3:#93c9b2;--td-gold:#e6c078;--td-chip:#473827;--td-bar:#7a5f3a;--td-track:#473827;--td-peak-bg:#4a3823;--td-quote:#ecd9b2;--td-radius:18px;--td-border-style:solid;--td-shadow:none;--td-seg-bg:#473827;--td-seg-on:#63503a;--td-deco:#d9a45b;--td-font-title:"Noto Serif SC","Songti SC",serif}',
+      '#td-modal[data-td-theme=\'moonblue\']{--td-bg:#263650;--td-surface:#31466a;--td-ink:#eef3ff;--td-sub:#cbdaf3;--td-line:#4c6591;--td-accent:#93bde9;--td-accent2:#b0cdef;--td-accent3:#97d4c6;--td-gold:#e2c887;--td-chip:#3a527c;--td-bar:#52719f;--td-track:#3a527c;--td-peak-bg:#3a527c;--td-quote:#d3e1f5;--td-radius:18px;--td-border-style:solid;--td-shadow:none;--td-seg-bg:#3a527c;--td-seg-on:#4c6591;--td-deco:#86b6e8;--td-font-title:"Noto Serif SC","Songti SC",serif}',
+      '#td-char-sheet[data-td-theme=\'moonblue\']{--td-bg:#263650;--td-surface:#31466a;--td-ink:#eef3ff;--td-sub:#cbdaf3;--td-line:#4c6591;--td-accent:#93bde9;--td-accent2:#b0cdef;--td-accent3:#97d4c6;--td-gold:#e2c887;--td-chip:#3a527c;--td-bar:#52719f;--td-track:#3a527c;--td-peak-bg:#3a527c;--td-quote:#d3e1f5;--td-radius:18px;--td-border-style:solid;--td-shadow:none;--td-seg-bg:#3a527c;--td-seg-on:#4c6591;--td-deco:#86b6e8;--td-font-title:"Noto Serif SC","Songti SC",serif}',
+      '#td-modal[data-td-theme=\'neon\']{--td-bg:#37264e;--td-surface:#44315e;--td-ink:#fbeeff;--td-sub:#e7cff2;--td-line:#684a8a;--td-accent:#e58ac6;--td-accent2:#a894e8;--td-accent3:#8ad8cc;--td-gold:#eec25e;--td-chip:#503a6e;--td-bar:#6f4f94;--td-track:#503a6e;--td-peak-bg:#503a6e;--td-quote:#f0d4f7;--td-radius:20px;--td-border-style:solid;--td-shadow:none;--td-seg-bg:#503a6e;--td-seg-on:#684a8a;--td-deco:#ec83cb;--td-font-title:"Noto Sans SC","PingFang SC",sans-serif}',
+      '#td-char-sheet[data-td-theme=\'neon\']{--td-bg:#37264e;--td-surface:#44315e;--td-ink:#fbeeff;--td-sub:#e7cff2;--td-line:#684a8a;--td-accent:#e58ac6;--td-accent2:#a894e8;--td-accent3:#8ad8cc;--td-gold:#eec25e;--td-chip:#503a6e;--td-bar:#6f4f94;--td-track:#503a6e;--td-peak-bg:#503a6e;--td-quote:#f0d4f7;--td-radius:20px;--td-border-style:solid;--td-shadow:none;--td-seg-bg:#503a6e;--td-seg-on:#684a8a;--td-deco:#ec83cb;--td-font-title:"Noto Sans SC","PingFang SC",sans-serif}',
     ].join('\n');
     return themeCssCache;
   }
@@ -3595,6 +3685,10 @@
     var weekMinutes = sumDays(rangeBounds('week', now).start, now);
     var monthMinutes = sumDays(rangeBounds('month', now).start, now);
     var totalMinutes = derivedCache.allMinutes;
+    var snapPk = loadSnapshot();
+    if (snapPk && snapPk.allMinutes > totalMinutes && (scanState.running || Object.keys(cache.pending || {}).length)) {
+      totalMinutes = snapPk.allMinutes; // 扫描中途不上报/不显示被冲小的累计
+    }
     var topName = derivedCache.topName;
     var pk = loadPk();
     var data = {
@@ -3633,6 +3727,31 @@
     pkAutoState.boardCache = {}; pkAutoState.boardChampionCache = {}; pkAutoState.boardFetchedAt = {};
     pkAutoState.lastManualRefresh = 0; pkAutoState.refreshing = false; pkAutoState.boardLoading = false;
   }
+  var BOARD_CACHE_KEY = 'tavern_daily_board_v1';
+  function persistBoardCache() {
+    try {
+      hostWin.localStorage.setItem(BOARD_CACHE_KEY, JSON.stringify({
+        cache: pkAutoState.boardCache, champ: pkAutoState.boardChampionCache, at: pkAutoState.boardFetchedAt
+      }));
+    } catch (e) {}
+  }
+  function restoreBoardCache() {
+    try {
+      var raw = hostWin.localStorage.getItem(BOARD_CACHE_KEY);
+      if (!raw) return;
+      var d = JSON.parse(raw);
+      if (d && d.cache) {
+        pkAutoState.boardCache = d.cache || {};
+        pkAutoState.boardChampionCache = d.champ || {};
+        pkAutoState.boardFetchedAt = d.at || {};
+        var r = pkAutoState.boardRange;
+        if (pkAutoState.boardCache[r]) {
+          pkAutoState.boardRows = pkAutoState.boardCache[r];
+          pkAutoState.boardChampion = pkAutoState.boardChampionCache[r] || null;
+        }
+      }
+    } catch (e) {}
+  }
   function pkFetch(url, opts) {
     var ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
     var timer = ctrl ? setTimeout(function () { try { ctrl.abort(); } catch (e) {} }, 10000) : null;
@@ -3645,7 +3764,7 @@
       if (timer) clearTimeout(timer);
       if (e && (e.name === 'AbortError' || /abort/i.test(e.message || ''))) throw new Error('请求超时（10 秒没响应），网络可能不通');
       // TypeError: Failed to fetch 常见于 CSP/跨域拦截，日志里写清类型方便排查
-      log('PK 请求失败类型：' + (e && e.name ? e.name : 'Error') + ' / ' + (e && e.message ? e.message : '未知'));
+      if (!o.quiet) log('PK 请求失败类型：' + (e && e.name ? e.name : 'Error') + ' / ' + (e && e.message ? e.message : '未知'));
       throw new Error('网络连不上服务器（' + (e && e.name ? e.name + ': ' : '') + (e && e.message ? e.message : '未知错误') + '，可能是酒馆 CSP 拦截了外部请求）');
     });
   }
@@ -3693,9 +3812,17 @@
       return Promise.resolve(pkAutoState.boardRows);
     }
     var url = pkServerBase() + '/board?range=' + range + '&date=' + dateKey(Date.now());
-    log('拉取排行榜：' + url);
+    log('拉取排行榜：' + range + ' 榜');
     pkAutoState.boardLoading = true;
-    return pkFetch(url).then(function (r) {
+    // 拉不到自动退避重试2次（网络抖动常见），日志只记最后结果不刷屏
+    function tryFetch(attempt) {
+      return pkFetch(url, { quiet: attempt < 2 }).catch(function (e) {
+        if (attempt >= 2) throw e;
+        return new Promise(function (r) { setTimeout(r, attempt === 0 ? 800 : 2000); })
+          .then(function () { return tryFetch(attempt + 1); });
+      });
+    }
+    return tryFetch(0).then(function (r) {
       if (!r.ok) return pkHttpError(r);
       return r.json();
     }).then(function (d) {
@@ -3721,6 +3848,7 @@
       pkAutoState.boardChampionCache[range] = champ;
       pkAutoState.boardFetchedAt[range] = Date.now();
       pkAutoState.boardError = '';
+      persistBoardCache(); // 存下来，下次打开/拉不到时先显示上次排名
       log('排行榜拉取成功：' + range + ' 榜 ' + pkAutoState.boardRows.length + ' 人');
       return pkAutoState.boardRows;
     }).catch(function (e) {
@@ -4881,14 +5009,20 @@
             '<button class="td-btn" data-td-action="goto-settings">去设置</button></div>';
         }
       }
+      var scanSig = [scanState.running ? 1 : 0, scanState.error ? 1 : 0, scanState.showCard ? 1 : 0,
+        Object.keys(cache.pending || {}).length ? 1 : 0, ui.page].join('|');
       var fullHtml = scanProgressHtml() + '<div class="td-page-anim">' + html + '</div>';
-      // 内容没变不重写 DOM（图片不重解码、滚动不抖）；正在输入时后台重渲染不抢焦点/清输入
+      // 页面内容没变（只是扫描进度在走）不重写 DOM：图片不重解码、不闪屏、滚动不抖
       var ae = doc.activeElement;
       var typing = ae && body.contains(ae) && (ae.tagName === 'INPUT' || ae.tagName === 'TEXTAREA');
-      if (fullHtml === body._lastHtml) { syncNav(); return; }
+      if (html === body._lastPageHtml && scanSig === body._lastScanSig && !ui._forceRender) {
+        updateScanUi(); syncNav(); return;
+      }
       if (typing && !ui._forceRender) { syncNav(); return; }
       ui._forceRender = false;
       body._lastHtml = fullHtml;
+      body._lastPageHtml = html;
+      body._lastScanSig = scanSig;
       body.innerHTML = fullHtml;
       startCountUp();
       if (ui.page === 'board' && settings.pkAuto && pkServerBase() &&
@@ -4907,40 +5041,46 @@
     ensureEmergencyClose();
     syncNav();
   }
-  function scanText() {
-    if (scanState.error) return scanState.error;
-    if (scanState.phase === 'discovering') return '正在更新最近的聊天记录…';
-    if (scanState.phase === 'backfill' || scanState.backfill) {
-      return '后台补全聊天记录 ' + scanState.done + '/' + scanState.total + ' 条线';
-    }
-    if (scanState.total > 0) {
-      return '正在更新最近的聊天记录 ' + scanState.done + '/' + scanState.total +
-        (scanState.route === '逐卡列表回退' ? ' 张卡' : ' 条线') +
-        (scanState.found ? '（共发现 ' + scanState.found + ' 条，没变的 ' + scanState.unchanged + ' 条已跳过，跳过=指纹相同没变化不用重读）' : '');
-    }
-    return '正在更新最近的聊天记录…';
+  // 统一进度口径：只有一个百分比 = 已处理线 / 发现的线。没变的直接跳过也算处理完。
+  function scanProcessed() {
+    return (scanState.unchanged || 0) + (scanState.readOk || 0) + (scanState.readFail || 0) +
+      (scanState.deferred || 0) + (scanState.branchDup || 0);
   }
   function scanPct() {
-    if (scanState.total > 0) return Math.min(100, Math.round(scanState.done / scanState.total * 100));
-    var bp = backfillProgress();
-    return bp.total ? Math.round(bp.done / bp.total * 100) : 0;
+    if (scanState.phase === 'discovering' || !scanState.found) return -1; // 还没数清，不显示假百分比
+    var pct = Math.round(Math.min(scanProcessed(), scanState.found) / scanState.found * 100);
+    return scanState.running ? Math.min(99, pct) : Math.min(100, pct);
   }
-  // 还没数清要扫多少时不显示 0/0、0%（看着像卡死）；数清了才给真实计数
+  function scanText() {
+    if (scanState.error) return scanState.error;
+    if (scanState.phase === 'discovering') return '正在找最近聊过的卡…';
+    if (scanState.found > 0) {
+      return '正在更新聊天记录：已处理 ' + Math.min(scanProcessed(), scanState.found) + '/' + scanState.found +
+        ' 条线（没变的 ' + scanState.unchanged + ' 条直接跳过，不用重读）';
+    }
+    return '正在更新聊天记录…';
+  }
   function scanCountText() {
-    if (!scanState.total) return '正在找最近聊过的卡，找到就显示扫到第几条';
-    return '已处理 ' + scanState.done + '/' + scanState.total + ' · ' + scanPct() + '%';
+    var pct = scanPct();
+    if (pct < 0) return '正在找最近聊过的卡，找到就显示进度';
+    return '已处理 ' + Math.min(scanProcessed(), scanState.found) + '/' + scanState.found + ' 条线 · ' + pct + '%';
   }
   function topProgressHtml() {
     if (!scanState.running && !backfillProgress().pending) return '';
-    var pct = scanPct();
+    var pct = Math.max(0, scanPct());
     return '<div class="td-top-progress" id="td-top-progress"><div class="td-top-progress-fill" id="td-top-progress-fill" style="width:' + pct + '%"></div></div>';
   }
-  function updateScanUi() {
-    var pct = scanPct();
+  var lastScanUiAt = 0;
+  function updateScanUi(force) {
+    var nowUi = Date.now();
+    if (!force && scanState.running && nowUi - lastScanUiAt < 1000) return; // 最多1秒刷一次
+    lastScanUiAt = nowUi;
+    perfState.scanUiUpdates = (perfState.scanUiUpdates || 0) + 1;
+    var pct = Math.max(0, scanPct());
     var fill = doc.getElementById('td-top-progress-fill');
     if (fill) fill.style.transform = 'scaleX(' + (pct / 100) + ')';
     var pctEl = doc.getElementById('td-scan-pct');
-    if (pctEl) pctEl.textContent = scanState.total ? pct + '%' : '…';
+    if (pctEl) pctEl.textContent = scanPct() >= 0 ? pct + '%' : '…';
     var txtEl = doc.getElementById('td-scan-text');
     if (txtEl && scanState.running) txtEl.textContent = scanText();
     var barEl = doc.getElementById('td-scan-bar');
@@ -4948,7 +5088,7 @@
     var slogEl = doc.getElementById('td-scan-log');
     if (slogEl) slogEl.textContent = logLines.slice(-5).join('\n');
     var countsEl = doc.getElementById('td-scan-counts');
-    if (countsEl) countsEl.textContent = '发现 ' + scanState.found + ' 条 · 没变跳过 ' + scanState.unchanged + ' 条 · 已读取 ' + scanState.readOk + ' 条';
+    if (countsEl) countsEl.textContent = '发现 ' + scanState.found + ' 条线 · 没变的跳过 ' + scanState.unchanged + ' 条 · 已读 ' + scanState.readOk + ' 条';
     var cntEl = doc.getElementById('td-scan-count');
     if (cntEl) cntEl.textContent = scanCountText();
     var fg = doc.getElementById('td-scan-ring');
@@ -4972,7 +5112,7 @@
   function scanProgressHtml() {
     var bp = backfillProgress();
     var backfillLine = bp.pending
-      ? '<div class="td-sub" id="td-backfill-progress">补全进度：已补全 ' + bp.done + '/' + bp.total + ' 条线，还差 ' + bp.pending + ' 条，空闲时后台慢慢补。</div>'
+      ? '<div class="td-sub" id="td-backfill-progress">还有 ' + bp.pending + ' 条旧线在后台慢慢补，补完数据自动更新，先看已有数据就行。</div>'
       : '';
     if (scanState.error) {
       if (scanState.silent && !scanState.showCard) {
@@ -4986,11 +5126,10 @@
       '<span class="td-progress-track td-scan-track" style="flex:1;min-width:60px"><span class="td-progress-fill" id="td-backfill-top-bar" style="display:block;width:' + (bp.total ? Math.round(bp.done / bp.total * 100) : 100) + '%"></span></span></div>' : '';
     if (scanState.silent || !scanState.showCard) {
       return topProgressHtml() + '<div class="td-scan-mini" id="td-scan-mini"><span id="td-scan-text">' + esc(scanText()) + '</span>' +
-        '<span class="td-progress-track td-scan-track' + (scanState.total ? '' : ' td-scan-indeterminate') + '" style="flex:1;min-width:60px"><span class="td-progress-fill" id="td-scan-bar" style="display:block;width:' + scanPct() + '%"></span></span>' +
-        '<span id="td-scan-count">' + esc(scanCountText()) + '</span>' +
-        (bp.pending ? '<span id="td-backfill-progress">补全 ' + bp.done + '/' + bp.total + ' · ' + (bp.total ? Math.round(bp.done / bp.total * 100) : 100) + '%</span>' : '') + '</div>';
+        '<span class="td-progress-track td-scan-track' + (scanPct() >= 0 ? '' : ' td-scan-indeterminate') + '" style="flex:1;min-width:60px"><span class="td-progress-fill" id="td-scan-bar" style="display:block;width:' + Math.max(0, scanPct()) + '%"></span></span>' +
+        '<span id="td-scan-count">' + esc(scanCountText()) + '</span></div>';
     }
-    var pct = scanState.total ? Math.round(scanState.done / scanState.total * 100) : 0;
+    var pct = Math.max(0, scanPct());
     var circ = 2 * Math.PI * 26;
     var off = circ * (1 - pct / 100);
     return topProgressHtml() + '<div class="td-progress"><div class="td-ring-wrap">' +
@@ -4998,12 +5137,12 @@
       '<svg class="td-ring" width="64" height="64" viewBox="0 0 64 64">' +
       '<circle class="td-ring-bg" cx="32" cy="32" r="26"></circle>' +
       '<circle class="td-ring-fg" id="td-scan-ring" cx="32" cy="32" r="26" stroke-dasharray="' + circ.toFixed(1) + '" stroke-dashoffset="' + off.toFixed(1) + '"></circle></svg>' +
-      '<span id="td-scan-pct" style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-weight:700;font-size:15px">' + (scanState.total ? pct + '%' : '…') + '</span></span>' +
+      '<span id="td-scan-pct" style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-weight:700;font-size:15px">' + (scanPct() >= 0 ? pct + '%' : '…') + '</span></span>' +
       '<span style="flex:1;min-width:0"><div id="td-scan-text">' + esc(scanText()) + '</div>' +
-      '<div class="td-progress-track td-scan-track' + (scanState.total ? '' : ' td-scan-indeterminate') + '"><div class="td-progress-fill" id="td-scan-bar" style="width:' + pct + '%"></div></div>' +
+      '<div class="td-progress-track td-scan-track' + (scanPct() >= 0 ? '' : ' td-scan-indeterminate') + '"><div class="td-progress-fill" id="td-scan-bar" style="width:' + pct + '%"></div></div>' +
       '<div class="td-sub" id="td-scan-count">' + esc(scanCountText()) + '</div>' +
-      '<div class="td-sub" id="td-scan-counts">发现 ' + scanState.found + ' 条 · 没变跳过 ' + scanState.unchanged + ' 条 · 已读取 ' + scanState.readOk + ' 条</div>' +
-      '<div class="td-sub">已更新 ' + scanState.lines + ' 条线，扫过的都存好了，中途停下也没事。' +
+      '<div class="td-sub" id="td-scan-counts">发现 ' + scanState.found + ' 条线 · 没变的跳过 ' + scanState.unchanged + ' 条 · 已读 ' + scanState.readOk + ' 条</div>' +
+      '<div class="td-sub">扫过的都存好了，中途停下也没事；没扫完前页面先显示上次完整数据。' +
       (scanState.firstScan ? '第一次扫会慢一点，扫完存好以后秒开。' : '') + '</div>' +
       backfillLine +
       '<div class="td-log" id="td-scan-log" style="margin-top:10px;max-height:96px">' + esc(logLines.slice(-5).join('\n')) + '</div>' +
@@ -5062,7 +5201,7 @@
     overlay.addEventListener('dblclick', function (e) { if (e.target === overlay) forceClosePanel(); });
     overlay.addEventListener('click', onPanelClick, true);
     backfillPaused = false;
-    maybeScan({ force: true, silent: false, showCard: true }); // 一进去先扫描聊天记录，卡片可见，扫完自动收起
+    maybeScan({ force: true }); // 有缓存就静默增量更新（顶部小进度），第一次扫才出大卡片，不闪屏
     maybeBackfillPending(); // 待补线后台补全（扫描中会排队）
     renderBody();
     checkUpdate(false); // 榜单只在打开「榜单」页时拉，不在打开面板时拉
@@ -5456,9 +5595,14 @@
     if (srcset) img.setAttribute('srcset', srcset);
     if (orig) img.setAttribute('src', orig);
   }
+  function hdInOwnPanel(node) {
+    try { return !!(node && node.closest && node.closest('#td-overlay,#td-char-sheet,#td-emergency-close')); }
+    catch (e) { return false; }
+  }
   function hdProcessBatch() {
     hdScheduled = false;
     if (destroyed || settings.hdImages === false) { hdQueue = []; return; }
+    if (ui.open) { setTimeout(hdSchedule, 800); return; } // 面板开着时酒馆在后面，先不换图抢主线程
     var batch = hdQueue.splice(0, 60); // 分批处理，聊天滚动不被拖住
     batch.forEach(function (img) {
       if (hdQueued) hdQueued.delete(img);
@@ -5479,7 +5623,7 @@
     hdSchedule();
   }
   function hdScanRoot(root) {
-    if (!root) return;
+    if (!root || hdInOwnPanel(root)) return; // 自家面板渲染不触发高清扫描
     if (root.tagName === 'IMG') hdEnqueue(root);
     if (root.querySelectorAll) {
       var imgs = root.querySelectorAll('img[src*="/thumbnail?"]');
@@ -5492,13 +5636,17 @@
     hdObserver = new hostWin.MutationObserver(function (muts) {
       for (var i = 0; i < muts.length; i++) {
         var mu = muts[i];
+        if (hdInOwnPanel(mu.target)) continue; // 自家面板内的变化一概不管
         if (mu.type === 'attributes') {
           var img = mu.target;
           var src = img.getAttribute ? (img.getAttribute('src') || '') : '';
           if (img.dataset && img.dataset.tdHd && hdOriginalUrl(src) && src !== img.dataset.tdHdOrig) {
-            // 宿主把这张图换成了别的缩略图：清标记重新判断
+            // 别的插件把图换回缩略图：来回换超过2次就停手，免得互相打架闪屏
+            var flips = (Number(img.dataset.tdHdFlips) || 0) + 1;
+            img.dataset.tdHdFlips = String(flips);
             delete img.dataset.tdHd; delete img.dataset.tdHdOrig; delete img.dataset.tdHdSrcset;
-            hdEnqueue(img);
+            if (flips >= 2) { img.dataset.tdHdFailed = '1'; img.dataset.tdHdFailedSrc = src; }
+            else hdEnqueue(img);
           } else if (img.dataset && img.dataset.tdHdFailed && src && src !== img.dataset.tdHdFailedSrc && hdOriginalUrl(src)) {
             delete img.dataset.tdHdFailed; delete img.dataset.tdHdFailedSrc;
             hdEnqueue(img);
@@ -5533,6 +5681,7 @@
   }, 8000);
   timers.push(patrol);
   ensureEntry();
+  try { restoreBoardCache(); } catch (e) {} // 上次榜单先备好，拉不到也有排名看
   try { hdStart(); } catch (e) {} // 全酒馆图片高清默认开，设置里可关
   // 加载后自动后台补全：不用打开面板，酒馆开着就低并发慢慢补，进度存缓存
   var autoBackfillStarted = false;
@@ -5584,7 +5733,7 @@
       getLog: function () { return logLines.slice(); },
       estimateGenres: estimateGenres, gachaTagsFor: gachaTagsFor, gachaInfoFor: gachaInfoFor,
       normalizeModel: normalizeModel, extractModel: extractModel, extractModelDetail: extractModelDetail, cleanModelName: cleanModelName, computeSleep: computeSleep, computeModels: computeModels,
-      parseListResponse2: parseListResponse, computeRankTier: computeRankTier, encodePk: encodePk, decodePk: decodePk, pkLeaderboard: pkLeaderboard, pkReportPayload: pkReportPayload, renderPkBoardRows: renderPkBoardRows, renderMemory: renderMemory, tierLadderHtml: tierLadderHtml, renderPk: renderPk, recalculateAllTimes: recalculateAllTimes, getRecalcState: function () { return recalcState; }, kwWeight: kwWeight, renamePk: renamePk, addPkAlias: addPkAlias, playerFp: playerFp, renderBoardPage: renderBoardPage, consentCardHtml: consentCardHtml, pkJoined: pkJoined, joinPk: joinPk, exitPk: exitPk, removePkRow: removePkRow, openCharDetail: openCharDetail, closeCharDetail: closeCharDetail, goChatWithChar: goChatWithChar, boardAvatar: boardAvatar, avatarImg: avatarImg, hdOriginalUrl: hdOriginalUrl, hdShouldSwap: hdShouldSwap, hdSwap: hdSwap, hdRestore: hdRestore, hdSetEnabled: hdSetEnabled, hdScanRoot: hdScanRoot, getHdState: function () { return { observing: !!hdObserver, swapped: hdSwapped, queued: hdQueue.length }; }, THEMES: THEMES, renderBoardEntry: renderBoardEntry, renderReview: renderReview, renderRank: renderRank, renderOverview: renderOverview, scanCountText: scanCountText, DEFAULT_PK_SERVER: DEFAULT_PK_SERVER, loadPk: loadPk, reportPkAuto: reportPkAuto, fetchPkBoard: fetchPkBoard, getPkAutoState: function () { return pkAutoState; }, resetPkAutoThrottle: resetPkAutoThrottle, shapeFingerprint: shapeFingerprint, availableYears: availableYears, rangeBounds: rangeBounds,
+      parseListResponse2: parseListResponse, computeRankTier: computeRankTier, encodePk: encodePk, decodePk: decodePk, pkLeaderboard: pkLeaderboard, pkReportPayload: pkReportPayload, renderPkBoardRows: renderPkBoardRows, renderMemory: renderMemory, tierLadderHtml: tierLadderHtml, renderPk: renderPk, recalculateAllTimes: recalculateAllTimes, getRecalcState: function () { return recalcState; }, kwWeight: kwWeight, renamePk: renamePk, addPkAlias: addPkAlias, playerFp: playerFp, renderBoardPage: renderBoardPage, consentCardHtml: consentCardHtml, pkJoined: pkJoined, joinPk: joinPk, exitPk: exitPk, removePkRow: removePkRow, openCharDetail: openCharDetail, closeCharDetail: closeCharDetail, goChatWithChar: goChatWithChar, boardAvatar: boardAvatar, avatarImg: avatarImg, hdOriginalUrl: hdOriginalUrl, hdShouldSwap: hdShouldSwap, hdSwap: hdSwap, hdRestore: hdRestore, hdSetEnabled: hdSetEnabled, hdScanRoot: hdScanRoot, getHdState: function () { return { observing: !!hdObserver, swapped: hdSwapped, queued: hdQueue.length }; }, THEMES: THEMES, renderBoardEntry: renderBoardEntry, renderReview: renderReview, renderRank: renderRank, renderOverview: renderOverview, scanCountText: scanCountText, scanPct: scanPct, scanProcessed: scanProcessed, updateScanUi: updateScanUi, loadSnapshot: loadSnapshot, saveSnapshot: saveSnapshot, freezeStats: freezeStats, unfreezeStats: unfreezeStats, getFrozenStats: function () { return frozenStats; }, persistBoardCache: persistBoardCache, restoreBoardCache: restoreBoardCache, hdInOwnPanel: hdInOwnPanel, DEFAULT_PK_SERVER: DEFAULT_PK_SERVER, loadPk: loadPk, reportPkAuto: reportPkAuto, fetchPkBoard: fetchPkBoard, getPkAutoState: function () { return pkAutoState; }, resetPkAutoThrottle: resetPkAutoThrottle, shapeFingerprint: shapeFingerprint, availableYears: availableYears, rangeBounds: rangeBounds,
       readGachaSummaries: readGachaSummaries, nameFragments: nameFragments, isBadKeyword: isBadKeyword,
       gachaDiagText: gachaDiagText, getGachaDiag: function () { return gachaCache.diag; },
       cacheReady: cacheReady, getCacheStore: function () { return cacheStore; },
