@@ -1,7 +1,7 @@
 /* 酒馆日报加载头：优先用「单独更新」缓存下来的更新版本，
  * 缓存比本体旧就丢弃；本体代码在下面，缓存版更新时本体会自停让位。 */
 (function () {
-  var EMBEDDED = '0.4.1';
+  var EMBEDDED = '0.4.2';
   function verCmp(a, b) {
     var x = String(a).split('.').map(Number), y = String(b).split('.').map(Number);
     for (var i = 0; i < 3; i++) { if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) - (y[i] || 0); }
@@ -25,7 +25,7 @@
   } catch (e) {}
 })();
 
-/* 酒馆日报 v0.4.1
+/* 酒馆日报 v0.4.2
  * 像年度总结一样看自己在酒馆的日子：几点在聊、和哪张卡聊、聊了多久、
  * 推进了几条剧情线、关键词、题材占比、称号。
  * 日/周/月/年四档，八套美化主题。
@@ -35,14 +35,14 @@
  */
 (function () {
   'use strict';
-  var VERSION = '0.4.1';
+  var VERSION = '0.4.2';
   var DEFAULT_PK_SERVER = 'https://tavern-pk.mary123456abcat.workers.dev'; // 官方榜（公开地址）
   var SUMMARY_SCHEMA = 4; // 摘要结构版本：升级不触发全量补扫，缺字段用默认值
   var SCAN_FETCH_LIMIT = 300; // 首次/补扫单次最多拉全文条数，防 1643 条线卡死
   var SCAN_RECENT_DAYS = 90; // 常规扫描只拉近 90 天有活动的线全文
   var BACKFILL_BATCH = 150; // 待补线后台每批上限，空闲分批补完不卡
   var BACKFILL_FAIL_MAX = 2; // 同一条线连续读失败这么多次就先跳过，不堵后面的线
-  var CHANGELOG = 'v0.4.1：点封面详情骨架明明开了却看不见——详情层提到最高层，打开后用屏幕中心真命中检测，被面板压住就自动挂进面板最顶层再检，诊断会写命中了谁。';
+  var CHANGELOG = 'v0.4.2：人物详情放弃浮层，改成面板内页面——点封面直接在面板里翻到详情页（大图/关键词/上次聊到哪里），顶部返回键回原来的页和周期，不再有层级被压住的问题。';
   var REPO = '1066952783-coder/SillyTavern-Tavern-Daily';
   var SETTINGS_KEY = 'tavern_daily_settings_v1';
   var CACHE_KEY = 'tavern_daily_cache_v2';
@@ -3325,7 +3325,9 @@
       '.td-consent-btns .td-btn{flex:1;min-width:140px;padding:12px 10px;font-size:14.5px;font-weight:700}',
       '.td-join-strip{display:flex;align-items:center;gap:10px;margin-top:12px;padding:12px 14px;border-radius:16px;background:var(--td-chip);font-size:13.5px}',
       '.td-join-strip span{flex:1;min-width:0;line-height:1.6}',
-      '#td-char-sheet{--td-bg:#fff6f9;--td-surface:#ffffff;--td-ink:#402631;--td-sub:#7d5566;--td-line:#f0d7e1;--td-accent:#ad4272;--td-accent2:#e39a63;--td-gold:#a87c28;--td-chip:#fbe9f0;--td-radius:22px;--td-font-title:"Noto Serif SC","Songti SC",serif;position:fixed;inset:0;z-index:2147483647;display:flex;align-items:flex-end;justify-content:center;background:rgba(40,28,22,.45);box-sizing:border-box}',
+      '.td-detail-page{color:var(--td-ink)}',
+      '.td-detail-back{margin:2px 0 10px;padding:8px 16px;font-size:14px;font-weight:700;border-radius:999px;border:1px solid var(--td-line);background:var(--td-surface);color:var(--td-ink);cursor:pointer;font-family:inherit;touch-action:manipulation}',
+      '.td-detail-page .td-sheet-hero{margin:0 -18px}',
       '.td-sheet-card{width:100%;max-width:520px;max-height:calc(100vh - 40px);overflow-y:auto;background:var(--td-bg);color:var(--td-ink);border-radius:24px 24px 0 0;padding:18px 18px 26px;box-sizing:border-box;font-family:\'Noto Sans SC\',\'PingFang SC\',\'Microsoft YaHei\',sans-serif;line-height:1.6;font-size:15px}',
       '.td-sheet-card *{box-sizing:border-box}',
       '.td-sheet-head{display:flex;align-items:flex-start;gap:12px}',
@@ -3383,17 +3385,11 @@
       '.td-consent-btns .td-btn-primary{flex:1.25}',
       '.td-consent-btns .td-btn{font-size:14px;white-space:nowrap}',
       '#td-modal[data-td-theme=\'pinkgold\']{--td-bg:#fff6f9;--td-surface:#ffffff;--td-ink:#402631;--td-sub:#7d5566;--td-line:#f0d7e1;--td-accent:#ad4272;--td-accent2:#e39a63;--td-accent3:#7fb8a4;--td-gold:#a87c28;--td-chip:#fbe9f0;--td-bar:#efc3d4;--td-track:#f5e3ea;--td-peak-bg:#fff6ef;--td-quote:#9c4a6d;--td-radius:22px;--td-border-style:solid;--td-shadow:none;--td-seg-bg:#f7e7ee;--td-seg-on:#ffffff;--td-deco:#d98bab;--td-font-title:"Noto Serif SC","Songti SC",serif}',
-      '#td-char-sheet[data-td-theme=\'pinkgold\']{--td-bg:#fff6f9;--td-surface:#ffffff;--td-ink:#402631;--td-sub:#7d5566;--td-line:#f0d7e1;--td-accent:#ad4272;--td-accent2:#e39a63;--td-accent3:#7fb8a4;--td-gold:#a87c28;--td-chip:#fbe9f0;--td-bar:#efc3d4;--td-track:#f5e3ea;--td-peak-bg:#fff6ef;--td-quote:#9c4a6d;--td-radius:22px;--td-border-style:solid;--td-shadow:none;--td-seg-bg:#f7e7ee;--td-seg-on:#ffffff;--td-deco:#d98bab;--td-font-title:"Noto Serif SC","Songti SC",serif}',
       '#td-modal[data-td-theme=\'magazine\']{--td-bg:#f8f2e7;--td-surface:#fffdf7;--td-ink:#2d2117;--td-sub:#6f5c44;--td-line:#e0d2ba;--td-accent:#33684f;--td-accent2:#c96f4a;--td-accent3:#7aa7c7;--td-gold:#96702f;--td-chip:#efe6d2;--td-bar:#cfe3d8;--td-track:#efe6d2;--td-peak-bg:#fdf1e9;--td-quote:#7d5f47;--td-radius:14px;--td-border-style:solid;--td-shadow:none;--td-seg-bg:#efe6d2;--td-seg-on:#fffdf7;--td-deco:#a97f3f;--td-font-title:"Noto Serif SC","Songti SC",serif}',
-      '#td-char-sheet[data-td-theme=\'magazine\']{--td-bg:#f8f2e7;--td-surface:#fffdf7;--td-ink:#2d2117;--td-sub:#6f5c44;--td-line:#e0d2ba;--td-accent:#33684f;--td-accent2:#c96f4a;--td-accent3:#7aa7c7;--td-gold:#96702f;--td-chip:#efe6d2;--td-bar:#cfe3d8;--td-track:#efe6d2;--td-peak-bg:#fdf1e9;--td-quote:#7d5f47;--td-radius:14px;--td-border-style:solid;--td-shadow:none;--td-seg-bg:#efe6d2;--td-seg-on:#fffdf7;--td-deco:#a97f3f;--td-font-title:"Noto Serif SC","Songti SC",serif}',
       '#td-modal[data-td-theme=\'mint\']{--td-bg:#f0f8f1;--td-surface:#ffffff;--td-ink:#21352b;--td-sub:#4f6d5b;--td-line:#cfe6d8;--td-accent:#22795a;--td-accent2:#d97c33;--td-accent3:#5da88c;--td-gold:#96702f;--td-chip:#e2f2e7;--td-bar:#bfe3cf;--td-track:#e2f2e7;--td-peak-bg:#fdf3e7;--td-quote:#3f6d57;--td-radius:22px;--td-border-style:solid;--td-shadow:none;--td-seg-bg:#e2f2e7;--td-seg-on:#ffffff;--td-deco:#2f9e77;--td-font-title:"Noto Sans SC","PingFang SC",sans-serif}',
-      '#td-char-sheet[data-td-theme=\'mint\']{--td-bg:#f0f8f1;--td-surface:#ffffff;--td-ink:#21352b;--td-sub:#4f6d5b;--td-line:#cfe6d8;--td-accent:#22795a;--td-accent2:#d97c33;--td-accent3:#5da88c;--td-gold:#96702f;--td-chip:#e2f2e7;--td-bar:#bfe3cf;--td-track:#e2f2e7;--td-peak-bg:#fdf3e7;--td-quote:#3f6d57;--td-radius:22px;--td-border-style:solid;--td-shadow:none;--td-seg-bg:#e2f2e7;--td-seg-on:#ffffff;--td-deco:#2f9e77;--td-font-title:"Noto Sans SC","PingFang SC",sans-serif}',
       '#td-modal[data-td-theme=\'warmpaper\']{--td-bg:#E6D5B0;--td-surface:#F5EAD0;--td-ink:#46311E;--td-sub:#5A452A;--td-line:#D8C39A;--td-accent:#8A5A1E;--td-accent2:#8F5A20;--td-accent3:#6E7F4E;--td-gold:#7E5C12;--td-chip:#EBDCBB;--td-bar:#C8A96A;--td-track:#E4D2AC;--td-peak-bg:#F0E0BC;--td-quote:#7A5A34;--td-radius:18px;--td-border-style:solid;--td-shadow:none;--td-seg-bg:#E7D6B2;--td-seg-on:#F8EFDA;--td-deco:#B07A3F;--td-font-title:"Noto Serif SC","Songti SC",serif}',
-      '#td-char-sheet[data-td-theme=\'warmpaper\']{--td-bg:#E6D5B0;--td-surface:#F5EAD0;--td-ink:#46311E;--td-sub:#5A452A;--td-line:#D8C39A;--td-accent:#8A5A1E;--td-accent2:#8F5A20;--td-accent3:#6E7F4E;--td-gold:#7E5C12;--td-chip:#EBDCBB;--td-bar:#C8A96A;--td-track:#E4D2AC;--td-peak-bg:#F0E0BC;--td-quote:#7A5A34;--td-radius:18px;--td-border-style:solid;--td-shadow:none;--td-seg-bg:#E7D6B2;--td-seg-on:#F8EFDA;--td-deco:#B07A3F;--td-font-title:"Noto Serif SC","Songti SC",serif}',
       '#td-modal[data-td-theme=\'pinkmilk\']{--td-bg:#E8C9CE;--td-surface:#F6E4E2;--td-ink:#552C38;--td-sub:#683A4A;--td-line:#DDB4BA;--td-accent:#9C4358;--td-accent2:#96503F;--td-accent3:#6E8A72;--td-gold:#7E5E1E;--td-chip:#F0D5D8;--td-bar:#D9A3AC;--td-track:#EDD2D5;--td-peak-bg:#F3DEDC;--td-quote:#8A4A5A;--td-radius:22px;--td-border-style:solid;--td-shadow:none;--td-seg-bg:#EFD3D6;--td-seg-on:#FBF0EE;--td-deco:#C47A8A;--td-font-title:"Noto Serif SC","Songti SC",serif}',
-      '#td-char-sheet[data-td-theme=\'pinkmilk\']{--td-bg:#E8C9CE;--td-surface:#F6E4E2;--td-ink:#552C38;--td-sub:#683A4A;--td-line:#DDB4BA;--td-accent:#9C4358;--td-accent2:#96503F;--td-accent3:#6E8A72;--td-gold:#7E5E1E;--td-chip:#F0D5D8;--td-bar:#D9A3AC;--td-track:#EDD2D5;--td-peak-bg:#F3DEDC;--td-quote:#8A4A5A;--td-radius:22px;--td-border-style:solid;--td-shadow:none;--td-seg-bg:#EFD3D6;--td-seg-on:#FBF0EE;--td-deco:#C47A8A;--td-font-title:"Noto Serif SC","Songti SC",serif}',
       '#td-modal[data-td-theme=\'foggrey\']{--td-bg:#52584F;--td-surface:#5A6056;--td-ink:#F5F0DF;--td-sub:#EFE9D4;--td-line:#878D80;--td-accent:#F0E2B0;--td-accent2:#D8E4C4;--td-accent3:#B9CDB4;--td-gold:#F0E2B0;--td-chip:#565B53;--td-bar:#9AA48E;--td-track:#565B53;--td-peak-bg:#666B62;--td-quote:#E8E2CE;--td-radius:18px;--td-border-style:solid;--td-shadow:none;--td-seg-bg:#565B53;--td-seg-on:#6E7468;--td-deco:#B9C4A8;--td-font-title:"Noto Serif SC","Songti SC",serif}',
-      '#td-char-sheet[data-td-theme=\'foggrey\']{--td-bg:#52584F;--td-surface:#5A6056;--td-ink:#F5F0DF;--td-sub:#EFE9D4;--td-line:#878D80;--td-accent:#F0E2B0;--td-accent2:#D8E4C4;--td-accent3:#B9CDB4;--td-gold:#F0E2B0;--td-chip:#565B53;--td-bar:#9AA48E;--td-track:#565B53;--td-peak-bg:#666B62;--td-quote:#E8E2CE;--td-radius:18px;--td-border-style:solid;--td-shadow:none;--td-seg-bg:#565B53;--td-seg-on:#6E7468;--td-deco:#B9C4A8;--td-font-title:"Noto Serif SC","Songti SC",serif}',
       '/* v0.3.5 大海报封面+详情hero+秒开不闪+夜间提亮 */',
       '.td-cover{height:auto;aspect-ratio:4/4.5;max-height:64vh;min-height:330px;border-radius:22px}',
       '.td-cover-mem{aspect-ratio:4/4.1;min-height:300px}',
@@ -3441,7 +3437,7 @@
       '.td-tier-recent .td-ava,.td-tier-recent .td-ava-fb{margin:0}',
       '.td-tier-recent-name{font-size:12.5px;color:var(--td-ink);line-height:1.35;overflow-wrap:anywhere}',
       '.td-pressed{outline:3px solid var(--td-accent);outline-offset:-3px}',
-      '#td-char-sheet{z-index:2147483647!important;transform:none!important;margin:0!important}',
+      '.td-detail-page .td-sheet-btns .td-btn{touch-action:manipulation}',
     ].join('\n');
     return themeCssCache;
   }
@@ -3461,7 +3457,7 @@
   }
 
   // ---------- 面板 ----------
-  var ui = { range: 'day', page: 'overview', open: false, updateAvailable: '', updateChecked: false, debugThrowRender: false, year: new Date().getFullYear(), reviewRange: 'week', reviewYear: new Date().getFullYear(), reviewSub: 'stats', rankRange: 'week' }; // range/year 只是当前页渲染上下文，不是全局切换
+  var ui = { range: 'day', page: 'overview', open: false, updateAvailable: '', updateChecked: false, debugThrowRender: false, year: new Date().getFullYear(), reviewRange: 'week', reviewYear: new Date().getFullYear(), reviewSub: 'stats', rankRange: 'week', detail: null }; // range/year 只是当前页渲染上下文，不是全局切换
   var VALID_PAGES = ['overview', 'review', 'rank', 'board', 'settings'];
   function validPage(p) {
     if (p === 'lines') { ui.reviewSub = 'memory'; return 'review'; } // 旧回忆页签迁到回顾·回忆
@@ -3598,6 +3594,7 @@
       prevBodyOverflow = null;
     }
     ui.open = false;
+    ui.detail = null; // 关面板清详情状态
     if (forced && wasOpen) showForceExitToast();
     if (wasOpen) {
       try { if (settings.hdImages !== false) hdStart(); } catch (e) {}
@@ -4211,7 +4208,10 @@
       if (ui.open && ui.page === 'board') { renderBody(); loadPkBoardUi(); }
     });
   }
-  // ---------- 人物详情层 ----------
+  // ---------- 人物详情页（面板内页面，不用浮层） ----------
+  // v0.4.2 换思路：浮层在真机酒馆环境反复被面板卡片堆叠上下文压住（z 数值没用，
+  // 诊断真检报通过用户却说「好像在后面」）。详情改成面板 body 里的页面视图：
+  // 点封面 body 直接换成详情页，返回键恢复原页/周期/滚动。没有新浮层、没有层级问题。
   var charSheetState = { avatar: '', name: '', file: '' };
   // 内联 onclick 全局入口：防重复注册（新版接管旧版），报错也给提示不静默
   hostWin.__tdOpenChar = function (el, ev) {
@@ -4242,148 +4242,47 @@
     } catch (e) {}
   }
   function cleanupResidualLayers() {
-    // 不可见浮层绝不许残留盖面板：打开面板/关详情时清干净
+    // 旧版详情浮层残留绝不许盖面板：打开面板/返回时清干净（新版不再创建浮层）
     try {
       doc.querySelectorAll('#td-char-sheet,.td-char-sheet-residual').forEach(function (el) { el.remove(); });
     } catch (e) {}
     restorePanelScroll();
   }
   function closeCharDetail() {
+    // 返回：恢复打开详情前的页/周期/滚动位置
     cleanupResidualLayers();
+    if (!ui.detail) return;
+    var d = ui.detail;
+    ui.detail = null;
+    ui.page = d.returnPage;
+    ui.reviewRange = d.returnReviewRange;
+    ui.reviewYear = d.returnReviewYear;
+    ui.reviewSub = d.returnReviewSub;
+    ui.rankRange = d.returnRankRange;
+    recordClick('char-detail', '详情页已返回（' + (d.name || '') + '）', '返回');
+    ui._forceRender = true;
+    renderBody();
+    var modal = doc.getElementById('td-modal');
+    if (modal) modal.scrollTop = d.returnScroll || 0;
+    restorePanelScroll();
   }
-  function layerDiagText(sheet, hit) {
-    // 层级实测写进诊断：面板/详情 computed z-index、详情挂在哪、屏幕中心命中了谁
-    try {
-      var overlay = doc.getElementById('td-overlay');
-      var oz = overlay && hostWin.getComputedStyle ? hostWin.getComputedStyle(overlay).zIndex : '无面板';
-      var sz = sheet && hostWin.getComputedStyle ? hostWin.getComputedStyle(sheet).zIndex : '?';
-      var parent = sheet && sheet.parentNode
-        ? (sheet.parentNode.id ? '#' + sheet.parentNode.id : String(sheet.parentNode.tagName || 'body').toLowerCase())
-        : '无';
-      return '面板z=' + oz + ' 详情z=' + sz + ' 挂在' + parent +
-        ' 中心命中=' + (hit ? describeTapTarget(hit) : '无');
-    } catch (e) { return '层级读取失败'; }
-  }
-  function forceSheetStyles(sheet, absoluteInOverlay) {
-    // 关键定位全内联 !important：样式表被主题冲掉、祖先 transform 裁切时也必须在屏内最上层
-    try {
-      var st = sheet.style;
-      st.setProperty('position', absoluteInOverlay ? 'absolute' : 'fixed', 'important');
-      st.setProperty('inset', '0', 'important');
-      st.setProperty('top', '0', 'important');
-      st.setProperty('left', '0', 'important');
-      st.setProperty('right', '0', 'important');
-      st.setProperty('bottom', '0', 'important');
-      st.setProperty('width', 'auto', 'important');
-      st.setProperty('height', 'auto', 'important');
-      st.setProperty('margin', '0', 'important');
-      st.setProperty('padding', '0', 'important');
-      st.setProperty('transform', 'none', 'important');
-      st.setProperty('z-index', '2147483647', 'important');
-      st.setProperty('display', 'flex', 'important');
-      st.setProperty('align-items', 'flex-end', 'important');
-      st.setProperty('justify-content', 'center', 'important');
-      st.setProperty('visibility', 'visible', 'important');
-      st.setProperty('opacity', '1', 'important');
-      st.setProperty('pointer-events', 'auto', 'important');
-      st.setProperty('background', 'rgba(40,28,22,.45)', 'important');
-      st.setProperty('color', '#402631', 'important');
-      st.setProperty('box-sizing', 'border-box', 'important');
-      var card = sheet.querySelector('.td-sheet-card');
-      if (card) {
-        card.style.setProperty('display', 'block', 'important');
-        card.style.setProperty('visibility', 'visible', 'important');
-        card.style.setProperty('opacity', '1', 'important');
-        card.style.setProperty('transform', 'none', 'important');
-        card.style.setProperty('margin', '0 auto', 'important');
-        card.style.setProperty('position', 'relative', 'important');
-        card.style.setProperty('z-index', '1', 'important');
-        card.style.setProperty('max-height', 'calc(100vh - 40px)', 'important');
-        card.style.setProperty('overflow-y', 'auto', 'important');
-        if (!card.style.background) card.style.setProperty('background', '#fff6f9', 'important');
-      }
-    } catch (e) {}
-  }
-  function sheetHitTest(sheet) {
-    // 真检：屏幕中心 elementFromPoint 必须命中详情层或其子元素。
-    // 只看 display/opacity 是假阳性——骨架开了、自检通过、真机被面板压住就是这么漏的。
-    // 返回 {ok:true/false/null, hit}；null=环境不支持命中检测（jsdom），不误杀。
-    try {
-      if (!sheet || !sheet.isConnected) return { ok: false, hit: null, why: '不在文档里' };
-      var vw = hostWin.innerWidth || 0, vh = hostWin.innerHeight || 0;
-      var rect = sheet.getBoundingClientRect ? sheet.getBoundingClientRect() : null;
-      if (doc.elementFromPoint && rect && vw && vh && rect.width > 0 && rect.height > 0 &&
-          (rect.bottom <= 0 || rect.top >= vh || rect.right <= 0 || rect.left >= vw)) {
-        return { ok: false, hit: null, why: '详情矩形在屏外/零尺寸 ' +
-          Math.round(rect.left) + ',' + Math.round(rect.top) + ' ' +
-          Math.round(rect.width) + 'x' + Math.round(rect.height) };
-      }
-      if (!doc.elementFromPoint || !vw || !vh) return { ok: null, hit: null, why: '环境不支持命中检测' };
-      var points = [[vw / 2, vh / 2]];
-      var card = sheet.querySelector('.td-sheet-card');
-      if (card && card.getBoundingClientRect) {
-        var cr = card.getBoundingClientRect();
-        if (cr.width > 10 && cr.height > 10) {
-          points.push([Math.min(Math.max(cr.left + cr.width / 2, 1), vw - 1),
-            Math.min(Math.max(cr.top + Math.min(cr.height / 2, 120), 1), vh - 1)]);
-        }
-      }
-      var lastHit = null;
-      for (var i = 0; i < points.length; i++) {
-        var hit = null;
-        try { hit = doc.elementFromPoint(points[i][0], points[i][1]); } catch (e) { hit = null; }
-        if (hit) lastHit = hit;
-        if (hit && (hit === sheet || (sheet.contains && sheet.contains(hit)))) {
-          return { ok: true, hit: hit, why: '' };
-        }
-      }
-      return { ok: false, hit: lastHit, why: '屏幕中心没命中详情层' };
-    } catch (e) { return { ok: null, hit: null, why: '命中检测出错：' + e.message }; }
-  }
-  function ensureSheetVisible(sheet) {
-    // 打开后真检：样式自检 + 屏幕中心命中检测。被面板压住/屏外就自动换挂载点再检，
-    // 还不行关掉并提示，绝不留看不见的层，也绝不假报「自检通过」。
-    try {
-      if (!sheet || !sheet.isConnected) return false;
-      forceSheetStyles(sheet, !!(sheet.parentNode && sheet.parentNode.id === 'td-overlay'));
-      var cs = hostWin.getComputedStyle ? hostWin.getComputedStyle(sheet) : null;
-      var styleBad = cs && (cs.display === 'none' || cs.visibility === 'hidden' || Number(cs.opacity) === 0);
-      var hit1 = sheetHitTest(sheet);
-      if (!styleBad && hit1.ok !== false) {
-        recordClick('char-detail', '详情层可见真检通过（' + layerDiagText(sheet, hit1.hit) + '）', '封面');
-        return true;
-      }
-      // 第一招：挂进面板 overlay 容器最顶层（absolute inset:0 盖住整个面板区，
-      // 不受 body 祖先 transform/堆叠上下文影响），再真检
-      var overlay = doc.getElementById('td-overlay');
-      if (overlay && sheet.parentNode !== overlay) {
-        overlay.appendChild(sheet);
-        forceSheetStyles(sheet, true);
-        var hit2 = sheetHitTest(sheet);
-        if (hit2.ok !== false) {
-          recordClick('char-detail', '详情被压住已挂进面板最顶层（' +
-            layerDiagText(sheet, hit2.hit) + '）', '封面');
-          return true;
-        }
-        var failHit = hit2.hit, failWhy = hit2.why;
-      } else {
-        var failHit = hit1.hit, failWhy = hit1.why;
-      }
-      // 第二招：挪回 body 最后（DOM 最末 + 最高 z），再真检
-      try { doc.body.appendChild(sheet); } catch (e) {}
-      forceSheetStyles(sheet, false);
-      var hit3 = sheetHitTest(sheet);
-      if (hit3.ok !== false) {
-        recordClick('char-detail', '详情挪到body最末后可见（' +
-          layerDiagText(sheet, hit3.hit) + '）', '封面');
-        return true;
-      }
-      recordClick('char-detail', '详情层真检失败已关闭：' + (failWhy || hit3.why || '') +
-        '（' + layerDiagText(sheet, hit3.hit || failHit) + '）', '封面');
-      closeCharDetail();
-      toast('详情被别的层挡住了，已关掉不挡面板。去设置截「最近点击诊断」发我看命中了谁', 'error');
-      return false;
-    } catch (e) { return true; }
+  function renderCharDetailPage() {
+    var d = ui.detail || {};
+    var heroImg = '';
+    try { heroImg = posterImgs(d.avatar, d.name); } catch (e) { heroImg = ''; }
+    return '<div class="td-detail-page" id="td-char-detail">' +
+      '<button class="td-detail-back" data-td-sheet="back">‹ 返回</button>' +
+      '<div class="td-sheet-hero">' + heroImg +
+      '<div class="td-cover-shade"></div>' +
+      '<button class="td-close td-sheet-x" data-td-sheet="close" aria-label="返回">✕</button>' +
+      '<div class="td-cover-txt"><div class="td-cover-lab" style="position:static">陪伴详情</div>' +
+      '<div class="td-cover-name td-sheet-heroname">' + esc(d.name || '这位角色') + '</div>' +
+      '<div class="td-cover-sub" id="td-sheet-sub">正在翻你们的聊天…</div></div></div>' +
+      '<div id="td-sheet-body"><div class="td-sub" style="margin-top:14px">正在整理和他聊的关键词…</div></div>' +
+      '<div class="td-sheet-btns">' +
+      '<button class="td-btn td-btn-primary" data-td-sheet="go">继续和他聊天</button>' +
+      '<button class="td-btn" data-td-sheet="close">先不去</button></div>' +
+      '<p class="td-sub" style="margin-top:10px">关键词和节选都只在你手机上算、只给你看，不会上传。看完再决定要不要继续聊。</p></div>';
   }
   function excerptTime(ts) {
     if (!ts) return '';
@@ -4427,56 +4326,33 @@
   var lastSheetOpenAt = 0, lastSheetKey = '';
   function openCharDetail(avatar, name) {
     var sheetKey = (avatar || '') + '|' + (name || '');
-    if (doc.getElementById('td-char-sheet') && sheetKey === lastSheetKey &&
-        Date.now() - lastSheetOpenAt < 900) return; // 直绑+委托双发只开一次
+    if (ui.detail && ui.detail.key === sheetKey) return; // 内联+直绑+委托双发只开一次
     lastSheetKey = sheetKey; lastSheetOpenAt = Date.now();
     var t0 = perfNow();
     try { ensureStyle(); } catch (e) {}
-    try { closeCharDetail(); } catch (e) {}
+    try { cleanupResidualLayers(); } catch (e) {}
+    if (!doc.getElementById('td-body')) openPanel(); // 面板没开先开面板，详情页在面板里
+    var modal = doc.getElementById('td-modal');
+    var prev = ui.detail; // 从详情页再点另一个人：返回目标仍是最初那页
+    ui.detail = {
+      key: sheetKey, avatar: avatar || '', name: name || '',
+      returnPage: prev ? prev.returnPage : ui.page,
+      returnReviewRange: prev ? prev.returnReviewRange : ui.reviewRange,
+      returnReviewYear: prev ? prev.returnReviewYear : ui.reviewYear,
+      returnReviewSub: prev ? prev.returnReviewSub : ui.reviewSub,
+      returnRankRange: prev ? prev.returnRankRange : ui.rankRange,
+      returnScroll: prev ? prev.returnScroll : (modal ? modal.scrollTop : 0)
+    };
     charSheetState = { avatar: avatar || '', name: name || '', file: '' };
-    // 先出骨架（同步、立刻有反应），关键词/节选下一帧再填，绝不点完等几秒像没反应
-    var sheet = doc.createElement('div');
-    sheet.id = 'td-char-sheet';
-    sheet.setAttribute('data-td-theme', settings.theme);
-    sheet.setAttribute('data-no-capture', '1');
-    // 内联定位兜底：样式表被主题/其他插件冲掉时详情层也必须可见、在最上层
-    sheet.style.cssText = 'position:fixed!important;inset:0!important;top:0!important;left:0!important;right:0!important;bottom:0!important;' +
-      'z-index:2147483647!important;display:flex!important;align-items:flex-end!important;justify-content:center!important;' +
-      'margin:0!important;padding:0!important;transform:none!important;' +
-      'background:rgba(40,28,22,.45)!important;color:#402631!important;opacity:1!important;visibility:visible!important;' +
-      'pointer-events:auto!important;touch-action:pan-y;box-sizing:border-box!important';
-    var heroImg = '';
-    try { heroImg = posterImgs(avatar, name); } catch (e) { heroImg = ''; }
-    sheet.innerHTML = '<div class="td-sheet-card" role="dialog" aria-label="人物详情" style="' +
-      'display:block!important;visibility:visible!important;opacity:1!important;position:relative!important;' +
-      'width:100%;max-width:520px;max-height:calc(100vh - 40px);overflow-y:auto;-webkit-overflow-scrolling:touch;' +
-      'touch-action:pan-y;background:var(--td-bg,#fff6f9)!important;color:var(--td-ink,#402631)!important;' +
-      'border-radius:24px 24px 0 0;padding:18px 18px 26px;box-sizing:border-box;margin:0 auto!important;transform:none!important">' +
-      '<div class="td-sheet-hero">' + heroImg +
-      '<div class="td-cover-shade"></div>' +
-      '<button class="td-close td-sheet-x" data-td-sheet="close" aria-label="关闭">✕</button>' +
-      '<div class="td-cover-txt"><div class="td-cover-lab" style="position:static">陪伴详情</div>' +
-      '<div class="td-cover-name td-sheet-heroname">' + esc(name || '这位角色') + '</div>' +
-      '<div class="td-cover-sub" id="td-sheet-sub">正在翻你们的聊天…</div></div></div>' +
-      '<div id="td-sheet-body"><div class="td-sub" style="margin-top:14px">正在整理和他聊的关键词…</div></div>' +
-      '<div class="td-sheet-btns">' +
-      '<button class="td-btn td-btn-primary" data-td-sheet="go">继续和他聊天</button>' +
-      '<button class="td-btn" data-td-sheet="close">先不去</button></div>' +
-      '<p class="td-sub" style="margin-top:10px">关键词和节选都只在你手机上算、只给你看，不会上传。看完再决定要不要继续聊。</p></div>';
-    doc.body.appendChild(sheet); // body 直属 + 最高层级，不被面板/浮层压住
-    ensureSheetVisible(sheet);
-    setTimeout(function () { ensureSheetVisible(doc.getElementById('td-char-sheet')); }, 60);
+    // 同步把 body 换成详情页骨架（立刻有反应），关键词/节选下一帧再填
+    ui._forceRender = true;
+    renderBody();
+    modal = doc.getElementById('td-modal');
+    if (modal) modal.scrollTop = 0;
     perfState.maxDetailMs = Math.max(perfState.maxDetailMs || 0, perfNow() - t0);
-    recordClick('char-detail', '详情骨架已打开：' + (name || avatar || ''), '封面');
-    sheet.addEventListener('click', function (e) {
-      if (e.target === sheet) { closeCharDetail(); return; }
-      var b = e.target.closest ? e.target.closest('[data-td-sheet]') : null;
-      if (!b) return;
-      if (b.getAttribute('data-td-sheet') === 'close') closeCharDetail();
-      else if (b.getAttribute('data-td-sheet') === 'go') goChatWithChar();
-    });
+    recordClick('char-detail', '详情页已打开：' + (name || avatar || '') + '（面板内页面）', '封面');
     setTimeout(function () {
-      if (!doc.getElementById('td-char-sheet')) return;
+      if (!ui.detail || ui.detail.key !== sheetKey) return;
       try { fillCharDetail(avatar, name); }
       catch (err) {
         var body = doc.getElementById('td-sheet-body');
@@ -4485,6 +4361,7 @@
     }, 0);
   }
   function fillCharDetail(avatar, name) {
+    if (!ui.detail || ui.detail.avatar !== (avatar || '') || ui.detail.name !== (name || '')) return;
     var sums = memorySummaries().filter(function (x) {
       return avatar ? x.avatar === avatar : x.charName === name;
     });
@@ -4526,6 +4403,7 @@
       (latest && latest.file ? '正在翻上次聊到哪里…' : '还没有可以翻的聊天记录。') + '</div></div>';
     if (latest && latest.file) {
       fetchChatBody(displayName, avatar, latest.file).then(function (arr) {
+        if (!ui.detail || ui.detail.avatar !== (avatar || '')) return;
         var box = doc.getElementById('td-excerpt');
         if (!box) return;
         var msgs = (arr || []).filter(function (m) {
@@ -4551,6 +4429,7 @@
             '<div class="td-excerpt-text">' + esc(text) + '</div></div>';
         }).join('');
       }).catch(function (e) {
+        if (!ui.detail || ui.detail.avatar !== (avatar || '')) return;
         var box = doc.getElementById('td-excerpt');
         if (box) box.innerHTML = '<div class="td-sub">上次聊天没翻出来（' + esc(e.message) + '），点继续聊天进去也能看到。</div>';
       });
@@ -4590,7 +4469,7 @@
       return Promise.resolve(false);
     }
     toast('正在打开和「' + name + '」的聊天…');
-    closeCharDetail(); forceClosePanel();
+    ui.detail = null; cleanupResidualLayers(); forceClosePanel();
     var sel = (c && c.selectCharacterById) || hostWin.selectCharacterById;
     var openChat = (c && c.openCharacterChat) || hostWin.openCharacterChat;
     var slash = (c && (c.executeSlashCommandsWithOptions || c.executeSlashCommands)) ||
@@ -5551,7 +5430,7 @@
     var renderT0 = perfNow();
     var modal0 = doc.getElementById('td-modal');
     var keepScroll = modal0 ? modal0.scrollTop : 0;
-    var keepKey = [ui.page, ui.reviewRange, ui.reviewYear, ui.reviewSub, ui.rankRange].join('|');
+    var keepKey = [ui.page, ui.reviewRange, ui.reviewYear, ui.reviewSub, ui.rankRange, ui.detail ? ui.detail.key : ''].join('|');
     renderBodyInner();
     bindCharDetailClicks(doc.getElementById('td-body') || doc);
     var modal1 = doc.getElementById('td-modal');
@@ -5568,7 +5447,11 @@
     try {
       if (ui.debugThrowRender) throw new Error('模拟渲染错误');
       var html;
-      if (ui.page === 'settings') {
+      if (ui.detail) {
+        // 详情页骨架 html 恒定：后台重渲染算出同一 html 就跳过重写，
+        // 已填好的关键词/节选不被冲掉、不闪屏
+        html = renderCharDetailPage();
+      } else if (ui.page === 'settings') {
         html = renderSettings(); // 设置页不算统计，统计崩了也能进设置清缓存
       } else if (ui.page === 'board') {
         try { html = renderBoardPage(); } // 榜单页不算全量统计，只读 PK 数据，打开更快
@@ -5622,9 +5505,9 @@
       if (pageNodes.length > 1) {
         for (var pn = 0; pn < pageNodes.length - 1; pn++) pageNodes[pn].remove();
       }
-      if (ui.page === 'overview' && html.indexOf('td-cover') >= 0) saveOpenSnapshot(html);
+      if (!ui.detail && ui.page === 'overview' && html.indexOf('td-cover') >= 0) saveOpenSnapshot(html);
       startCountUp();
-      if (ui.page === 'board' && settings.pkAuto && pkServerBase() &&
+      if (!ui.detail && ui.page === 'board' && settings.pkAuto && pkServerBase() &&
           pkAutoState.boardRows === null && !pkAutoState.boardError && !pkAutoState.boardLoading) {
         loadPkBoardUi(); // 只在打开榜单页时拉榜，扫描中也能拉
       }
@@ -5775,6 +5658,7 @@
     forceClosePanel();
     cleanupResidualLayers(); // 残留详情/遮罩先清掉，绝不盖新面板
     try { doc.querySelectorAll('#td-overlay,#td-modal,#td-body').forEach(function (el) { el.remove(); }); } catch (e) {}
+    ui.detail = null;
     ui.page = 'overview'; // 打开默认总览（只看今天），不用先选日还是周
     ensureEmergencyClose(); // 先放独立退出，再渲染/扫描
     if (prevBodyOverflow === null) {
@@ -5782,7 +5666,7 @@
     }
     var overlay = doc.createElement('div');
     overlay.id = 'td-overlay';
-    // 面板层级内联写清：2147483000，详情层 2147483647 必须在它上面
+    // 面板层级内联写清（详情是面板内页面，不再有详情浮层）
     overlay.style.cssText = 'position:fixed!important;inset:0!important;top:0!important;left:0!important;right:0!important;bottom:0!important;' +
       'z-index:2147483000!important;display:flex!important;align-items:flex-start!important;justify-content:center!important;' +
       'margin:0!important;transform:none!important;box-sizing:border-box!important';
@@ -5869,6 +5753,7 @@
     if (rankRangeBtn) { ui.rankRange = rankRangeBtn.getAttribute('data-td-rank-range'); renderBody(); maybeBackfillPending(); return; }
     var pageBtn = t.closest ? t.closest('[data-td-page]') : null;
     if (pageBtn) {
+      if (ui.detail) { recordClick('char-detail', '切页签清掉详情页', '页签'); ui.detail = null; }
       ui.page = validPage(pageBtn.getAttribute('data-td-page'));
       renderBody();
       if (ui.page === 'board') loadPkBoardUi(); // 切到榜单页才拉榜
@@ -5899,11 +5784,11 @@
         settings.motion = !settings.motion; saveSettings(); renderBody();
         toast(settings.motion ? '动效已打开' : '动效已关，页面静止了');
       } else if (action === 'goto-settings') {
-        ui.page = 'settings'; renderBody();
+        ui.detail = null; ui.page = 'settings'; renderBody();
       } else if (action === 'goto-review') {
-        ui.page = 'review'; renderBody();
+        ui.detail = null; ui.page = 'review'; renderBody();
       } else if (action === 'goto-board') {
-        ui.page = 'board'; renderBody(); loadPkBoardUi();
+        ui.detail = null; ui.page = 'board'; renderBody(); loadPkBoardUi();
       } else if (action === 'rescan') {
         ensureCacheShape();
         cache.chars = {};
@@ -6075,7 +5960,7 @@
   function findTapButton(e) {
     var t = e.target;
     var btn = t && t.closest ? t.closest('[data-td-action],[data-td-page],[data-td-review-range],[data-td-review-year],[data-td-review-sub],[data-td-rank-range],[data-td-sheet]') : null;
-    if (btn && btn.closest && btn.closest('#td-overlay,#td-char-sheet')) return btn;
+    if (btn && btn.closest && btn.closest('#td-overlay')) return btn;
     // 透明层盖住封面：按坐标穿透找下面的可点元素（只认自家面板内的）
     var p = tapPoint(e);
     if (!p.x && !p.y) return null;
@@ -6088,7 +5973,7 @@
     if (mr && (p.x < mr.left || p.x > mr.right || p.y < mr.top || p.y > mr.bottom)) return null;
     var top = stack[0];
     // 顶层是别人可交互的按钮/输入时不抢点击（团子、收纳盒自己的按钮优先）
-    if (top && top.closest && !top.closest('#td-overlay,#td-char-sheet') &&
+    if (top && top.closest && !top.closest('#td-overlay') &&
         top.closest('button,a,input,textarea,select,[role="button"]')) return null;
     for (var i = 0; i < stack.length; i++) {
       var el = stack[i];
@@ -6099,7 +5984,7 @@
   }
   function handlePanelTap(e, source) {
     if (destroyed) return false;
-    if (!ui.open && !doc.getElementById('td-char-sheet')) return false;
+    if (!ui.open) return false;
     var btn = null;
     try { btn = findTapButton(e); } catch (err) { recordClick('', '找点击元素出错：' + err.message, describeTapTarget(e.target)); }
     if (!btn) return false;
@@ -6120,8 +6005,8 @@
     try { e.preventDefault(); e.stopPropagation(); } catch (err) {}
     try {
       if (btn.getAttribute('data-td-sheet')) {
-        if (btn.getAttribute('data-td-sheet') === 'close') { recordClick('sheet-close', '已关闭详情', describeTapTarget(e.target)); closeCharDetail(); }
-        else { recordClick('sheet-go', '开始跳转聊天', describeTapTarget(e.target)); goChatWithChar(); }
+        if (btn.getAttribute('data-td-sheet') === 'go') { recordClick('sheet-go', '开始跳转聊天', describeTapTarget(e.target)); goChatWithChar(); }
+        else { recordClick('sheet-back', '详情页返回', describeTapTarget(e.target)); closeCharDetail(); }
         return true;
       }
       onPanelClick(e, btn);
@@ -6139,7 +6024,7 @@
       try {
         var btn = findTapButton(e);
         // 每一次面板内按下都记目标类名，哪怕没认出 action，下次截图一眼定位
-        if (ui.open && e.target && e.target.closest && e.target.closest('#td-overlay,#td-char-sheet')) {
+        if (ui.open && e.target && e.target.closest && e.target.closest('#td-overlay')) {
           recordClick('按下', btn
             ? '认出 ' + (btn.getAttribute('data-td-action') || btn.getAttribute('data-td-page') || btn.getAttribute('data-td-sheet') || 'nav')
             : '没认出可点元素', describeTapTarget(e.target));
@@ -6511,7 +6396,7 @@
       gachaDiagText: gachaDiagText, getGachaDiag: function () { return gachaCache.diag; },
       cacheReady: cacheReady, getCacheStore: function () { return cacheStore; },
       saveCache: saveCache, clearCacheStore: clearCacheStore, forceClosePanel: forceClosePanel, ensureForceExit: ensureForceExit,
-      getCacheWriteCount: function () { return cacheWriteCount; }, lastChatTs: lastChatTs, scanText: scanText, scanProgressHtml: scanProgressHtml, hasUsableData: hasUsableData, getLastClickDiag: function () { return lastClickDiag; }, getClickDiagList: function () { return clickDiagList.slice(); }, effectiveScanDiag: effectiveScanDiag, charAttrs: charAttrs, handlePanelTap: handlePanelTap, bindCharDetailClicks: bindCharDetailClicks, ensureSheetVisible: ensureSheetVisible, sheetHitTest: sheetHitTest, layerDiagText: layerDiagText, cleanupResidualLayers: cleanupResidualLayers, saveScanDiag: saveScanDiag, peekScanDiag: peekScanDiag, loadScanDiag: loadScanDiag, findTapButton: findTapButton, tierCardHtml: tierCardHtml, checkScanWatchdog: checkScanWatchdog, mapTierName: mapTierName,
+      getCacheWriteCount: function () { return cacheWriteCount; }, lastChatTs: lastChatTs, scanText: scanText, scanProgressHtml: scanProgressHtml, hasUsableData: hasUsableData, getLastClickDiag: function () { return lastClickDiag; }, getClickDiagList: function () { return clickDiagList.slice(); }, effectiveScanDiag: effectiveScanDiag, charAttrs: charAttrs, handlePanelTap: handlePanelTap, bindCharDetailClicks: bindCharDetailClicks, renderCharDetailPage: renderCharDetailPage, getDetailState: function () { return ui.detail; }, renderBody: renderBody, cleanupResidualLayers: cleanupResidualLayers, saveScanDiag: saveScanDiag, peekScanDiag: peekScanDiag, loadScanDiag: loadScanDiag, findTapButton: findTapButton, tierCardHtml: tierCardHtml, checkScanWatchdog: checkScanWatchdog, mapTierName: mapTierName,
       showErrorBar: showErrorBar, validPage: validPage, invalidateStats: invalidateStats,
       fpMatches: fpMatches, summaryNeedsUpgrade: summaryNeedsUpgrade, normalizeSummaryDefaults: normalizeSummaryDefaults,
       selectFetchJobs: selectFetchJobs, scanPendingBackfill: scanPendingBackfill, maybeBackfillPending: maybeBackfillPending, itemLastTs: itemLastTs,
