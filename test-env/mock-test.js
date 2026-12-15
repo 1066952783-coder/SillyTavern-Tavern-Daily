@@ -148,7 +148,7 @@ function makeEnv(opts = {}) {
     if (String(url).includes('github') || String(url).includes('jsdelivr') || String(url).includes('gh-proxy')) {
       calls.update++;
       const code = opts.updateCode !== undefined ? opts.updateCode
-        : "var VERSION = '0.3.7'; window.__tdUpdated = '0.3.7';";
+        : "var VERSION = '0.3.8'; window.__tdUpdated = '0.3.8';";
       return Promise.resolve({ ok: true, status: 200, text: () => Promise.resolve(code), json: () => Promise.resolve({}) });
     }
     return Promise.reject(new Error('unexpected fetch ' + url));
@@ -162,7 +162,7 @@ function makeEnv(opts = {}) {
 (async () => {
   console.log('== 基础与面板结构 ==');
   const env = makeEnv();
-  ok(env.api && env.api.version === '0.3.6', '插件加载，版本 0.3.6');
+  ok(env.api && env.api.version === '0.3.7', '插件加载，版本 0.3.7');
   ok(!!env.doc.getElementById('td-menu-entry'), '魔法面板入口已注入');
   ok(!!env.doc.getElementById('td-settings-entry'), '扩展设置区入口已注入');
   env.api.open();
@@ -172,7 +172,7 @@ function makeEnv(opts = {}) {
   ok(!!env.doc.getElementById('td-emergency-close'), '退出按钮存在');
   ok(env.doc.querySelectorAll('#td-emergency-close').length === 1 && !env.doc.getElementById('td-close'), '关闭按钮只有一个（无双X）');
   ok(env.doc.body.textContent.includes('单独更新'), '单独更新按钮存在');
-  ok(env.doc.body.textContent.includes('v0.3.6'), '版本号可见');
+  ok(env.doc.body.textContent.includes('v0.3.7'), '版本号可见');
 
   console.log('== 扫描与统计 ==');
   const st = env.api._test.computeStats('day');
@@ -230,13 +230,13 @@ function makeEnv(opts = {}) {
 
   console.log('== 更新：只升不降 ==');
   await T.checkUpdate(true);
-  ok(T.getUi().updateAvailable === '0.3.7', '打开检查发现新版只提醒');
+  ok(T.getUi().updateAvailable === '0.3.8', '打开检查发现新版只提醒');
   const btn = env.doc.querySelector('[data-td-action="update"]');
   T.doUpdate(btn);
   await sleep(600);
   const savedCache = JSON.parse(env.win.localStorage.getItem('tavern_daily_main_cache') || 'null');
-  ok(savedCache && savedCache.version === '0.3.7', '单独更新把新版存进热更新缓存');
-  ok(env.win.__tdUpdated === '0.3.7', '新版已热切换执行');
+  ok(savedCache && savedCache.version === '0.3.8', '单独更新把新版存进热更新缓存');
+  ok(env.win.__tdUpdated === '0.3.8', '新版已热切换执行');
 
   const env2 = makeEnv({ updateCode: "var VERSION = '0.0.1';" });
   env2.api.open();
@@ -2102,8 +2102,8 @@ function makeEnv(opts = {}) {
   ok(!!cover35 && cover35.innerHTML.includes('td-cover-bg') && cover35.innerHTML.includes('td-cover-img') &&
      cover35.textContent.includes('点开看他'), '封面海报图+明确点开暗示');
   const css35 = T35.themeCss();
-  ok(css35.includes('aspect-ratio:4/4.5') && css35.includes('.td-cover-img{object-fit:contain'),
-    '封面竖版海报幅度+前景contain完整露脸');
+  ok(css35.includes('aspect-ratio:4/4.5') && css35.includes('.td-cover-img{object-fit:cover'),
+    '封面竖版海报单图铺满+上部保脸无拼贴');
   ok(css35.includes('#td-scan-slot') && css35.includes('animation:none!important') &&
      css35.includes('.td-big small{color:var(--td-sub)'), '扫描槽独立+入场动画杀掉+大数字单位字有色');
   ok(T35.THEMES.filter(t => t.group === '夜间主题')[0].id === 'pinkmilk' &&

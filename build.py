@@ -3,7 +3,7 @@
 import json, os, shutil, zipfile
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
-VERSION = "0.3.6"
+VERSION = "0.3.7"
 
 main = open(os.path.join(ROOT, "main.js"), encoding="utf-8").read()
 assert f"VERSION = '{VERSION}'" in main, "main.js 版本号与 build.py 不一致"

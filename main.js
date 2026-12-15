@@ -1,4 +1,4 @@
-/* 酒馆日报 v0.3.6
+/* 酒馆日报 v0.3.7
  * 像年度总结一样看自己在酒馆的日子：几点在聊、和哪张卡聊、聊了多久、
  * 推进了几条剧情线、关键词、题材占比、称号。
  * 日/周/月/年四档，八套美化主题。
@@ -8,14 +8,14 @@
  */
 (function () {
   'use strict';
-  var VERSION = '0.3.6';
+  var VERSION = '0.3.7';
   var DEFAULT_PK_SERVER = 'https://tavern-pk.mary123456abcat.workers.dev'; // 官方榜（公开地址）
   var SUMMARY_SCHEMA = 4; // 摘要结构版本：升级不触发全量补扫，缺字段用默认值
   var SCAN_FETCH_LIMIT = 300; // 首次/补扫单次最多拉全文条数，防 1643 条线卡死
   var SCAN_RECENT_DAYS = 90; // 常规扫描只拉近 90 天有活动的线全文
   var BACKFILL_BATCH = 150; // 待补线后台每批上限，空闲分批补完不卡
   var BACKFILL_FAIL_MAX = 2; // 同一条线连续读失败这么多次就先跳过，不堵后面的线
-  var CHANGELOG = 'v0.3.6：点封面必有反应（任意位置点都开详情，先出骨架再填关键词）；继续聊天多路跳转并确认真切过去；流畅优先，面板开着时后台扫描/补全/预热/查更新/高清换图全部暂停，关面板再跑；大封面只留一张原图去掉双层大图和滤镜。';
+  var CHANGELOG = 'v0.3.7：封面改单图铺满海报卡，完整露脸、无双层拼贴鬼影；点封面必开详情先出骨架，继续聊天多路跳转确认真切过去；面板开着后台全停保流畅。';
   var REPO = '1066952783-coder/SillyTavern-Tavern-Daily';
   var SETTINGS_KEY = 'tavern_daily_settings_v1';
   var CACHE_KEY = 'tavern_daily_cache_v2';
@@ -3263,7 +3263,7 @@
       '.td-cover{height:auto;aspect-ratio:4/4.5;max-height:64vh;min-height:330px;border-radius:22px}',
       '.td-cover-mem{aspect-ratio:4/4.1;min-height:300px}',
       '.td-cover-bg{position:absolute;inset:0;background:linear-gradient(160deg,var(--td-chip),var(--td-peak-bg))}',
-      '.td-cover-img{object-fit:contain;object-position:50% 50%}',
+      '.td-cover-img{object-fit:cover;object-position:50% 16%}',
       '.td-cover-hint{position:absolute;top:12px;right:12px;z-index:3;background:rgba(20,14,10,.55);color:#fff;font-size:12.5px;font-weight:650;border-radius:999px;padding:5px 12px}',
       '.td-cover-cta{opacity:.92;font-size:12.5px;margin-top:3px}',
       '.td-cover-name{font-size:30px}',
