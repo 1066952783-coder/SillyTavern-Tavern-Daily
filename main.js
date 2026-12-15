@@ -1,4 +1,4 @@
-/* 酒馆日报 v0.3.0
+/* 酒馆日报 v0.3.1
  * 像年度总结一样看自己在酒馆的日子：几点在聊、和哪张卡聊、聊了多久、
  * 推进了几条剧情线、关键词、题材占比、称号。
  * 日/周/月/年四档，八套美化主题。
@@ -8,14 +8,14 @@
  */
 (function () {
   'use strict';
-  var VERSION = '0.3.0';
+  var VERSION = '0.3.1';
   var DEFAULT_PK_SERVER = 'https://tavern-pk.mary123456abcat.workers.dev'; // 官方榜（公开地址）
   var SUMMARY_SCHEMA = 4; // 摘要结构版本：升级不触发全量补扫，缺字段用默认值
   var SCAN_FETCH_LIMIT = 300; // 首次/补扫单次最多拉全文条数，防 1643 条线卡死
   var SCAN_RECENT_DAYS = 90; // 常规扫描只拉近 90 天有活动的线全文
   var BACKFILL_BATCH = 150; // 待补线后台每批上限，空闲分批补完不卡
   var BACKFILL_FAIL_MAX = 2; // 同一条线连续读失败这么多次就先跳过，不堵后面的线
-  var CHANGELOG = 'v0.3.0：UI 全部重新装修，新增 6 个可切换风格（清透粉金默认、年度报告杂志、清新薄荷手账、深夜酒馆、月夜、霓虹夜，夜间字更清晰，旧主题保留）；榜单名字独占一行不再挤断，首字圆头像换小徽章，段位紫球换月亮奖牌；首次进榜单先问愿不愿意公开时长，愿意才加入 PK，不愿意只看榜，退出会删掉自己那行；人物能点进去看陪伴详情和上次聊到哪里，还能一键跳过去继续聊。';
+  var CHANGELOG = 'v0.3.1：新增「酒馆图片高清」（设置里可关，默认开）：整个酒馆里显示较大的糊缩略图自动换成原图，聊天头像、角色大图、背景图都清楚，不用再装高清插件；小列表头像保持缩略图省内存，图多的手机也不卡，关掉立即恢复原样。';
   var REPO = '1066952783-coder/SillyTavern-Tavern-Daily';
   var SETTINGS_KEY = 'tavern_daily_settings_v1';
   var CACHE_KEY = 'tavern_daily_cache_v2';
@@ -83,7 +83,7 @@
     { id: 'peach', name: '蜜桃汽水', desc: '蜜桃薄荷 · 莓果点缀', group: '经典主题', sw: ['#fff4ec', '#e8784f', '#3d9b7a'] },
     { id: 'bluetears', name: '蓝眼泪', desc: '星辰大海 · 沙滩珊瑚', group: '经典主题', sw: ['#123a5f', '#2e7bab', '#e58a6d'] }
   ];
-  function defaultSettings() { return { theme: 'pinkgold', pkConsent: '', gapMin: 60, sleepDays: 7, motion: true, gachaLink: true, pkAuto: false, pkServer: DEFAULT_PK_SERVER, pkServerCleared: false }; }
+  function defaultSettings() { return { theme: 'pinkgold', pkConsent: '', hdImages: true, gapMin: 60, sleepDays: 7, motion: true, gachaLink: true, pkAuto: false, pkServer: DEFAULT_PK_SERVER, pkServerCleared: false }; }
   function loadSettings() {
     try {
       var raw = hostWin.localStorage.getItem(SETTINGS_KEY);
@@ -4726,6 +4726,9 @@
     var bpPct = bp.total ? Math.round(bp.done / bp.total * 100) : 100;
     return '<div class="td-date">设置</div><div class="td-h1" style="font-size:28px">设置</div>' +
       group('美化主题', themeRows) +
+      group('图片高清',
+        row('酒馆图片高清', '把整个酒馆里糊的缩略图换成原图，聊天头像、角色大图、背景图都清楚，不用再装高清插件。小列表头像保持原样省内存；卡很多、手机吃紧可以关掉，关掉立即恢复',
+          switchBtn('hd-toggle', settings.hdImages !== false, '酒馆图片高清开关'))) +
       group('统计与扫描',
         row('多久没聊算一段结束', '影响陪伴时长估算，默认 60 分钟',
           segCtl('gap', [[30, '30分'], [60, '60分'], [90, '90分']], settings.gapMin)) +
@@ -5119,6 +5122,10 @@
         settings.gachaLink = settings.gachaLink === false ? true : false;
         saveSettings(); renderBody();
         toast(settings.gachaLink ? '已联动抽卡分类' : '已关闭联动，用日报内部标签');
+      } else if (action === 'hd-toggle') {
+        settings.hdImages = settings.hdImages === false ? true : false;
+        saveSettings(); hdSetEnabled(settings.hdImages); renderBody();
+        toast(settings.hdImages ? '酒馆图片高清已打开，大图换原图' : '已关高清，图片恢复原样');
       } else if (action === 'motion-toggle') {
         settings.motion = !settings.motion; saveSettings(); renderBody();
         toast(settings.motion ? '动效已打开' : '动效已关，页面静止了');
@@ -5385,12 +5392,148 @@
       if (openBtn) openBtn.addEventListener('click', openPanel);
     }
   }
+  // ---------- 全酒馆图片高清 ----------
+  // 酒馆缩略图只有小尺寸（avatar/persona 96x144、bg 160x90），显示大了必糊。
+  // 把显示较大的 /thumbnail?type=avatar|persona|bg&file=X 换成原图路径；
+  // 小列表头像（卡多时成百上千）保持缩略图，省内存不发热。关开关全部还原。
+  var HD_DIRS = { avatar: '/characters/', persona: '/User%20Avatars/', bg: '/backgrounds/' };
+  var hdObserver = null, hdQueue = [], hdQueued = (typeof WeakSet !== 'undefined') ? new WeakSet() : null;
+  var hdScheduled = false, hdSwapped = 0;
+  function hdOriginalUrl(src) {
+    var m = String(src || '').match(/\/thumbnail\?([^#]*)/);
+    if (!m) return '';
+    var type = '', file = '';
+    m[1].split('&').forEach(function (kv) {
+      var p = kv.split('=');
+      if (p[0] === 'type') type = decodeURIComponent(p[1] || '');
+      if (p[0] === 'file') { try { file = decodeURIComponent(p.slice(1).join('=') || ''); } catch (e) { file = p.slice(1).join('='); } }
+    });
+    if (!HD_DIRS[type] || !file || file.indexOf('..') >= 0) return '';
+    return HD_DIRS[type] + file.split('/').map(encodeURIComponent).join('/');
+  }
+  function hdDisplayWidth(img) {
+    var w = 0;
+    try { w = img.getBoundingClientRect ? img.getBoundingClientRect().width : 0; } catch (e) {}
+    if (!w) w = img.clientWidth || img.width || parseInt(img.getAttribute && img.getAttribute('width'), 10) || 0;
+    return w;
+  }
+  function hdShouldSwap(img) {
+    if (!img || img.tagName !== 'IMG') return false;
+    if (img.closest && img.closest('#td-overlay,#td-char-sheet,#td-emergency-close')) return false; // 自家面板已用原图
+    if (img.dataset && (img.dataset.tdHd || img.dataset.tdHdFailed)) return false;
+    var src = img.getAttribute('src') || '';
+    if (!hdOriginalUrl(src)) return false;
+    var w = hdDisplayWidth(img);
+    if (w > 110) return true; // 显示较大的图直接换原图
+    // 中等图：显示宽明显超过缩略图自然宽（96/160）也会糊，换；小列表头像不换
+    if (w >= 72 && img.naturalWidth && w > img.naturalWidth * 1.15) return true;
+    return false;
+  }
+  function hdSwap(img) {
+    var src = img.getAttribute('src') || '';
+    var orig = hdOriginalUrl(src);
+    if (!orig) return false;
+    img.dataset.tdHd = '1';
+    img.dataset.tdHdOrig = src;
+    var srcset = img.getAttribute('srcset');
+    if (srcset) { img.dataset.tdHdSrcset = srcset; img.removeAttribute('srcset'); }
+    img.addEventListener('error', function hdErr() {
+      // 原图读不到：回退原缩略图，不留破图，也不再重试这张
+      if (img.dataset.tdHd && img.getAttribute('src') === orig) {
+        img.dataset.tdHdFailed = '1'; img.dataset.tdHdFailedSrc = src;
+        hdRestore(img);
+      }
+    }, { once: true });
+    img.setAttribute('src', orig);
+    hdSwapped++;
+    return true;
+  }
+  function hdRestore(img) {
+    if (!img.dataset || !img.dataset.tdHd) return;
+    var orig = img.dataset.tdHdOrig;
+    var srcset = img.dataset.tdHdSrcset;
+    delete img.dataset.tdHd; delete img.dataset.tdHdOrig; delete img.dataset.tdHdSrcset;
+    if (srcset) img.setAttribute('srcset', srcset);
+    if (orig) img.setAttribute('src', orig);
+  }
+  function hdProcessBatch() {
+    hdScheduled = false;
+    if (destroyed || settings.hdImages === false) { hdQueue = []; return; }
+    var batch = hdQueue.splice(0, 60); // 分批处理，聊天滚动不被拖住
+    batch.forEach(function (img) {
+      if (hdQueued) hdQueued.delete(img);
+      try { if (hdShouldSwap(img)) hdSwap(img); } catch (e) {}
+    });
+    if (hdQueue.length) hdSchedule();
+  }
+  function hdSchedule() {
+    if (hdScheduled) return;
+    hdScheduled = true;
+    if (hostWin.requestAnimationFrame) hostWin.requestAnimationFrame(function () { setTimeout(hdProcessBatch, 30); });
+    else setTimeout(hdProcessBatch, 60);
+  }
+  function hdEnqueue(img) {
+    if (!img || img.tagName !== 'IMG') return;
+    if (hdQueued) { if (hdQueued.has(img)) return; hdQueued.add(img); }
+    hdQueue.push(img);
+    hdSchedule();
+  }
+  function hdScanRoot(root) {
+    if (!root) return;
+    if (root.tagName === 'IMG') hdEnqueue(root);
+    if (root.querySelectorAll) {
+      var imgs = root.querySelectorAll('img[src*="/thumbnail?"]');
+      for (var i = 0; i < imgs.length; i++) hdEnqueue(imgs[i]);
+    }
+  }
+  function hdStart() {
+    if (destroyed || settings.hdImages === false || hdObserver) return;
+    if (typeof hostWin.MutationObserver === 'undefined' || !doc.body) return;
+    hdObserver = new hostWin.MutationObserver(function (muts) {
+      for (var i = 0; i < muts.length; i++) {
+        var mu = muts[i];
+        if (mu.type === 'attributes') {
+          var img = mu.target;
+          var src = img.getAttribute ? (img.getAttribute('src') || '') : '';
+          if (img.dataset && img.dataset.tdHd && hdOriginalUrl(src) && src !== img.dataset.tdHdOrig) {
+            // 宿主把这张图换成了别的缩略图：清标记重新判断
+            delete img.dataset.tdHd; delete img.dataset.tdHdOrig; delete img.dataset.tdHdSrcset;
+            hdEnqueue(img);
+          } else if (img.dataset && img.dataset.tdHdFailed && src && src !== img.dataset.tdHdFailedSrc && hdOriginalUrl(src)) {
+            delete img.dataset.tdHdFailed; delete img.dataset.tdHdFailedSrc;
+            hdEnqueue(img);
+          } else if (!(img.dataset && img.dataset.tdHd)) {
+            hdEnqueue(img);
+          }
+        } else {
+          for (var j = 0; j < mu.addedNodes.length; j++) {
+            var n = mu.addedNodes[j];
+            if (n.nodeType === 1) hdScanRoot(n);
+          }
+        }
+      }
+    });
+    hdObserver.observe(doc.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['src'] });
+    hdScanRoot(doc.body);
+  }
+  function hdStop(restore) {
+    if (hdObserver) { try { hdObserver.disconnect(); } catch (e) {} hdObserver = null; }
+    hdQueue = [];
+    if (restore) {
+      var swapped = doc.querySelectorAll('img[data-td-hd]');
+      for (var i = 0; i < swapped.length; i++) hdRestore(swapped[i]);
+    }
+  }
+  function hdSetEnabled(on) {
+    if (on) hdStart(); else hdStop(true);
+  }
   var patrol = setInterval(function () {
     if (destroyed) return;
     try { if (doc.visibilityState !== 'hidden') ensureEntry(); } catch (e) {}
   }, 8000);
   timers.push(patrol);
   ensureEntry();
+  try { hdStart(); } catch (e) {} // 全酒馆图片高清默认开，设置里可关
   // 加载后自动后台补全：不用打开面板，酒馆开着就低并发慢慢补，进度存缓存
   var autoBackfillStarted = false;
   try {
@@ -5413,6 +5556,7 @@
 
   function destroy() {
     destroyed = true;
+    try { hdStop(true); } catch (e) {}
     if (typeof precomputeTimer !== 'undefined' && precomputeTimer) clearTimeout(precomputeTimer);
     cancelIdleBackfill();
     stopScanWatchdog();
@@ -5440,7 +5584,7 @@
       getLog: function () { return logLines.slice(); },
       estimateGenres: estimateGenres, gachaTagsFor: gachaTagsFor, gachaInfoFor: gachaInfoFor,
       normalizeModel: normalizeModel, extractModel: extractModel, extractModelDetail: extractModelDetail, cleanModelName: cleanModelName, computeSleep: computeSleep, computeModels: computeModels,
-      parseListResponse2: parseListResponse, computeRankTier: computeRankTier, encodePk: encodePk, decodePk: decodePk, pkLeaderboard: pkLeaderboard, pkReportPayload: pkReportPayload, renderPkBoardRows: renderPkBoardRows, renderMemory: renderMemory, tierLadderHtml: tierLadderHtml, renderPk: renderPk, recalculateAllTimes: recalculateAllTimes, getRecalcState: function () { return recalcState; }, kwWeight: kwWeight, renamePk: renamePk, addPkAlias: addPkAlias, playerFp: playerFp, renderBoardPage: renderBoardPage, consentCardHtml: consentCardHtml, pkJoined: pkJoined, joinPk: joinPk, exitPk: exitPk, removePkRow: removePkRow, openCharDetail: openCharDetail, closeCharDetail: closeCharDetail, goChatWithChar: goChatWithChar, boardAvatar: boardAvatar, avatarImg: avatarImg, THEMES: THEMES, renderBoardEntry: renderBoardEntry, renderReview: renderReview, renderRank: renderRank, renderOverview: renderOverview, scanCountText: scanCountText, DEFAULT_PK_SERVER: DEFAULT_PK_SERVER, loadPk: loadPk, reportPkAuto: reportPkAuto, fetchPkBoard: fetchPkBoard, getPkAutoState: function () { return pkAutoState; }, resetPkAutoThrottle: resetPkAutoThrottle, shapeFingerprint: shapeFingerprint, availableYears: availableYears, rangeBounds: rangeBounds,
+      parseListResponse2: parseListResponse, computeRankTier: computeRankTier, encodePk: encodePk, decodePk: decodePk, pkLeaderboard: pkLeaderboard, pkReportPayload: pkReportPayload, renderPkBoardRows: renderPkBoardRows, renderMemory: renderMemory, tierLadderHtml: tierLadderHtml, renderPk: renderPk, recalculateAllTimes: recalculateAllTimes, getRecalcState: function () { return recalcState; }, kwWeight: kwWeight, renamePk: renamePk, addPkAlias: addPkAlias, playerFp: playerFp, renderBoardPage: renderBoardPage, consentCardHtml: consentCardHtml, pkJoined: pkJoined, joinPk: joinPk, exitPk: exitPk, removePkRow: removePkRow, openCharDetail: openCharDetail, closeCharDetail: closeCharDetail, goChatWithChar: goChatWithChar, boardAvatar: boardAvatar, avatarImg: avatarImg, hdOriginalUrl: hdOriginalUrl, hdShouldSwap: hdShouldSwap, hdSwap: hdSwap, hdRestore: hdRestore, hdSetEnabled: hdSetEnabled, hdScanRoot: hdScanRoot, getHdState: function () { return { observing: !!hdObserver, swapped: hdSwapped, queued: hdQueue.length }; }, THEMES: THEMES, renderBoardEntry: renderBoardEntry, renderReview: renderReview, renderRank: renderRank, renderOverview: renderOverview, scanCountText: scanCountText, DEFAULT_PK_SERVER: DEFAULT_PK_SERVER, loadPk: loadPk, reportPkAuto: reportPkAuto, fetchPkBoard: fetchPkBoard, getPkAutoState: function () { return pkAutoState; }, resetPkAutoThrottle: resetPkAutoThrottle, shapeFingerprint: shapeFingerprint, availableYears: availableYears, rangeBounds: rangeBounds,
       readGachaSummaries: readGachaSummaries, nameFragments: nameFragments, isBadKeyword: isBadKeyword,
       gachaDiagText: gachaDiagText, getGachaDiag: function () { return gachaCache.diag; },
       cacheReady: cacheReady, getCacheStore: function () { return cacheStore; },
