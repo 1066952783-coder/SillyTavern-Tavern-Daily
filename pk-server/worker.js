@@ -250,6 +250,36 @@ export default {
       return json({ ok: true, champion: currentChampion(boards, date) });
     }
 
+    // 退出 PK 删行：POST /remove {id,name,aliases}（1 读 + 有删才 1 写）
+    // 按匿名 id 删日/月/综合三榜自己那行；无 id 旧行按当前名/曾用名清（与上报清旧行同规则，
+    // 不误删别人恰好同名的有 id 行）。冠军是自己就清掉冠军记录。
+    if (request.method === 'POST' && url.pathname === '/remove') {
+      let body;
+      try { body = await request.json(); } catch { return json({ error: '数据格式不对' }, 400); }
+      const id = cleanId(body.id);
+      if (!id) return json({ error: '缺少匿名记号，删不了' }, 400);
+      const name = cleanName(body.name);
+      const aliases = cleanAliases(body.aliases, name);
+      const names = [name, ...aliases].filter(Boolean);
+      const boards = await loadBoards(env);
+      let removed = 0;
+      const strip = rows => rows.filter(r => {
+        const mine = r.id ? r.id === id : (names.length && nameMatches(r.name, names));
+        if (mine) removed++;
+        return !mine;
+      });
+      boards.today.rows = strip(boards.today.rows);
+      boards.month.rows = strip(boards.month.rows);
+      boards.total = strip(boards.total);
+      const champ = boards.meta && boards.meta.champion;
+      if (champ && (champ.id ? champ.id === id : (names.length && nameMatches(champ.name, names)))) {
+        boards.meta = { champion: null };
+        removed++;
+      }
+      if (removed) await env.PK_KV.put('boards', JSON.stringify(boards));
+      return json({ ok: true, removed });
+    }
+
     // 榜单：GET /board?range=today|month|total&date=YYYY-MM-DD（1 读）
     if (request.method === 'GET' && url.pathname === '/board') {
       const range = ['total', 'month'].includes(url.searchParams.get('range')) ? url.searchParams.get('range') : 'today';
@@ -300,6 +330,6 @@ export default {
       return new Response(html, { headers: { 'Content-Type': 'text/html; charset=utf-8', ...CORS } });
     }
 
-    return json({ error: '没这个接口，用 POST /report 或 GET /board' }, 404);
+    return json({ error: '没这个接口，用 POST /report、POST /remove 或 GET /board' }, 404);
   },
 };

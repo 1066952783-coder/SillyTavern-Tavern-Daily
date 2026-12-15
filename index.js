@@ -1,7 +1,7 @@
 /* 酒馆日报加载头：优先用「单独更新」缓存下来的更新版本，
  * 缓存比本体旧就丢弃；本体代码在下面，缓存版更新时本体会自停让位。 */
 (function () {
-  var EMBEDDED = '0.2.10';
+  var EMBEDDED = '0.3.0';
   function verCmp(a, b) {
     var x = String(a).split('.').map(Number), y = String(b).split('.').map(Number);
     for (var i = 0; i < 3; i++) { if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) - (y[i] || 0); }
@@ -25,7 +25,7 @@
   } catch (e) {}
 })();
 
-/* 酒馆日报 v0.2.10
+/* 酒馆日报 v0.3.0
  * 像年度总结一样看自己在酒馆的日子：几点在聊、和哪张卡聊、聊了多久、
  * 推进了几条剧情线、关键词、题材占比、称号。
  * 日/周/月/年四档，八套美化主题。
@@ -35,14 +35,14 @@
  */
 (function () {
   'use strict';
-  var VERSION = '0.2.10';
+  var VERSION = '0.3.0';
   var DEFAULT_PK_SERVER = 'https://tavern-pk.mary123456abcat.workers.dev'; // 官方榜（公开地址）
   var SUMMARY_SCHEMA = 4; // 摘要结构版本：升级不触发全量补扫，缺字段用默认值
   var SCAN_FETCH_LIMIT = 300; // 首次/补扫单次最多拉全文条数，防 1643 条线卡死
   var SCAN_RECENT_DAYS = 90; // 常规扫描只拉近 90 天有活动的线全文
   var BACKFILL_BATCH = 150; // 待补线后台每批上限，空闲分批补完不卡
   var BACKFILL_FAIL_MAX = 2; // 同一条线连续读失败这么多次就先跳过，不堵后面的线
-  var CHANGELOG = 'v0.2.10：榜单重做成干净列表（砍领奖台和虚位以待），我的排名常驻可见、显示上榜人数、可复制邀请朋友；段位换成聊天套 15 档（潜水小透明→冒泡选手→接话选手→话匣子选手→聊天热身完毕→键盘冒烟→越聊越精神→聊天永动机→夜聊常驻嘉宾→聊到天亮的人→天亮了还不睡→人形打字机→打字机成精→酒馆话事人→酒馆活化石），称号也统一聊天梗；流畅大修——砍整页动画重播、无限动画和大阴影，后台补全不再频繁整页重渲染，榜单先显缓存再刷新。';
+  var CHANGELOG = 'v0.3.0：UI 全部重新装修，新增 6 个可切换风格（清透粉金默认、年度报告杂志、清新薄荷手账、深夜酒馆、月夜、霓虹夜，夜间字更清晰，旧主题保留）；榜单名字独占一行不再挤断，首字圆头像换小徽章，段位紫球换月亮奖牌；首次进榜单先问愿不愿意公开时长，愿意才加入 PK，不愿意只看榜，退出会删掉自己那行；人物能点进去看陪伴详情和上次聊到哪里，还能一键跳过去继续聊。';
   var REPO = '1066952783-coder/SillyTavern-Tavern-Daily';
   var SETTINGS_KEY = 'tavern_daily_settings_v1';
   var CACHE_KEY = 'tavern_daily_cache_v2';
@@ -95,16 +95,22 @@
 
   // ---------- 设置 ----------
   var THEMES = [
-    { id: 'nocturne', name: '夜曲粉 · 推荐', desc: '粉色玻璃 · 衬线标题 · 爱心蝴蝶结', sw: ['#fdeef4', '#e58bb1', '#f2b183'] },
-    { id: 'cream', name: '奶油日报', desc: '奶油纸面 · 薄荷蜜桃', sw: ['#fdfbf7', '#4f9278', '#e08a63'] },
-    { id: 'mist', name: '雾蓝玻璃', desc: '雾蓝 · 青柠珊瑚', sw: ['#eef2f6', '#2f6da3', '#e58a6d'] },
-    { id: 'sakura', name: '樱粉手账', desc: '樱粉 · 莓果薄荷', sw: ['#fdf1f3', '#b84f78', '#5da88c'] },
-    { id: 'night', name: '夜读墨色', desc: '墨色夜读 · 金与青', sw: ['#23211f', '#c9a86a', '#6fae9d'] },
-    { id: 'celadon', name: '青瓷宣纸', desc: '青瓷釉 · 朱砂 · 赭石', sw: ['#f4f1e6', '#4f8271', '#bb4f3a'] },
-    { id: 'peach', name: '蜜桃汽水', desc: '蜜桃薄荷 · 莓果点缀', sw: ['#fff4ec', '#e8784f', '#3d9b7a'] },
-    { id: 'bluetears', name: '蓝眼泪', desc: '星辰大海 · 沙滩珊瑚', sw: ['#123a5f', '#2e7bab', '#e58a6d'] }
+    { id: 'pinkgold', name: '清透粉金 · 推荐', desc: '浅粉底 · 粉金点缀 · 圆润柔光', group: '新风格', sw: ['#fff6f9', '#c95d8d', '#bd8f35'] },
+    { id: 'magazine', name: '年度报告杂志', desc: '奶油纸面 · 衬线大字 · 墨绿赭金', group: '新风格', sw: ['#f8f2e7', '#3f7d63', '#a97f3f'] },
+    { id: 'mint', name: '清新薄荷手账', desc: '薄荷奶油 · 圆润可爱 · 橙绿点缀', group: '新风格', sw: ['#f0f8f1', '#2f9e77', '#ef9a52'] },
+    { id: 'tavernnight', name: '深夜酒馆', desc: '暖棕夜色 · 奶油字 · 琥珀金', group: '夜间主题', sw: ['#211913', '#d9a45b', '#f8ecd4'] },
+    { id: 'moonblue', name: '月夜', desc: '深蓝夜色 · 月光字 · 清楚不刺眼', group: '夜间主题', sw: ['#14213c', '#86b6e8', '#f0f5ff'] },
+    { id: 'neon', name: '霓虹夜', desc: '深紫粉 · 霓虹点缀 · 字保持清晰', group: '夜间主题', sw: ['#251536', '#ec83cb', '#fdf0ff'] },
+    { id: 'nocturne', name: '夜曲粉', desc: '粉色玻璃 · 衬线标题 · 爱心蝴蝶结', group: '经典主题', sw: ['#fdeef4', '#e58bb1', '#f2b183'] },
+    { id: 'cream', name: '奶油日报', desc: '奶油纸面 · 薄荷蜜桃', group: '经典主题', sw: ['#fdfbf7', '#4f9278', '#e08a63'] },
+    { id: 'mist', name: '雾蓝玻璃', desc: '雾蓝 · 青柠珊瑚', group: '经典主题', sw: ['#eef2f6', '#2f6da3', '#e58a6d'] },
+    { id: 'sakura', name: '樱粉手账', desc: '樱粉 · 莓果薄荷', group: '经典主题', sw: ['#fdf1f3', '#b84f78', '#5da88c'] },
+    { id: 'night', name: '夜读墨色', desc: '墨色夜读 · 金与青', group: '经典主题', sw: ['#23211f', '#c9a86a', '#6fae9d'] },
+    { id: 'celadon', name: '青瓷宣纸', desc: '青瓷釉 · 朱砂 · 赭石', group: '经典主题', sw: ['#f4f1e6', '#4f8271', '#bb4f3a'] },
+    { id: 'peach', name: '蜜桃汽水', desc: '蜜桃薄荷 · 莓果点缀', group: '经典主题', sw: ['#fff4ec', '#e8784f', '#3d9b7a'] },
+    { id: 'bluetears', name: '蓝眼泪', desc: '星辰大海 · 沙滩珊瑚', group: '经典主题', sw: ['#123a5f', '#2e7bab', '#e58a6d'] }
   ];
-  function defaultSettings() { return { theme: 'cream', gapMin: 60, sleepDays: 7, motion: true, gachaLink: true, pkAuto: false, pkServer: DEFAULT_PK_SERVER, pkServerCleared: false }; }
+  function defaultSettings() { return { theme: 'pinkgold', pkConsent: '', gapMin: 60, sleepDays: 7, motion: true, gachaLink: true, pkAuto: false, pkServer: DEFAULT_PK_SERVER, pkServerCleared: false }; }
   function loadSettings() {
     try {
       var raw = hostWin.localStorage.getItem(SETTINGS_KEY);
@@ -3079,13 +3085,108 @@
       '.td-switch i{transition:transform .2s ease-out}',
       // 主题变量
       '#td-modal[data-td-theme="cream"]{--td-bg:#f7f1e6;--td-surface:#ffffff;--td-ink:#2e241c;--td-sub:#5f4f42;--td-line:#e3d5c2;--td-accent:#3f8a6d;--td-accent2:#d97f63;--td-accent3:#7aa7c7;--td-gold:#b99256;--td-chip:#eef3ec;--td-bar:#cfe3d8;--td-track:#f1ebe0;--td-peak-bg:#fdf1e9;--td-quote:#7d5f47;--td-radius:18px;--td-border-style:solid;--td-shadow:0 2px 14px rgba(96,74,54,.06);--td-seg-bg:#f1ebe0;--td-seg-on:#ffffff;--td-deco:#b99256;--td-font-title:"Noto Serif SC","Songti SC","SimSun",serif}',
-      '#td-modal[data-td-theme="nocturne"]{--td-bg:#fdf3f7;--td-surface:#ffffff;--td-ink:#3d2430;--td-sub:#6f4a5a;--td-line:#ecd3dd;--td-accent:#c95d8d;--td-accent2:#e39a63;--td-accent3:#7fb8a4;--td-gold:#c79a3f;--td-chip:#fbe9f0;--td-bar:#efc3d4;--td-track:#f5e3ea;--td-peak-bg:#fff6ef;--td-quote:#9c4a6d;--td-radius:24px;--td-border-style:solid;--td-shadow:0 3px 14px rgba(180,105,140,.08);--td-seg-bg:#f7e7ee;--td-seg-on:#ffffff;--td-deco:#d98bab;--td-font-title:"Noto Serif SC","Songti SC",serif}',
+      '#td-modal[data-td-theme="nocturne"]{--td-bg:#fdf3f7;--td-surface:#ffffff;--td-ink:#3d2430;--td-sub:#6f4a5a;--td-line:#ecd3dd;--td-accent:#ad4272;--td-accent2:#e39a63;--td-accent3:#7fb8a4;--td-gold:#c79a3f;--td-chip:#fbe9f0;--td-bar:#efc3d4;--td-track:#f5e3ea;--td-peak-bg:#fff6ef;--td-quote:#9c4a6d;--td-radius:24px;--td-border-style:solid;--td-shadow:0 3px 14px rgba(180,105,140,.08);--td-seg-bg:#f7e7ee;--td-seg-on:#ffffff;--td-deco:#d98bab;--td-font-title:"Noto Serif SC","Songti SC",serif}',
       '#td-modal[data-td-theme="mist"]{--td-bg:#d7e7f3;--td-surface:#ffffff;--td-ink:#10263a;--td-sub:#2b465e;--td-line:#8fb2cb;--td-accent:#2f6da3;--td-accent2:#e58a6d;--td-accent3:#58a88f;--td-gold:#8a7a4a;--td-chip:#dcebf5;--td-bar:#a9c8e0;--td-track:#d7e6f2;--td-peak-bg:#fdeee7;--td-quote:#33566f;--td-radius:20px;--td-border-style:solid;--td-shadow:0 2px 10px rgba(50,90,130,.12);--td-seg-bg:#bcd4e8;--td-seg-on:#ffffff;--td-deco:#4a90c4;--td-font-title:"Noto Serif SC","Songti SC",serif}',
       '#td-modal[data-td-theme="sakura"]{--td-bg:#fbe7ee;--td-surface:#ffffff;--td-ink:#3d1f2a;--td-sub:#6d3549;--td-line:#d99ab2;--td-accent:#b84f78;--td-accent2:#d97b9c;--td-accent3:#5da88c;--td-gold:#b98a4a;--td-chip:#f7dbe4;--td-bar:#eeb9cb;--td-track:#f3d3de;--td-peak-bg:#fdeef3;--td-quote:#8a3f5c;--td-radius:20px;--td-border-style:solid;--td-shadow:0 2px 12px rgba(160,80,115,.14);--td-seg-bg:#f3d3de;--td-seg-on:#ffffff;--td-deco:#d97b9c;--td-font-title:"Noto Serif SC","Songti SC",serif}',
       '#td-modal[data-td-theme="night"]{--td-bg:#171512;--td-surface:#26221d;--td-ink:#f5ecd9;--td-sub:#d8c6a4;--td-line:#55483a;--td-accent:#c9a86a;--td-accent2:#db8a6d;--td-accent3:#6fae9d;--td-gold:#d9b978;--td-chip:#332c24;--td-bar:#6b5a40;--td-track:#3a332a;--td-peak-bg:#3d3020;--td-quote:#d3bd93;--td-radius:18px;--td-border-style:solid;--td-shadow:0 4px 18px rgba(0,0,0,.35);--td-seg-bg:#332e29;--td-seg-on:#4a4238;--td-deco:#c9a86a;--td-font-title:"Noto Serif SC","Songti SC",serif}',
       '#td-modal[data-td-theme="celadon"]{--td-bg:#e9eedd;--td-surface:#fffdf4;--td-ink:#22332a;--td-sub:#46584a;--td-line:#b3c29c;--td-accent:#4f8271;--td-accent2:#bb4f3a;--td-accent3:#c99a3f;--td-gold:#a98f57;--td-chip:#e2ead2;--td-bar:#c9dcbc;--td-track:#e6e8d2;--td-peak-bg:#f7e9dc;--td-quote:#546a5b;--td-radius:14px;--td-border-style:solid;--td-shadow:0 2px 12px rgba(90,110,85,.1);--td-seg-bg:#e6e8d2;--td-seg-on:#fdfbf3;--td-deco:#bb4f3a;--td-font-title:"Noto Serif SC","Songti SC","SimSun",serif}',
       '#td-modal[data-td-theme="peach"]{--td-bg:#fff0e2;--td-surface:#ffffff;--td-ink:#3c2a20;--td-sub:#6f5040;--td-line:#eda87e;--td-accent:#3d9b7a;--td-accent2:#e8784f;--td-accent3:#d97b9c;--td-gold:#c9933f;--td-chip:#fde3d2;--td-bar:#f7cdb2;--td-track:#fde6d4;--td-peak-bg:#fff0e2;--td-quote:#a85f3f;--td-radius:24px;--td-border-style:solid;--td-shadow:0 3px 16px rgba(220,140,95,.13);--td-seg-bg:#fde6d4;--td-seg-on:#ffffff;--td-deco:#e8784f;--td-font-title:"Noto Serif SC","Songti SC",serif}',
       '#td-modal[data-td-theme="bluetears"]{--td-bg:#e8efec;--td-surface:#ffffff;--td-ink:#0f2c47;--td-sub:#38546e;--td-line:#b9c8bd;--td-accent:#14507f;--td-accent2:#2e7bab;--td-accent3:#e58a6d;--td-gold:#c9a86a;--td-chip:#d8e5ec;--td-bar:#a9c8de;--td-track:#d8e2da;--td-peak-bg:#fdeee7;--td-quote:#3d6079;--td-radius:16px;--td-border-style:solid;--td-shadow:0 2px 14px rgba(30,60,90,.1);--td-seg-bg:#d8e2da;--td-seg-on:#ffffff;--td-deco:#7fb2d9;--td-font-title:"Noto Serif SC","Songti SC",serif}',
+      '/* v0.3.0 全装修：预览六风格 + 同意卡 + 人物详情，流畅底线不变 */',
+      '.td-masthead-kicker{letter-spacing:.3em}',
+      '.td-masthead-title{font-size:26px}',
+      '.td-h1{font-size:26px}',
+      '.td-card-lab{letter-spacing:.18em}',
+      '.td-board-row{grid-template-columns:26px 42px minmax(0,1fr) auto;column-gap:10px;padding:13px 4px}',
+      '.td-board-first{padding:15px 4px 13px}',
+      '.td-board-ava{width:42px;height:42px;border:1px solid var(--td-line)}',
+      '.td-board-first .td-board-ava{width:48px;height:48px;border-color:var(--td-gold)}',
+      '.td-badge-ico{width:58%;height:58%;display:block}',
+      '.td-board-name{font-size:16px;font-weight:700}',
+      '.td-board-first .td-board-name{font-size:17.5px}',
+      '.td-board-meta{font-size:12.5px;margin-top:3px}',
+      '.td-board-dur{font-size:15px}',
+      '.td-my-strip{padding:12px 14px;border-radius:16px;background:var(--td-chip)}',
+      '.td-my-strip-rank{font-size:17px}',
+      '.td-orb{width:88px;height:88px;border:2px solid var(--td-gold);background:var(--td-chip);color:var(--td-ink);box-shadow:none}',
+      '.td-orb-moon{width:30px;height:30px;color:var(--td-gold);display:block;margin:0 auto 3px}',
+      '.td-orb-tier{font-size:14.5px;color:var(--td-ink)}',
+      '.td-clickable{cursor:pointer}',
+      '.td-click-hint{font-size:12px;color:var(--td-accent);font-weight:650;white-space:nowrap}',
+      '.td-consent{margin-top:12px;border:1.5px solid var(--td-accent);border-radius:var(--td-radius);background:var(--td-surface);padding:18px 16px}',
+      '.td-consent-title{font-family:var(--td-font-title);font-size:20px;font-weight:700;line-height:1.4}',
+      '.td-consent p{color:var(--td-sub);font-size:13.5px;line-height:1.7;margin:8px 0 0}',
+      '.td-consent p b{color:var(--td-ink)}',
+      '.td-consent-btns{display:flex;gap:10px;margin-top:16px;flex-wrap:wrap}',
+      '.td-consent-btns .td-btn{flex:1;min-width:140px;padding:12px 10px;font-size:14.5px;font-weight:700}',
+      '.td-join-strip{display:flex;align-items:center;gap:10px;margin-top:12px;padding:12px 14px;border-radius:16px;background:var(--td-chip);font-size:13.5px}',
+      '.td-join-strip span{flex:1;min-width:0;line-height:1.6}',
+      '#td-char-sheet{position:fixed;inset:0;z-index:2147483100;display:flex;align-items:flex-end;justify-content:center;background:rgba(40,28,22,.45);box-sizing:border-box}',
+      '.td-sheet-card{width:100%;max-width:520px;max-height:calc(100vh - 40px);overflow-y:auto;background:var(--td-bg);color:var(--td-ink);border-radius:24px 24px 0 0;padding:18px 18px 26px;box-sizing:border-box;font-family:\'Noto Sans SC\',\'PingFang SC\',\'Microsoft YaHei\',sans-serif;line-height:1.6;font-size:15px}',
+      '.td-sheet-card *{box-sizing:border-box}',
+      '.td-sheet-head{display:flex;align-items:flex-start;gap:12px}',
+      '.td-sheet-ava{width:76px;height:96px;border-radius:16px;object-fit:cover;object-position:50% 18%;background:var(--td-chip);flex:none;border:2px solid var(--td-gold)}',
+      '.td-sheet-fb{display:none;width:76px;height:96px;border-radius:16px;background:var(--td-chip);color:var(--td-gold);align-items:center;justify-content:center;flex:none;border:2px solid var(--td-gold)}',
+      '.td-sheet-name{font-family:var(--td-font-title);font-size:24px;font-weight:700;line-height:1.3;overflow-wrap:anywhere}',
+      '.td-sheet-stats{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}',
+      '.td-sheet-stat{background:var(--td-surface);border:1px solid var(--td-line);border-radius:14px;padding:9px 13px;font-size:13px;color:var(--td-sub)}',
+      '.td-sheet-stat b{display:block;font-size:16px;color:var(--td-ink)}',
+      '.td-sheet-lab{font-size:12px;letter-spacing:.18em;color:var(--td-accent);font-weight:700;margin:18px 0 8px}',
+      '.td-excerpt{background:var(--td-surface);border:1px solid var(--td-line);border-radius:16px;padding:12px 14px}',
+      '.td-excerpt-row{padding:8px 0;border-bottom:1px solid var(--td-line)}',
+      '.td-excerpt-row:last-child{border-bottom:none}',
+      '.td-excerpt-who{font-size:12px;color:var(--td-accent);font-weight:700}',
+      '.td-excerpt-who.me{color:var(--td-accent2)}',
+      '.td-excerpt-time{font-size:11.5px;color:var(--td-sub);margin-left:8px;font-weight:400}',
+      '.td-excerpt-text{font-size:14px;line-height:1.65;margin-top:2px;overflow-wrap:anywhere}',
+      '.td-sheet-btns{display:flex;gap:10px;margin-top:18px}',
+      '.td-sheet-btns .td-btn{flex:1;padding:13px 10px;font-size:15px;font-weight:700;border-radius:999px;border:1px solid var(--td-line);background:var(--td-surface);color:var(--td-ink);cursor:pointer;font-family:inherit}',
+      '.td-sheet-btns .td-btn-primary{background:var(--td-accent);color:#fff;border-color:var(--td-accent)}',
+      '.td-theme-group-lab{font-size:12px;font-weight:700;letter-spacing:.2em;color:var(--td-accent);padding:14px 2px 2px}',
+      '#td-modal[data-td-theme=\'magazine\'] .td-card{border-top:2px solid var(--td-gold)}',
+      '#td-modal[data-td-theme=\'magazine\'] .td-titlecard{background:linear-gradient(115deg,#3f7d63,#7a9a6d 60%,#c96f4a)}',
+      '#td-modal[data-td-theme=\'pinkgold\'] .td-card{border-top:2px solid #e7c98a}',
+      '#td-modal[data-td-theme=\'pinkgold\'] .td-titlecard{background:linear-gradient(115deg,#e58bb1,#c95d8d 55%,#e39a63)}',
+      '#td-modal[data-td-theme=\'pinkgold\'] .td-cover{border:2px solid #e7c98a}',
+      '#td-modal[data-td-theme=\'mint\'] .td-card{border:1.5px dashed #a9d8bf}',
+      '#td-modal[data-td-theme=\'mint\'] .td-chip{border:1px dashed #a9d8bf}',
+      '#td-modal[data-td-theme=\'mint\'] .td-titlecard{background:linear-gradient(115deg,#2f9e77,#57b98a 55%,#ef9a52)}',
+      '#td-modal[data-td-theme=\'tavernnight\'] .td-card-lab:before{content:\'✦ \';color:var(--td-gold)}',
+      '#td-modal[data-td-theme=\'tavernnight\'] .td-titlecard{background:linear-gradient(115deg,#8a6428,#d9a45b 55%,#c97b5a);color:#2b1d10}',
+      '#td-modal[data-td-theme=\'tavernnight\'] .td-titlecard .td-card-lab,#td-modal[data-td-theme=\'tavernnight\'] .td-titlecard-sub,#td-modal[data-td-theme=\'tavernnight\'] .td-titlecard .td-concept{color:rgba(43,29,16,.85)}',
+      '#td-modal[data-td-theme=\'moonblue\'] .td-card-lab:before{content:\'☾ \';color:var(--td-gold)}',
+      '#td-modal[data-td-theme=\'moonblue\'] .td-titlecard{background:linear-gradient(115deg,#2c4a7c,#4a74b8 55%,#86b6e8)}',
+      '#td-modal[data-td-theme=\'neon\'] .td-card{border-color:#6b4496}',
+      '#td-modal[data-td-theme=\'neon\'] .td-titlecard{background:linear-gradient(115deg,#b84fd0,#ec83cb 55%,#9d8cff)}',
+      '#td-modal[data-td-theme=\'neon\'] .td-nav button.on{color:var(--td-accent)}',
+      '#td-modal .td-page-anim{animation:none}',
+      '.td-cover-img{object-position:50% 12%}',
+      '.td-cover-img.td-img-lowres{object-fit:contain;background:linear-gradient(160deg,var(--td-chip),var(--td-peak-bg))}',
+      '.td-sheet-ava.td-img-lowres,.td-topimg.td-img-lowres{object-fit:contain;background:var(--td-chip)}',
+      '.td-sheet-ava{object-position:50% 12%}',
+      '.td-board-row{grid-template-columns:24px 40px minmax(0,1fr) auto;column-gap:8px}',
+      '.td-board-ava{width:40px;height:40px}',
+      '.td-board-first .td-board-ava{width:46px;height:46px}',
+      '.td-board-name{font-size:15.5px}',
+      '.td-board-first .td-board-name{font-size:16.5px}',
+      '.td-board-name-txt{word-break:keep-all}',
+      '.td-board-meta{font-size:12px;white-space:normal}',
+      '.td-board-dur{font-size:14.5px}',
+      '.td-board-first .td-board-dur{font-size:16px}',
+      '.td-consent-btns .td-btn-primary{flex:1.25}',
+      '.td-consent-btns .td-btn{font-size:14px;white-space:nowrap}',
+      '#td-modal[data-td-theme=\'pinkgold\']{--td-bg:#fff6f9;--td-surface:#ffffff;--td-ink:#402631;--td-sub:#7d5566;--td-line:#f0d7e1;--td-accent:#ad4272;--td-accent2:#e39a63;--td-accent3:#7fb8a4;--td-gold:#a87c28;--td-chip:#fbe9f0;--td-bar:#efc3d4;--td-track:#f5e3ea;--td-peak-bg:#fff6ef;--td-quote:#9c4a6d;--td-radius:22px;--td-border-style:solid;--td-shadow:none;--td-seg-bg:#f7e7ee;--td-seg-on:#ffffff;--td-deco:#d98bab;--td-font-title:"Noto Serif SC","Songti SC",serif}',
+      '#td-char-sheet[data-td-theme=\'pinkgold\']{--td-bg:#fff6f9;--td-surface:#ffffff;--td-ink:#402631;--td-sub:#7d5566;--td-line:#f0d7e1;--td-accent:#ad4272;--td-accent2:#e39a63;--td-accent3:#7fb8a4;--td-gold:#a87c28;--td-chip:#fbe9f0;--td-bar:#efc3d4;--td-track:#f5e3ea;--td-peak-bg:#fff6ef;--td-quote:#9c4a6d;--td-radius:22px;--td-border-style:solid;--td-shadow:none;--td-seg-bg:#f7e7ee;--td-seg-on:#ffffff;--td-deco:#d98bab;--td-font-title:"Noto Serif SC","Songti SC",serif}',
+      '#td-modal[data-td-theme=\'magazine\']{--td-bg:#f8f2e7;--td-surface:#fffdf7;--td-ink:#2d2117;--td-sub:#6f5c44;--td-line:#e0d2ba;--td-accent:#33684f;--td-accent2:#c96f4a;--td-accent3:#7aa7c7;--td-gold:#96702f;--td-chip:#efe6d2;--td-bar:#cfe3d8;--td-track:#efe6d2;--td-peak-bg:#fdf1e9;--td-quote:#7d5f47;--td-radius:14px;--td-border-style:solid;--td-shadow:none;--td-seg-bg:#efe6d2;--td-seg-on:#fffdf7;--td-deco:#a97f3f;--td-font-title:"Noto Serif SC","Songti SC",serif}',
+      '#td-char-sheet[data-td-theme=\'magazine\']{--td-bg:#f8f2e7;--td-surface:#fffdf7;--td-ink:#2d2117;--td-sub:#6f5c44;--td-line:#e0d2ba;--td-accent:#33684f;--td-accent2:#c96f4a;--td-accent3:#7aa7c7;--td-gold:#96702f;--td-chip:#efe6d2;--td-bar:#cfe3d8;--td-track:#efe6d2;--td-peak-bg:#fdf1e9;--td-quote:#7d5f47;--td-radius:14px;--td-border-style:solid;--td-shadow:none;--td-seg-bg:#efe6d2;--td-seg-on:#fffdf7;--td-deco:#a97f3f;--td-font-title:"Noto Serif SC","Songti SC",serif}',
+      '#td-modal[data-td-theme=\'mint\']{--td-bg:#f0f8f1;--td-surface:#ffffff;--td-ink:#21352b;--td-sub:#4f6d5b;--td-line:#cfe6d8;--td-accent:#22795a;--td-accent2:#d97c33;--td-accent3:#5da88c;--td-gold:#96702f;--td-chip:#e2f2e7;--td-bar:#bfe3cf;--td-track:#e2f2e7;--td-peak-bg:#fdf3e7;--td-quote:#3f6d57;--td-radius:22px;--td-border-style:solid;--td-shadow:none;--td-seg-bg:#e2f2e7;--td-seg-on:#ffffff;--td-deco:#2f9e77;--td-font-title:"Noto Sans SC","PingFang SC",sans-serif}',
+      '#td-char-sheet[data-td-theme=\'mint\']{--td-bg:#f0f8f1;--td-surface:#ffffff;--td-ink:#21352b;--td-sub:#4f6d5b;--td-line:#cfe6d8;--td-accent:#22795a;--td-accent2:#d97c33;--td-accent3:#5da88c;--td-gold:#96702f;--td-chip:#e2f2e7;--td-bar:#bfe3cf;--td-track:#e2f2e7;--td-peak-bg:#fdf3e7;--td-quote:#3f6d57;--td-radius:22px;--td-border-style:solid;--td-shadow:none;--td-seg-bg:#e2f2e7;--td-seg-on:#ffffff;--td-deco:#2f9e77;--td-font-title:"Noto Sans SC","PingFang SC",sans-serif}',
+      '#td-modal[data-td-theme=\'tavernnight\']{--td-bg:#211913;--td-surface:#2c221a;--td-ink:#f8ecd4;--td-sub:#d8c3a2;--td-line:#4f3e2f;--td-accent:#d9a45b;--td-accent2:#e09a72;--td-accent3:#8fc7ae;--td-gold:#e6c078;--td-chip:#3a2c20;--td-bar:#6b5233;--td-track:#3a2c20;--td-peak-bg:#3d2c1c;--td-quote:#e8d5ae;--td-radius:18px;--td-border-style:solid;--td-shadow:none;--td-seg-bg:#3a2c20;--td-seg-on:#54402c;--td-deco:#d9a45b;--td-font-title:"Noto Serif SC","Songti SC",serif}',
+      '#td-char-sheet[data-td-theme=\'tavernnight\']{--td-bg:#211913;--td-surface:#2c221a;--td-ink:#f8ecd4;--td-sub:#d8c3a2;--td-line:#4f3e2f;--td-accent:#d9a45b;--td-accent2:#e09a72;--td-accent3:#8fc7ae;--td-gold:#e6c078;--td-chip:#3a2c20;--td-bar:#6b5233;--td-track:#3a2c20;--td-peak-bg:#3d2c1c;--td-quote:#e8d5ae;--td-radius:18px;--td-border-style:solid;--td-shadow:none;--td-seg-bg:#3a2c20;--td-seg-on:#54402c;--td-deco:#d9a45b;--td-font-title:"Noto Serif SC","Songti SC",serif}',
+      '#td-modal[data-td-theme=\'moonblue\']{--td-bg:#14213c;--td-surface:#1c2a47;--td-ink:#f0f5ff;--td-sub:#bccde9;--td-line:#354c73;--td-accent:#86b6e8;--td-accent2:#a8c8ef;--td-accent3:#8fd0c2;--td-gold:#dec27e;--td-chip:#24365a;--td-bar:#3d5a8c;--td-track:#24365a;--td-peak-bg:#24365a;--td-quote:#c9d9f2;--td-radius:18px;--td-border-style:solid;--td-shadow:none;--td-seg-bg:#24365a;--td-seg-on:#354c73;--td-deco:#86b6e8;--td-font-title:"Noto Serif SC","Songti SC",serif}',
+      '#td-char-sheet[data-td-theme=\'moonblue\']{--td-bg:#14213c;--td-surface:#1c2a47;--td-ink:#f0f5ff;--td-sub:#bccde9;--td-line:#354c73;--td-accent:#86b6e8;--td-accent2:#a8c8ef;--td-accent3:#8fd0c2;--td-gold:#dec27e;--td-chip:#24365a;--td-bar:#3d5a8c;--td-track:#24365a;--td-peak-bg:#24365a;--td-quote:#c9d9f2;--td-radius:18px;--td-border-style:solid;--td-shadow:none;--td-seg-bg:#24365a;--td-seg-on:#354c73;--td-deco:#86b6e8;--td-font-title:"Noto Serif SC","Songti SC",serif}',
+      '#td-modal[data-td-theme=\'neon\']{--td-bg:#251536;--td-surface:#2f1e45;--td-ink:#fdf0ff;--td-sub:#dec0ec;--td-line:#50356e;--td-accent:#ec83cb;--td-accent2:#9d8cff;--td-accent3:#7fe0d4;--td-gold:#f2c14e;--td-chip:#3c2657;--td-bar:#5c3d82;--td-track:#3c2657;--td-peak-bg:#3c2657;--td-quote:#eecdf5;--td-radius:20px;--td-border-style:solid;--td-shadow:none;--td-seg-bg:#3c2657;--td-seg-on:#50356e;--td-deco:#ec83cb;--td-font-title:"Noto Sans SC","PingFang SC",sans-serif}',
+      '#td-char-sheet[data-td-theme=\'neon\']{--td-bg:#251536;--td-surface:#2f1e45;--td-ink:#fdf0ff;--td-sub:#dec0ec;--td-line:#50356e;--td-accent:#ec83cb;--td-accent2:#9d8cff;--td-accent3:#7fe0d4;--td-gold:#f2c14e;--td-chip:#3c2657;--td-bar:#5c3d82;--td-track:#3c2657;--td-peak-bg:#3c2657;--td-quote:#eecdf5;--td-radius:20px;--td-border-style:solid;--td-shadow:none;--td-seg-bg:#3c2657;--td-seg-on:#50356e;--td-deco:#ec83cb;--td-font-title:"Noto Sans SC","PingFang SC",sans-serif}',
     ].join('\n');
     return themeCssCache;
   }
@@ -3233,7 +3334,7 @@
     backfillQueued = false;
     if (countUpRaf) { try { hostWin.cancelAnimationFrame(countUpRaf); } catch (e) {} countUpRaf = 0; }
     hideErrorBar();
-    ['td-emergency-close', 'td-force-exit', 'td-overlay'].forEach(function (id) {
+    ['td-emergency-close', 'td-force-exit', 'td-overlay', 'td-char-sheet'].forEach(function (id) {
       var el = doc.getElementById(id);
       if (el) el.remove();
     });
@@ -3252,15 +3353,29 @@
     if (Number(ui.year) === new Date().getFullYear()) return '今年';
     return ui.year + ' 年';
   }
-  function avatarImg(avatar, name, cls, fbCls) {
-    var initial = esc(String(name || '?').slice(0, 1));
+  function avatarImg(avatar, name, cls, fbCls, big) {
+    var fb = badgeIcon('moon', 'td-badge-ico');
     if (!avatar || String(avatar).indexOf('group:') === 0) {
-      return '<span class="' + fbCls + '" style="display:flex">' + initial + '</span>';
+      return '<span class="' + fbCls + '" style="display:flex" aria-hidden="true">' + fb + '</span>';
     }
-    var src = '/thumbnail?type=avatar&file=' + encodeURIComponent(avatar);
+    var thumb = '/thumbnail?type=avatar&file=' + encodeURIComponent(avatar);
+    // 大封面/详情大图用角色原图（/characters/<文件>），缩略图只有小尺寸拉满必糊；
+    // 原图读不到回退缩略图，再不行占位。小头像继续用缩略图省流量。
+    var src = big ? '/characters/' + encodeURIComponent(avatar) : thumb;
+    var onerr = big
+      ? "if(!this.dataset.tdFb){this.dataset.tdFb=1;this.src='" + thumb + "';}else{this.style.display='none';this.nextElementSibling.style.display='flex';}"
+      : "this.style.display='none';this.nextElementSibling.style.display='flex'";
+    // 原图本身分辨率低就不硬拉满：contain + 柔和底衬，宁可留边不要糊
+    var onload = big
+      ? ' onload="if(this.naturalWidth&&this.naturalWidth<420)this.classList.add(\'td-img-lowres\')"'
+      : '';
     return '<img class="' + cls + '" src="' + src + '" alt="" loading="lazy" ' +
-      'decoding="async" onerror="this.style.display=\'none\';this.nextElementSibling.style.display=\'flex\'">' +
-      '<span class="' + fbCls + '">' + initial + '</span>';
+      'decoding="async"' + onload + ' onerror="' + onerr + '">' +
+      '<span class="' + fbCls + '" aria-hidden="true">' + fb + '</span>';
+  }
+  function charAttrs(avatar, name) {
+    return ' data-td-action="char-detail" data-td-avatar="' + esc(avatar || '') +
+      '" data-td-name="' + esc(name || '') + '" role="button" title="点开看陪伴详情"';
   }
   function rangeTitle() {
     var now = new Date();
@@ -3569,7 +3684,7 @@
     }, function () { throw new Error('服务器返回 HTTP ' + r.status); });
   }
   function reportPkAuto() {
-    if (!settings.pkAuto || !pkServerBase()) return Promise.resolve(false);
+    if (settings.pkConsent !== 'yes' || !settings.pkAuto || !pkServerBase()) return Promise.resolve(false); // 没点头同意绝不上报
     if (scanState.running) return Promise.resolve(false); // 上报等数据扫完；看榜不受扫描影响
     var payload = pkReportPayload(myPkData());
     var now = Date.now();
@@ -3658,7 +3773,7 @@
     resetPkAutoThrottle(); // 改名后立即重新上报，不等节流
     renderBody();
     toast('昵称已改成「' + name + '」，排名还是你的，不会变新人');
-    if (settings.pkAuto && pkServerBase()) {
+    if (pkJoined() && pkServerBase()) {
       reportPkAuto().then(function () {
         if (ui.open && ui.page === 'board') {
           return fetchPkBoard(pkAutoState.boardRange, { force: true })
@@ -3678,7 +3793,7 @@
     resetPkAutoThrottle();
     renderBody();
     toast('记下了，正在把「' + name + '」那行旧的合并掉，清完只留你一行');
-    if (settings.pkAuto && pkServerBase()) {
+    if (pkJoined() && pkServerBase()) {
       reportPkAuto().then(function () {
         if (ui.open && ui.page === 'board') {
           return fetchPkBoard(pkAutoState.boardRange, { force: true })
@@ -3686,7 +3801,7 @@
         }
       });
     } else {
-      toast('自动 PK 没开，打开后上报一次就会清掉旧行', 'warning');
+      toast('还没加入 PK，加入后上报一次就会清掉旧行', 'warning');
     }
     return true;
   }
@@ -3694,14 +3809,207 @@
     ['#fde8ef', '#a84a6d'], ['#e3f0e8', '#35705a'], ['#e2ecf7', '#33658c'], ['#fdf0dd', '#9a6420'],
     ['#ece7f7', '#63539c'], ['#fdeadd', '#a8552f'], ['#e0f2f0', '#2f7268'], ['#f7e8e4', '#96504a']
   ];
-  function boardAvatar(name, cls, extra, style) {
+  var BADGE_ICONS = {
+    crown: '<path d="M3 18h18M4 16l-1-8 5 4 4-7 4 7 5-4-1 8z"/>',
+    moon: '<path d="M20 14.5A8.5 8.5 0 1 1 9.5 4a7 7 0 1 0 10.5 10.5z"/>',
+    star: '<path d="M12 3l2.7 5.6 6.1.8-4.5 4.2 1.1 6-5.4-3-5.4 3 1.1-6L3.2 9.4l6.1-.8z"/>',
+    cup: '<path d="M5 4h14l-1.5 7a5.5 5.5 0 0 1-11 0zM12 16v4M8 21h8"/>',
+    leaf: '<path d="M5 19C5 10 11 4 20 4c0 9-6 15-15 15zM5 19c3-6 7-10 12-12"/>'
+  };
+  function badgeIcon(kind, cls) {
+    return '<svg class="' + (cls || 'td-badge-ico') + '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+      (BADGE_ICONS[kind] || BADGE_ICONS.star) + '</svg>';
+  }
+  function boardAvatar(name, cls, extra, style, rank) {
     var n = String(name || '客');
     var h = 0;
     for (var i = 0; i < n.length; i++) h = (h * 31 + n.charCodeAt(i)) >>> 0;
     var c = BOARD_AVA_COLORS[h % BOARD_AVA_COLORS.length];
-    var initial = (n.trim().match(/./u) || ['客'])[0];
+    var kind = rank === 0 ? 'crown' : rank === 1 ? 'moon' : rank === 2 ? 'star'
+      : ['cup', 'leaf', 'moon', 'star'][h % 4];
     return '<span class="td-bava ' + cls + '" style="background:' + c[0] + ';color:' + c[1] + (style ? ';' + style : '') + '" aria-hidden="true">' +
-      esc(initial) + (extra || '') + '</span>';
+      badgeIcon(kind) + (extra || '') + '</span>';
+  }
+  function pkJoined() { return settings.pkConsent === 'yes' && !!settings.pkAuto; }
+  function consentCardHtml() {
+    if (settings.pkConsent === 'yes') return '';
+    if (settings.pkConsent === 'no') {
+      return '<div class="td-join-strip"><span>你还没加入时长 PK，榜单可以随便看。想比一比随时加入，只公开昵称、时长和段位。</span>' +
+        '<button class="td-btn td-btn-primary" data-td-action="pk-consent-yes" style="flex:none">愿意，加入 PK</button></div>';
+    }
+    var oldUser = !!settings.pkAuto;
+    return '<div class="td-consent" id="td-consent-card">' +
+      '<div class="td-card-lab">先问你一句</div>' +
+      '<div class="td-consent-title">' + (oldUser
+        ? '还愿意公开你的陪伴时长吗？'
+        : '愿意公开你的陪伴时长，加入时长 PK 吗？') + '</div>' +
+      '<p>加入后，榜上只显示你的<b>昵称、陪伴时长和段位</b>，和朋友比谁在酒馆待得久。</p>' +
+      '<p><b>不会公开</b>你和谁聊、聊了什么，聊天内容永远只在你自己手机里。改名不丢排名，随时能退出，退出会把榜上你那行删掉。</p>' +
+      '<div class="td-consent-btns">' +
+      '<button class="td-btn td-btn-primary" data-td-action="pk-consent-yes">' + (oldUser ? '愿意，继续公开' : '愿意，加入 PK') + '</button>' +
+      '<button class="td-btn" data-td-action="pk-consent-no">' + (oldUser ? '不愿意，退出 PK' : '先不加入，只看看') + '</button>' +
+      '</div><p>打开开关，就能上榜；不点愿意，绝不会把你的时长报上去。</p></div>';
+  }
+  function joinPk() {
+    settings.pkConsent = 'yes'; settings.pkAuto = true; saveSettings();
+    resetPkAutoThrottle(); renderBody();
+    toast(pkServerBase() ? '已加入时长 PK，正在上榜' : '已加入，但榜单地址是空的，填上官方榜地址就能上榜');
+    loadPkBoardUi();
+  }
+  function removePkRow() {
+    if (!pkServerBase()) return Promise.resolve('noserver');
+    var pk = loadPk();
+    return pkFetch(pkServerBase() + '/remove', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id: pk.playerId, name: pk.name, aliases: pk.aliases || [] })
+    }).then(function (r) {
+      if (!r.ok) return pkHttpError(r);
+      pkAutoState.boardCache = {}; pkAutoState.boardFetchedAt = {}; pkAutoState.boardChampionCache = {};
+      pkAutoState.boardRows = null; pkAutoState.boardChampion = null;
+      return 'ok';
+    }).catch(function (e) { log('退出 PK 删行失败：' + e.message); return 'fail'; });
+  }
+  function exitPk() {
+    var wasOn = !!settings.pkAuto;
+    settings.pkConsent = 'no'; settings.pkAuto = false; saveSettings();
+    resetPkAutoThrottle(); renderBody();
+    if (!wasOn) { toast('好，先不加入，榜单随便看，不会上报你的时长'); loadPkBoardUi(); return; }
+    toast('已停止上报，正在把榜上你那行删掉…');
+    removePkRow().then(function (res) {
+      if (res === 'ok') toast('已退出 PK，榜上你那行删掉了');
+      else if (res === 'noserver') toast('已退出 PK，不再上报（榜单地址是空的）');
+      else toast('已停止上报；服务器还没更新，榜上旧行暂时删不掉，等服务器更新后在设置里再点一次退出', 'warning');
+      if (ui.open && ui.page === 'board') { renderBody(); loadPkBoardUi(); }
+    });
+  }
+  // ---------- 人物详情层 ----------
+  var charSheetState = { avatar: '', name: '', file: '' };
+  function closeCharDetail() {
+    var el = doc.getElementById('td-char-sheet');
+    if (el) el.remove();
+  }
+  function excerptTime(ts) {
+    if (!ts) return '';
+    var d = new Date(ts);
+    var p = function (n) { return (n < 10 ? '0' : '') + n; };
+    return (d.getMonth() + 1) + '月' + d.getDate() + '日 ' + p(d.getHours()) + ':' + p(d.getMinutes());
+  }
+  function openCharDetail(avatar, name) {
+    ensureStyle(); closeCharDetail();
+    var sums = memorySummaries().filter(function (x) {
+      return avatar ? x.avatar === avatar : x.charName === name;
+    });
+    var latest = null, floors = 0, firstTs = 0;
+    sums.forEach(function (x) {
+      floors += x.totalFloors || 0;
+      if (!latest || (x.lastTs || 0) > (latest.lastTs || 0)) latest = x;
+      var f = x.firstTs || x.createTs || 0;
+      if (f && (!firstTs || f < firstTs)) firstTs = f;
+    });
+    var minutes = null;
+    try {
+      var all = computeStats('year', Date.now(), 'all');
+      var hit = (all.ranking || []).filter(function (c) {
+        return avatar ? c.avatar === avatar : c.name === name;
+      })[0];
+      if (hit) { minutes = hit.minutes; if (!floors) floors = hit.floors; }
+    } catch (e) {}
+    charSheetState = { avatar: avatar || '', name: name || (latest && latest.charName) || '',
+      file: latest ? (latest.file || '') : '' };
+    var sheet = doc.createElement('div');
+    sheet.id = 'td-char-sheet';
+    sheet.setAttribute('data-td-theme', settings.theme);
+    sheet.innerHTML = '<div class="td-sheet-card" role="dialog" aria-label="人物详情">' +
+      '<div class="td-sheet-head">' + avatarImg(avatar, name, 'td-sheet-ava', 'td-sheet-fb', true) +
+      '<div style="flex:1;min-width:0"><div class="td-card-lab">陪伴详情</div>' +
+      '<div class="td-sheet-name">' + esc(charSheetState.name) + '</div>' +
+      '<div class="td-sub">' + (latest && latest.lastTs
+        ? '最近一次聊天 ' + excerptTime(latest.lastTs)
+        : '还没有聊天记录') + (firstTs ? ' · 第一次聊天 ' + fmtDate(firstTs) : '') + '</div></div>' +
+      '<button class="td-close" data-td-sheet="close" aria-label="关闭">✕</button></div>' +
+      '<div class="td-sheet-stats">' +
+      (minutes != null ? '<span class="td-sheet-stat">累计陪伴<b>' + fmtDur(minutes) + '</b></span>' : '') +
+      '<span class="td-sheet-stat">对话楼层<b>' + floors + ' 楼</b></span>' +
+      '<span class="td-sheet-stat">剧情线<b>' + sums.length + ' 条</b></span></div>' +
+      '<div class="td-sheet-lab">上次聊到哪里</div>' +
+      '<div class="td-excerpt" id="td-excerpt"><div class="td-sub">' +
+      (latest && latest.file ? '正在翻上次聊到哪里…' : '还没有可以翻的聊天记录。') + '</div></div>' +
+      '<div class="td-sheet-btns">' +
+      '<button class="td-btn td-btn-primary" data-td-sheet="go">继续和他聊天</button>' +
+      '<button class="td-btn" data-td-sheet="close">先不去</button></div>' +
+      '<p class="td-sub" style="margin-top:10px">节选只在你手机上显示，不会上传。</p></div>';
+    doc.body.appendChild(sheet);
+    sheet.addEventListener('click', function (e) {
+      if (e.target === sheet) { closeCharDetail(); return; }
+      var b = e.target.closest ? e.target.closest('[data-td-sheet]') : null;
+      if (!b) return;
+      if (b.getAttribute('data-td-sheet') === 'close') closeCharDetail();
+      else if (b.getAttribute('data-td-sheet') === 'go') goChatWithChar();
+    });
+    if (latest && latest.file) {
+      fetchChatBody(charSheetState.name, avatar, latest.file).then(function (arr) {
+        var box = doc.getElementById('td-excerpt');
+        if (!box) return;
+        var msgs = (arr || []).filter(function (m) {
+          return m && !m.is_system && String(m.mes || '').trim() &&
+            !(m.chat_metadata || m.create_date && m.user_name && !m.mes);
+        }).slice(-4);
+        if (!msgs.length) { box.innerHTML = '<div class="td-sub">这条线里没翻到消息。</div>'; return; }
+        box.innerHTML = msgs.map(function (m) {
+          var text = cleanText(String(m.mes || '')).replace(/\s+/g, ' ').trim();
+          if (text.length > 160) text = text.slice(0, 160) + '…';
+          return '<div class="td-excerpt-row"><span class="td-excerpt-who' + (m.is_user ? ' me' : '') + '">' +
+            (m.is_user ? '你' : esc(charSheetState.name)) + '</span>' +
+            '<span class="td-excerpt-time">' + excerptTime(parseTs(m.send_date)) + '</span>' +
+            '<div class="td-excerpt-text">' + esc(text) + '</div></div>';
+        }).join('');
+      }).catch(function (e) {
+        var box = doc.getElementById('td-excerpt');
+        if (box) box.innerHTML = '<div class="td-sub">上次聊天没翻出来（' + esc(e.message) + '），点继续聊天进去也能看到。</div>';
+      });
+    }
+  }
+  function goChatWithChar() {
+    var avatar = charSheetState.avatar, name = charSheetState.name, file = charSheetState.file;
+    if (avatar && String(avatar).indexOf('group:') === 0) {
+      toast('这是群聊，日报里跳不过去，去酒馆群聊列表点开吧', 'warning'); return;
+    }
+    var c = ctx();
+    var chars = (c && c.characters) || hostWin.characters || [];
+    var idx = -1;
+    chars.forEach(function (ch, i) {
+      if (idx >= 0 || !ch) return;
+      if (avatar && ch.avatar === avatar) idx = i;
+    });
+    if (idx < 0) chars.forEach(function (ch, i) {
+      if (idx >= 0 || !ch) return;
+      if (name && ch.name === name) idx = i;
+    });
+    if (idx < 0) {
+      toast('酒馆里没找到「' + name + '」这张卡，可能改名或删了，去角色列表找找', 'error');
+      return;
+    }
+    var sel = (c && c.selectCharacterById) || hostWin.selectCharacterById;
+    var openChat = (c && c.openCharacterChat) || hostWin.openCharacterChat;
+    closeCharDetail(); forceClosePanel();
+    var step;
+    try {
+      if (typeof sel === 'function') step = Promise.resolve(sel(idx));
+      else {
+        var el = doc.querySelector('.character_select[data-chid="' + idx + '"], #CharID' + idx +
+          ', .character_select[chid="' + idx + '"]');
+        if (!el) throw new Error('角色列表里没找到入口');
+        el.click(); step = Promise.resolve(true);
+      }
+    } catch (e) { step = Promise.reject(e); }
+    step.then(function () {
+      if (file && typeof openChat === 'function') return openChat(stripJsonl(file));
+      return true;
+    }).then(function () {
+      toast('已打开和「' + name + '」的聊天，接着聊吧');
+    }).catch(function (e) {
+      toast('跳转没成功：' + e.message + '。去角色列表点「' + name + '」也能继续聊', 'error');
+    });
   }
   function renderPkBoardRows(rows, range, myName, champion, myFp, myData) {
     var rangeLab = range === 'total' ? '综合累计' : range === 'month' ? '本月陪伴' : '今日陪伴';
@@ -3710,8 +4018,10 @@
     if (!rows || !rows.length) {
       return '<div class="td-my-strip"><div class="td-my-strip-main">' +
         '<div class="td-my-strip-rank">你还没上榜</div>' +
-        '<div class="td-my-strip-gap">' + rangeLab + (myVal != null ? ' ' + fmtDur(myVal) : '') + '，点刷新上报一次就会出现在这里</div></div>' +
-        '<button class="td-btn td-btn-primary" data-td-action="pk-retry" style="flex:none">上报并刷新</button></div>' +
+        '<div class="td-my-strip-gap">' + rangeLab + (myVal != null ? ' ' + fmtDur(myVal) : '') + (pkJoined() ? '，点刷新上报一次就会出现在这里' : '，愿意公开时长就能上榜') + '</div></div>' +
+        (pkJoined()
+          ? '<button class="td-btn td-btn-primary" data-td-action="pk-retry" style="flex:none">上报并刷新</button>'
+          : '<button class="td-btn td-btn-primary" data-td-action="pk-consent-yes" style="flex:none">愿意，加入 PK</button>') + '</div>' +
         '<div class="td-board-empty td-board-state">' + emptyArt() +
         '<div class="td-board-state-title">榜上还没人，你来当第一个</div>' +
         '<p>只有装了酒馆日报并打开自动 PK 的人才会出现在这里。</p></div>';
@@ -3727,7 +4037,7 @@
       return range === 'today' && i === 0 && champion &&
         ((champion.fp && r.fp) ? champion.fp === r.fp : champion.name === r.name);
     };
-    var gapPhrase = function (diff) { return diff < 120 ? diff + ' 分钟' : fmtDur(diff); };
+    var gapPhrase = function (diff) { return diff < 120 ? diff + '分钟' : fmtDur(diff).replace(/ /g, ''); };
     var myIdx = -1;
     sorted.forEach(function (r, i) { if (myIdx < 0 && isMine(r)) myIdx = i; });
     // 我的排名常驻薄条：任何情况都看得到自己在哪
@@ -3753,8 +4063,10 @@
     } else {
       myStrip = '<div class="td-my-strip"><div class="td-my-strip-main">' +
         '<div class="td-my-strip-rank">你还没上榜</div>' +
-        '<div class="td-my-strip-gap">你的' + rangeLab + (myVal != null ? ' ' + fmtDur(myVal) : '') + '，上报一次就会出现在这里</div></div>' +
-        '<button class="td-btn td-btn-primary" data-td-action="pk-retry" style="flex:none">上报并刷新</button></div>';
+        '<div class="td-my-strip-gap">你的' + rangeLab + (myVal != null ? ' ' + fmtDur(myVal) : '') + (pkJoined() ? '，上报一次就会出现在这里' : '，愿意公开时长就能上榜') + '</div></div>' +
+        (pkJoined()
+          ? '<button class="td-btn td-btn-primary" data-td-action="pk-retry" style="flex:none">上报并刷新</button>'
+          : '<button class="td-btn td-btn-primary" data-td-action="pk-consent-yes" style="flex:none">愿意，加入 PK</button>') + '</div>';
     }
     var crown = '<svg class="td-crown" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">' +
       '<path d="M3 18h18M4 16l-1-8 5 4 4-7 4 7 5-4-1 8z"/></svg>';
@@ -3764,11 +4076,11 @@
       var diff = i > 0 ? val(sorted[i - 1]) - val(r) : 0;
       var gap = i === 0 ? '' : (diff <= 0 ? '与上一名并列' : '差上一名 ' + gapPhrase(diff));
       var ratio = Math.max(2, Math.min(100, Math.round(val(r) / topVal * 100)));
-      var durText = fmtDur(val(r));
+      var durText = fmtDur(val(r)).replace(/ /g, '');
       return '<div class="td-board-row' + (i === 0 ? ' td-board-first' : '') + (mine ? ' td-board-me' : '') + '"' +
         (mine ? ' id="td-board-me-row"' : '') + '>' +
         '<span class="td-rank-num' + (i === 0 ? ' first' : '') + '">' + (i + 1) + '</span>' +
-        boardAvatar(r.name, 'td-board-ava', '') +
+        boardAvatar(r.name, 'td-board-ava', '', '', i) +
         '<div class="td-board-main"><div class="td-board-name">' + (champ ? crown : '') +
         '<span class="td-board-name-txt">' + esc(r.name) + '</span>' +
         (mine ? '<span class="td-me-badge">我</span>' : '') + '</div>' +
@@ -3797,17 +4109,6 @@
     var range = pkAutoState.boardRange;
     var rangeLab = range === 'total' ? '综合累计' : range === 'month' ? '本月陪伴' : '今日陪伴';
     var myVal = Math.round(range === 'total' ? (me.total || 0) : range === 'month' ? (me.month || 0) : (me.today || 0));
-    if (!settings.pkAuto) {
-      return '<div class="td-card td-board-card" id="td-pk-board-card">' + boardHeadHtml('酒馆榜单', '还没上榜') +
-        '<div class="td-my-strip"><div class="td-my-strip-main">' +
-        '<div class="td-my-strip-rank">你还没上榜</div>' +
-        '<div class="td-my-strip-gap">你的' + rangeLab + ' ' + fmtDur(myVal) + '，打开自动 PK 立刻上报就能看到排名</div></div></div>' +
-        '<div class="td-board-state">' + emptyArt() +
-        '<div class="td-board-state-title">打开开关，就能上榜</div>' +
-        '<p>官方榜地址已经预填好了。只报昵称和时长，不报聊天内容。改名不丢排名。</p>' +
-        '<div class="td-board-state-btns"><button class="td-btn td-btn-primary" data-td-action="pk-auto-toggle">打开自动 PK 上榜</button></div>' +
-        '</div></div>';
-    }
     if (!pkServerBase()) {
       return '<div class="td-card td-board-card" id="td-pk-board-card">' + boardHeadHtml('酒馆榜单', '地址是空的') +
         '<div class="td-board-state">' + emptyArt() +
@@ -3855,11 +4156,13 @@
     var pk = loadPk();
     var me = myPkData();
     var ava = boardAvatar(pk.name, 'td-board-entry-ava', '');
-    if (!settings.pkAuto) {
+    if (!pkJoined()) {
       return '<div class="td-card td-board-entry-card" id="td-board-entry"><div class="td-board-entry">' + ava +
         '<div class="td-board-entry-main"><div class="td-card-lab">酒馆榜单</div>' +
         '<div class="td-board-entry-rank">还没上榜</div>' +
-        '<div class="td-board-entry-sub">打开自动 PK，和朋友比谁在酒馆呆得久。改名不丢排名。</div></div>' +
+        '<div class="td-board-entry-sub">' + (settings.pkConsent === 'no'
+          ? '你还没加入时长 PK，榜单可以随便看，想比随时加入。'
+          : '第一次进榜单会先问你愿不愿意公开时长，愿意才加入 PK。') + '</div></div>' +
         '<button class="td-btn td-btn-primary" data-td-action="goto-board" style="flex:none">去榜单</button></div></div>';
     }
     var rows = pkAutoState.boardCache.today || (pkAutoState.boardRange === 'today' ? pkAutoState.boardRows : null);
@@ -3890,7 +4193,7 @@
     var me = Object.assign({}, myPkData(), { name: pk.name, fp: playerFp(pk.playerId) });
     return '<div class="td-masthead"><div class="td-masthead-title">酒馆榜单</div>' +
       '<div class="td-masthead-sub">和朋友比谁在酒馆待得久。改名不丢排名。</div></div>' +
-      renderPkAuto(me) +
+      consentCardHtml() + renderPkAuto(me) +
       '<div class="td-invite-row"><span>榜上人少？邀请朋友一起上榜</span>' +
       '<button class="td-btn" data-td-action="pk-copy-invite" style="flex:none">复制邀请</button></div>' +
       '<details class="td-fold-card"><summary>我的上榜设置 · 昵称「' + esc(pk.name) + '」</summary>' +
@@ -3904,12 +4207,17 @@
       '<button class="td-btn" style="flex:none" data-td-action="pk-alias-add">清理旧行</button></div>' +
       (pk.aliases && pk.aliases.length
         ? '<p class="td-sub" style="margin-top:6px">已记下的曾用名：' + esc(pk.aliases.join('、')) + '</p>' : '') +
-      '</details></details>' +
+      '</details>' +
+      (settings.pkConsent === 'yes'
+        ? '<div style="margin-top:12px"><button class="td-btn" data-td-action="pk-exit">退出时长 PK，删掉榜上我那行</button>' +
+          '<p class="td-sub" style="margin-top:6px">退出后不再上报，榜上你的昵称、时长、段位都会删掉。想回来随时再加入。</p></div>'
+        : '') +
+      '</details>' +
       renderPk();
   }
   function loadPkBoardUi() {
     // 榜单只在打开「榜单」页时拉取；先显示缓存，上报和拉榜合并成一轮，不重复整页重渲染
-    if (ui.page !== 'board' || !settings.pkAuto || !pkServerBase() || pkAutoState.boardLoading) return;
+    if (ui.page !== 'board' || !pkServerBase() || pkAutoState.boardLoading) return; // 没加入也能看榜，上报由同意门拦
     var range = pkAutoState.boardRange;
     var hadCache = !!pkAutoState.boardCache[range];
     var fresh = hadCache && Date.now() - (pkAutoState.boardFetchedAt[range] || 0) < PK_BOARD_CACHE;
@@ -3952,11 +4260,9 @@
     ['#f0d48a', '#b8860b'], ['#c98a5e', '#7a4a2b']
   ];
   function orbHtml(st) {
-    var lv = Math.round(Math.max(0, Math.min(RANK_TIERS.length - 1, st.rankTier.level || 0)) / (RANK_TIERS.length - 1) * (ORB_COLORS.length - 1));
-    var c = ORB_COLORS[lv];
-    return '<div class="td-orb-wrap"><div class="td-orb" role="img" aria-label="段位 ' + esc(st.rankTier.name) +
-      '" style="--td-orb-a:' + c[0] + ';--td-orb-b:' + c[1] + '">' +
-      '<div class="td-orb-txt"><div class="td-orb-tier">' + esc(st.rankTier.name) + '</div></div></div>' +
+    return '<div class="td-orb-wrap"><div class="td-orb" role="img" aria-label="段位 ' + esc(st.rankTier.name) + '">' +
+      '<div class="td-orb-txt">' + badgeIcon('moon', 'td-orb-moon') +
+      '<div class="td-orb-tier">' + esc(st.rankTier.name) + '</div></div></div>' +
       '<div class="td-orb-cap">酒馆段位</div></div>';
   }
   function titleCardHtml(st) {
@@ -3985,12 +4291,12 @@
   function coverHtml(st) {
     var top = st.ranking[0];
     if (!top) return '';
-    return '<div class="td-cover" id="td-cover-card">' +
-      avatarImg(top.avatar, top.name, 'td-cover-img', 'td-cover-fb') +
+    return '<div class="td-cover td-clickable" id="td-cover-card"' + charAttrs(top.avatar, top.name) + '>' +
+      avatarImg(top.avatar, top.name, 'td-cover-img', 'td-cover-fb', true) +
       '<div class="td-cover-shade"></div>' +
       '<div class="td-cover-lab">酒馆日报 × 角色卡</div>' +
       '<div class="td-cover-txt"><div class="td-cover-name">' + esc(top.name) + '</div>' +
-      '<div class="td-cover-sub">' + rangeLabel() + '最常陪你 · ' + fmtDur(top.minutes) + ' · ' + top.floors + ' 楼</div></div></div>';
+      '<div class="td-cover-sub">' + rangeLabel() + '最常陪你 · ' + fmtDur(top.minutes) + ' · ' + top.floors + ' 楼 · 点开看详情 ›</div></div></div>';
   }
   function renderOverview(st) {
     if (!st.floors) {
@@ -4035,9 +4341,9 @@
       (st.reroll ? '<div class="td-row"><span class="lab">重roll</span><span class="val">' + st.reroll + ' 次</span></div>' : '') +
       (st.genWaitMin ? '<div class="td-row"><span class="lab">等他回话</span><span class="val">' + fmtDur(st.genWaitMin) + '</span></div>' : '') +
       '</div>' +
-      (top ? '<div class="td-card td-topcard">' + avatarImg(top.avatar, top.name, 'td-topimg', 'td-topfb') +
-        '<div><div class="td-card-lab">最长陪伴</div><div class="td-topname">' + esc(top.name) + '</div>' +
-        '<div class="td-sub">' + fmtDur(top.minutes) + ' · ' + top.floors + ' 楼</div></div></div>' : '') +
+      (top ? '<div class="td-card td-topcard td-clickable"' + charAttrs(top.avatar, top.name) + '>' + avatarImg(top.avatar, top.name, 'td-topimg', 'td-topfb', true) +
+        '<div style="flex:1;min-width:0"><div class="td-card-lab">最长陪伴</div><div class="td-topname">' + esc(top.name) + '</div>' +
+        '<div class="td-sub">' + fmtDur(top.minutes) + ' · ' + top.floors + ' 楼</div></div><span class="td-click-hint">点开看 ›</span></div>' : '') +
       '<div class="td-quote">“' + esc(summarySentence(st)) + '”</div>';
   }
   function memorySummaries() {
@@ -4097,7 +4403,7 @@
     function memCards(list, emptyText) {
       if (!list.length) return '<p class="td-sub">' + emptyText + '</p>';
       return '<div class="td-mem-grid">' + list.map(function (x) {
-        return '<div class="td-mem-card">' + avatarImg(x.s.avatar, x.s.charName, 'td-mem-ava', 'td-mem-fb') +
+        return '<div class="td-mem-card td-clickable"' + charAttrs(x.s.avatar, x.s.charName) + '>' + avatarImg(x.s.avatar, x.s.charName, 'td-mem-ava', 'td-mem-fb') +
           '<div class="td-mem-name">' + esc(x.s.charName) + '</div>' +
           '<div class="td-sub">' + fmtDate(x.when) + ' · 当时 ' + x.floors + ' 楼</div></div>';
       }).join('') + '</div>';
@@ -4120,7 +4426,7 @@
       }
     }
     var pickHtml = pick
-      ? '<div class="td-cover" style="height:170px">' + avatarImg(pick.avatar, pick.charName, 'td-cover-img', 'td-cover-fb') +
+      ? '<div class="td-cover td-clickable" style="height:170px"' + charAttrs(pick.avatar, pick.charName) + '>' + avatarImg(pick.avatar, pick.charName, 'td-cover-img', 'td-cover-fb', true) +
         '<div class="td-cover-shade"></div><div class="td-cover-txt"><div class="td-cover-name">' + esc(pick.charName) + '</div>' +
         '<div class="td-cover-sub">' + fmtDate(pick.firstTs || pick.createTs) + ' 开线 · 共 ' + (pick.totalFloors || 0) +
         ' 楼 · 最后聊 ' + fmtDate(pick.lastTs) + '</div></div></div>'
@@ -4194,7 +4500,7 @@
         nodes += '<span class="td-node" style="left:' + (frac * 100) + '%;background:' +
           (frac <= ln.progress ? tag[1] : 'var(--td-track)') + '"></span>';
       }
-      return '<div class="td-line-card"><div class="td-line-top">' +
+      return '<div class="td-line-card td-clickable"' + charAttrs(ln.avatar, ln.charName) + '><div class="td-line-top">' +
         avatarImg(ln.avatar, ln.charName, 'td-line-ava', 'td-line-fb') +
         '<span class="td-line-name">' + esc(ln.charName) + '</span>' +
         '<span class="td-line-sub">' + esc(ln.name) + '</span>' +
@@ -4349,7 +4655,7 @@
     var L = rankPeriodLabel();
     var maxMin = st.ranking.length ? st.ranking[0].minutes : 1;
     var rows = st.ranking.slice(0, 8).map(function (c, i) {
-      return '<div class="td-rank"><span class="td-rank-no' + (i === 0 ? ' first' : '') + '">' + (i + 1) + '</span>' +
+      return '<div class="td-rank td-clickable"' + charAttrs(c.avatar, c.name) + '><span class="td-rank-no' + (i === 0 ? ' first' : '') + '">' + (i + 1) + '</span>' +
         avatarImg(c.avatar, c.name, 'td-line-ava', 'td-line-fb') +
         '<div class="td-rank-main"><div class="td-rank-top"><span class="td-rank-name">' + esc(c.name) + '</span>' +
         '<span class="td-rank-note">' + fmtDur(c.minutes) + ' · ' + c.floors + ' 楼</span></div>' +
@@ -4431,13 +4737,17 @@
     function switchBtn(action, on, label) {
       return '<button class="td-switch' + (on ? ' on' : '') + '" data-td-action="' + action + '" aria-label="' + label + '"><i></i></button>';
     }
-    var themeRows = THEMES.map(function (t) {
+    function themeRowHtml(t) {
       var on = settings.theme === t.id;
       return '<button class="td-theme-row' + (on ? ' on' : '') + '" data-td-action="theme" data-td-theme-id="' + t.id + '">' +
         '<span class="td-theme-sw">' + t.sw.map(function (c) { return '<i style="background:' + c + '"></i>'; }).join('') + '</span>' +
         '<span class="td-theme-row-main"><span class="td-theme-name">' + t.name + '</span>' +
         '<span class="td-theme-desc">' + t.desc + '</span></span>' +
         '<span class="td-theme-check">' + (on ? '使用中 ✓' : '›') + '</span></button>';
+    }
+    var themeRows = ['新风格', '夜间主题', '经典主题'].map(function (g) {
+      var rows = THEMES.filter(function (t) { return (t.group || '经典主题') === g; }).map(themeRowHtml).join('');
+      return rows ? '<div class="td-theme-group-lab">' + g + (g === '夜间主题' ? ' · 晚上看字清楚' : '') + '</div>' + rows : '';
     }).join('');
     var bp = backfillProgress();
     var bpPct = bp.total ? Math.round(bp.done / bp.total * 100) : 100;
@@ -4469,8 +4779,12 @@
         row('重新扫描聊天记录', '只扫有变化的，旧结果保留',
           '<button class="td-btn" data-td-action="rescan">重新扫描</button>')) +
       group('排行榜',
-        row('自动 PK 排行榜', '默认关，自愿参加。打开后上报匿名记号、昵称和陪伴时长，不报聊天内容；改名不丢排名，换设备/清浏览器数据会当新人',
-          switchBtn('pk-auto-toggle', settings.pkAuto, '自动PK开关')) +
+        row('自动 PK 排行榜', '自愿参加。打开就是愿意公开昵称、陪伴时长和段位，不报你和谁聊、聊了什么；关掉会停止上报并删掉榜上你那行。改名不丢排名，换设备/清浏览器数据会当新人',
+          switchBtn('pk-auto-toggle', pkJoined(), '自动PK开关')) +
+        (settings.pkConsent === 'yes'
+          ? row('退出时长 PK', '停止上报，并把榜上你的昵称、时长、段位删掉',
+              '<button class="td-btn" data-td-action="pk-exit">退出并删行</button>')
+          : '') +
         row('榜单同步与额度', '2 分钟同步一次（今日时长变化不到 2 分钟不报，没变化不报），榜单缓存 30 秒，手动刷新间隔 10 秒。按约 20 人、每人每天同步约 30 次估算，每天约 600 次写入，免费额度每天 1000 次够用；超了榜单当天暂停更新、不收费，次日恢复。榜单只在打开「榜单」页时拉取。', '') +
         '<div class="td-set-row td-set-col"><div class="td-set-main"><div class="td-set-lab">排行榜服务器地址</div>' +
         '<div class="td-set-desc">已预填官方榜地址。想自己开榜可换成自己的服务器地址，清空就是未启用</div>' +
@@ -4904,12 +5218,14 @@
         var pk3 = loadPk();
         pk3.friends.splice(Number(btn.getAttribute('data-td-value')), 1);
         savePk(pk3); renderBody();
+      } else if (action === 'pk-consent-yes') {
+        joinPk();
+      } else if (action === 'pk-consent-no' || action === 'pk-exit') {
+        exitPk();
+      } else if (action === 'char-detail') {
+        openCharDetail(btn.getAttribute('data-td-avatar') || '', btn.getAttribute('data-td-name') || '');
       } else if (action === 'pk-auto-toggle') {
-        settings.pkAuto = !settings.pkAuto; saveSettings();
-        resetPkAutoThrottle();
-        renderBody();
-        toast(settings.pkAuto ? (pkServerBase() ? '自动 PK 已开，正在上榜' : '自动 PK 已开，但地址是空的，填上官方榜地址就能上榜') : '自动 PK 已关，不再上报');
-        if (settings.pkAuto) loadPkBoardUi();
+        if (pkJoined()) exitPk(); else joinPk();
       } else if (action === 'pk-server-default') {
         settings.pkServer = DEFAULT_PK_SERVER; settings.pkServerCleared = false;
         saveSettings(); renderBody(); loadPkBoardUi();
@@ -5151,7 +5467,7 @@
       getLog: function () { return logLines.slice(); },
       estimateGenres: estimateGenres, gachaTagsFor: gachaTagsFor, gachaInfoFor: gachaInfoFor,
       normalizeModel: normalizeModel, extractModel: extractModel, extractModelDetail: extractModelDetail, cleanModelName: cleanModelName, computeSleep: computeSleep, computeModels: computeModels,
-      parseListResponse2: parseListResponse, computeRankTier: computeRankTier, encodePk: encodePk, decodePk: decodePk, pkLeaderboard: pkLeaderboard, pkReportPayload: pkReportPayload, renderPkBoardRows: renderPkBoardRows, renderMemory: renderMemory, tierLadderHtml: tierLadderHtml, renderPk: renderPk, recalculateAllTimes: recalculateAllTimes, getRecalcState: function () { return recalcState; }, kwWeight: kwWeight, renamePk: renamePk, addPkAlias: addPkAlias, playerFp: playerFp, renderBoardPage: renderBoardPage, renderBoardEntry: renderBoardEntry, renderReview: renderReview, renderRank: renderRank, renderOverview: renderOverview, scanCountText: scanCountText, DEFAULT_PK_SERVER: DEFAULT_PK_SERVER, loadPk: loadPk, reportPkAuto: reportPkAuto, fetchPkBoard: fetchPkBoard, getPkAutoState: function () { return pkAutoState; }, resetPkAutoThrottle: resetPkAutoThrottle, shapeFingerprint: shapeFingerprint, availableYears: availableYears, rangeBounds: rangeBounds,
+      parseListResponse2: parseListResponse, computeRankTier: computeRankTier, encodePk: encodePk, decodePk: decodePk, pkLeaderboard: pkLeaderboard, pkReportPayload: pkReportPayload, renderPkBoardRows: renderPkBoardRows, renderMemory: renderMemory, tierLadderHtml: tierLadderHtml, renderPk: renderPk, recalculateAllTimes: recalculateAllTimes, getRecalcState: function () { return recalcState; }, kwWeight: kwWeight, renamePk: renamePk, addPkAlias: addPkAlias, playerFp: playerFp, renderBoardPage: renderBoardPage, consentCardHtml: consentCardHtml, pkJoined: pkJoined, joinPk: joinPk, exitPk: exitPk, removePkRow: removePkRow, openCharDetail: openCharDetail, closeCharDetail: closeCharDetail, goChatWithChar: goChatWithChar, boardAvatar: boardAvatar, avatarImg: avatarImg, THEMES: THEMES, renderBoardEntry: renderBoardEntry, renderReview: renderReview, renderRank: renderRank, renderOverview: renderOverview, scanCountText: scanCountText, DEFAULT_PK_SERVER: DEFAULT_PK_SERVER, loadPk: loadPk, reportPkAuto: reportPkAuto, fetchPkBoard: fetchPkBoard, getPkAutoState: function () { return pkAutoState; }, resetPkAutoThrottle: resetPkAutoThrottle, shapeFingerprint: shapeFingerprint, availableYears: availableYears, rangeBounds: rangeBounds,
       readGachaSummaries: readGachaSummaries, nameFragments: nameFragments, isBadKeyword: isBadKeyword,
       gachaDiagText: gachaDiagText, getGachaDiag: function () { return gachaCache.diag; },
       cacheReady: cacheReady, getCacheStore: function () { return cacheStore; },
