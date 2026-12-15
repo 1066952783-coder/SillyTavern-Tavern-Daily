@@ -1,7 +1,7 @@
 /* 酒馆日报加载头：优先用「单独更新」缓存下来的更新版本，
  * 缓存比本体旧就丢弃；本体代码在下面，缓存版更新时本体会自停让位。 */
 (function () {
-  var EMBEDDED = '0.2.8';
+  var EMBEDDED = '0.2.9';
   function verCmp(a, b) {
     var x = String(a).split('.').map(Number), y = String(b).split('.').map(Number);
     for (var i = 0; i < 3; i++) { if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) - (y[i] || 0); }
@@ -25,7 +25,7 @@
   } catch (e) {}
 })();
 
-/* 酒馆日报 v0.2.8
+/* 酒馆日报 v0.2.9
  * 像年度总结一样看自己在酒馆的日子：几点在聊、和哪张卡聊、聊了多久、
  * 推进了几条剧情线、关键词、题材占比、称号。
  * 日/周/月/年四档，八套美化主题。
@@ -35,14 +35,14 @@
  */
 (function () {
   'use strict';
-  var VERSION = '0.2.8';
+  var VERSION = '0.2.9';
   var DEFAULT_PK_SERVER = 'https://tavern-pk.mary123456abcat.workers.dev'; // 官方榜（公开地址）
   var SUMMARY_SCHEMA = 4; // 摘要结构版本：升级不触发全量补扫，缺字段用默认值
   var SCAN_FETCH_LIMIT = 300; // 首次/补扫单次最多拉全文条数，防 1643 条线卡死
   var SCAN_RECENT_DAYS = 90; // 常规扫描只拉近 90 天有活动的线全文
   var BACKFILL_BATCH = 150; // 待补线后台每批上限，空闲分批补完不卡
   var BACKFILL_FAIL_MAX = 2; // 同一条线连续读失败这么多次就先跳过，不堵后面的线
-  var CHANGELOG = 'v0.2.8：排行榜认人不认名字，改名不丢排名、大小写不再变新人，旧名字行会自动清掉；榜单单独成页（总览只留入口），角色排行改叫「角色」；段位换新名并加 2000 小时档，称号按这段时间怎么聊给、带理由；扫描没数清时不再显示 0/0 像卡死。';
+  var CHANGELOG = 'v0.2.9：排版简化——删掉顶部日/周/月/年全局切换，只留总览/回顾/角色/榜单/设置五页；总览只看今天，周月年统计、时段作息、回忆都收进「回顾」页，周期切换只管当前页。排行榜重做：刊头+前三名领奖台+头像徽章+相对时长条，改昵称和 PK 码收进折叠区。';
   var REPO = '1066952783-coder/SillyTavern-Tavern-Daily';
   var SETTINGS_KEY = 'tavern_daily_settings_v1';
   var CACHE_KEY = 'tavern_daily_cache_v2';
@@ -1781,9 +1781,10 @@
       '<p><b>最喜欢的模型</b>：模型名来自消息记录里存的生成信息，只归一成大概型号（如 Gemini 3、Claude Sonnet），站子/渠道名去掉。老聊天和导入记录可能没存模型信息，会单独标注未知占比。</p>' +
       '<p><b>关键词</b>：词频 × 稀有度 × 搭配度。你说的话权重是 AI 的三倍；外貌衣服颜色房间星期这类每张卡都写的描写词停用降权，心动吃醋告白和好这类剧情情绪词加权；角色名、虚词、思考块和系统注入都去掉。每个词带出处语境，点开排行能看到它在哪句话里。</p>' +
       '<p><b>剧情线</b>：一个聊天文件就是一条线。分支复制的旧消息会去重，不会把时长和楼数算两遍。</p>' +
-      '<p><b>称号和段位是两回事</b>：段位看累计陪了多久，是长期身份；称号看这段时间（日/周/月/年）怎么聊，会跟着习惯变，称号卡上写了为什么是这个称号。</p>' +
+      '<p><b>称号和段位是两回事</b>：段位看累计陪了多久，是长期身份；称号看这段时间怎么聊，会跟着习惯变，称号卡上写了为什么是这个称号。</p>' +
       '<p><b>称号</b>：按顺序判定，命中第一个就停：深夜 23 点到凌晨 2 点占三成半以上是「打烊前不走的人」，早上占三成是「清晨第一杯茶」，大半时间给同一张卡是「只认一张桌子的人」，新开线多是「新桌子开个不停」，分支线多是「回头续旧章的人」，一段连聊 3 小时以上是「一坐就是一下午」，周末占六成是「周末才露面的熟客」，陪的角色多又不偏科是「挨桌打招呼的人」，连来 7 天是「天天来报到的熟脸」，下午占三成半是「下午茶时段的常客」，你说的话占比高是「自己讲故事的人」，新认识的卡多是「新朋友认识个不停」。聊得太少就给入门称号，不硬凑。</p>' +
       '<p><b>段位</b>：只看全部年份累计陪伴时长。推门客（刚进门）、吧台熟脸 1 小时、靠窗常客 10 小时、雅间留座 50 小时、掌柜的贵客 150 小时、后院自己人 400 小时、酒馆活招牌 1000 小时、半个掌柜 2000 小时。排行榜每行段位都按这个累计算。</p>' +
+      '<p><b>页面怎么分</b>：总览只看今天；周/月/年统计、时段作息、回忆都在「回顾」页，周期切换只管回顾页；「角色」页的周期只管角色排行。</p>' +
       '<p><b>PK 和榜单</b>：榜单在「榜单」页（人和人比），「角色」页看你陪了哪张卡。榜单认人不认名字：本机存一个随机匿名记号，昵称只是显示名，改名不丢排名、大小写不变新人，旧名字那行会自动清掉；换设备或清掉浏览器数据记号没了，会当新人。以前用过别的名字、榜上还有旧行，去榜单页填旧名字清理。上报只有匿名记号、昵称、曾用名、时长和段位，永不显示任何人的最长陪伴对象。PK 码是把昵称和时长编码成一小段文本，朋友粘贴导入在本地对比，纯本地零服务器；朋友改名发新码，导入会更新他原来那行。</p>' +
       '<p><b>榜单额度</b>：2 分钟同步一次，今日时长变化不到 2 分钟不报；榜单缓存 30 秒，手动刷新间隔 10 秒。免费额度每天 1000 次写入，约 20 人够用，超了当天暂停更新、不收费，次日恢复。榜单只在打开榜单页时拉取。</p>' +
       '<p>全部数据只存在你自己的浏览器里，不上传。</p>' +
@@ -2464,8 +2465,8 @@
       '.td-range{display:flex;gap:2px;margin:10px 20px 0;padding:3px;background:var(--td-seg-bg);border-radius:12px;height:36px}',
       '.td-range button{flex:1;padding:0;border-radius:9px;border:none;background:transparent;color:var(--td-sub);font-size:14px;cursor:pointer;font-family:inherit}',
       '.td-range button.on{color:var(--td-ink);font-weight:600}',
-      '.td-nav{display:flex;gap:2px;padding:10px 14px 0;border-bottom:1px solid var(--td-line)}',
-      '.td-nav button{flex:1;min-width:0;padding:11px 0;background:none;border:none;border-bottom:2px solid transparent;color:var(--td-sub);font-size:13.5px;white-space:nowrap;cursor:pointer;font-family:inherit}',
+      '.td-nav{display:flex;gap:2px;padding:6px 14px 0;border-bottom:1px solid var(--td-line)}',
+      '.td-nav button{flex:1;min-width:0;padding:12px 0 11px;background:none;border:none;border-bottom:2px solid transparent;color:var(--td-sub);font-size:14.5px;letter-spacing:.06em;white-space:nowrap;cursor:pointer;font-family:inherit}',
       '.td-nav button.on{color:var(--td-ink);border-bottom-color:var(--td-accent);font-weight:600}',
       '.td-date{color:var(--td-sub);font-size:13px;margin-top:14px}',
       '.td-h1{font-family:var(--td-font-title);font-size:24px;font-weight:700;margin:2px 0 0;line-height:1.3;letter-spacing:.01em}',
@@ -2673,14 +2674,14 @@
       '.td-refresh-ico{display:inline-block;width:14px;height:14px}',
       '.td-refresh-ico.spin{animation:tdSpin .8s linear infinite}',
       '@keyframes tdSpin{to{transform:rotate(360deg)}}',
-      '.td-board-row{display:grid;grid-template-columns:36px minmax(0,1fr) auto;grid-template-areas:"rank main dur" ". gap gap";align-items:center;column-gap:9px;row-gap:3px;padding:12px 4px;border-bottom:1px solid var(--td-line)}',
+      '.td-board-row{display:grid;grid-template-columns:30px 40px minmax(0,1fr) auto;grid-template-areas:"rank ava main dur" ". ava gap gap";align-items:center;column-gap:9px;row-gap:2px;padding:11px 6px;border-bottom:1px solid var(--td-line)}',
       '.td-board-row:last-child{border-bottom:none}',
       '.td-board-me{border:1.5px solid var(--td-accent);border-radius:14px;background:var(--td-peak-bg);margin:6px 0;padding-left:10px;padding-right:10px}',
       '.td-medal{grid-area:rank;flex:none;width:34px;height:34px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-family:var(--td-font-title);font-size:19px;font-weight:700;background:transparent}',
       '.td-medal-gold{border:2px solid #c9a227;color:#a8841a;box-shadow:inset 0 0 0 3px var(--td-surface),inset 0 0 0 4px rgba(201,162,39,.45)}',
       '.td-medal-silver{border:2px solid #9aa5ad;color:#75828c;box-shadow:inset 0 0 0 3px var(--td-surface),inset 0 0 0 4px rgba(154,165,173,.45)}',
       '.td-medal-bronze{border:2px solid #b0764a;color:#96603a;box-shadow:inset 0 0 0 3px var(--td-surface),inset 0 0 0 4px rgba(176,118,74,.45)}',
-      '.td-rank-num{grid-area:rank;flex:none;width:34px;text-align:center;font-family:var(--td-font-title);font-size:17px;color:var(--td-sub)}',
+      '.td-rank-num{grid-area:rank;flex:none;width:30px;text-align:center;font-family:var(--td-font-title);font-size:16px;color:var(--td-sub);font-variant-numeric:tabular-nums}',
       '.td-board-main{grid-area:main;min-width:0;overflow:hidden}',
       '.td-board-name{display:flex;align-items:center;gap:4px;font-size:15px;font-weight:600;color:var(--td-ink);line-height:1.35;white-space:nowrap;min-width:0}',
       '.td-board-name-txt{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
@@ -2703,7 +2704,7 @@
       '.td-board-dur-long{font-size:13.5px}',
       '.td-board-entry{display:flex;align-items:center;gap:12px}',
       '.td-board-entry-main{flex:1;min-width:0}',
-      '.td-board-entry-rank{font-family:var(--td-font-title);font-size:20px;font-weight:700;white-space:nowrap}',
+      '.td-board-entry-rank{font-family:var(--td-font-title);font-size:19px;font-weight:700;line-height:1.35;overflow-wrap:anywhere}',
       '.td-concept{font-size:12.5px;color:var(--td-sub);margin-top:6px;line-height:1.6}',
       '.td-titlecard .td-concept{color:rgba(255,255,255,.88)}',
       '@keyframes tdScanSlide{0%{transform:translateX(-110%)}100%{transform:translateX(320%)}}',
@@ -2871,7 +2872,7 @@
       '.td-podium-col.first .td-podium-medal{width:44px;height:44px;font-size:20px}',
       '.td-podium-ava{width:56px;height:56px;border-radius:50%;object-fit:cover;object-position:50% 18%;border:2px solid var(--td-gold);display:block;margin:4px auto 0}',
       '.td-podium-fb{display:none;width:56px;height:56px;border-radius:50%;background:var(--td-chip);align-items:center;justify-content:center;font-size:22px;font-weight:700;margin:4px auto 0}',
-      '.td-podium-name{font-weight:700;font-size:15px;margin-top:7px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}',
+      '.td-podium-name{font-weight:700;font-size:15px;margin-top:7px;min-height:42px;line-height:1.4;overflow-wrap:anywhere}',
       '.td-podium-dur{color:var(--td-sub);font-size:11.5px;line-height:1.45;margin-top:3px;white-space:nowrap}',
       '.td-podium-floors{color:var(--td-sub);font-size:11.5px;line-height:1.4;white-space:nowrap}',
       '.td-sleep-head{display:flex;align-items:center;justify-content:space-between;margin-top:22px}',
@@ -2890,6 +2891,121 @@
       '.td-theme-row-main{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}',
       '.td-theme-check{flex:none;color:var(--td-accent);font-weight:700;font-size:13px}',
       '.td-theme-row.on .td-theme-name{color:var(--td-accent)}',
+
+      /* v0.2.9 五页签信息架构 + 榜单领奖台 */
+      '.td-masthead{margin-top:14px;text-align:left}',
+      '.td-masthead-kicker{font-size:11px;letter-spacing:.34em;color:var(--td-accent);font-weight:700}',
+      '.td-masthead-title{font-family:var(--td-font-title);font-size:27px;font-weight:700;line-height:1.25;margin-top:3px;letter-spacing:.01em}',
+      '.td-masthead-sub{color:var(--td-sub);font-size:13px;margin-top:4px;line-height:1.6}',
+      '.td-masthead-rule{display:flex;align-items:center;gap:8px;margin:11px 0 2px}',
+      '.td-masthead-rule i{height:1px;background:var(--td-line);flex:1}',
+      '.td-masthead-rule b{width:7px;height:7px;border-radius:50%;background:var(--td-gold);flex:none}',
+      '.td-period-seg{display:flex;background:var(--td-seg-bg);border:1px solid var(--td-line);border-radius:999px;padding:3px;gap:2px;margin-top:12px}',
+      '.td-period-seg button{flex:1;min-width:0;border:none;background:transparent;color:var(--td-sub);border-radius:999px;padding:7px 2px;font-size:13.5px;cursor:pointer;font-family:inherit;white-space:nowrap;transition:transform .3s cubic-bezier(.34,1.8,.64,1),background-color .2s ease,color .2s ease}',
+      '.td-period-seg button.on{background:var(--td-seg-on);color:var(--td-ink);font-weight:700;box-shadow:0 1px 6px rgba(60,45,35,.13)}',
+      '.td-period-seg button:active{transform:scale(.97)}',
+      '.td-sub-seg{display:flex;gap:6px;margin-top:10px}',
+      '.td-sub-seg button{flex:1;border:1px solid var(--td-line);background:var(--td-surface);color:var(--td-sub);border-radius:999px;padding:7px 2px;font-size:13.5px;cursor:pointer;font-family:inherit;white-space:nowrap}',
+      '.td-sub-seg button.on{border-color:var(--td-accent);color:var(--td-accent);font-weight:700;background:var(--td-chip)}',
+      '.td-year-chips{display:flex;gap:6px;flex-wrap:wrap;margin-top:9px}',
+      '.td-year-chips button{border:1px solid var(--td-line);background:var(--td-surface);color:var(--td-sub);border-radius:999px;padding:5px 13px;font-size:13px;cursor:pointer;font-family:inherit}',
+      '.td-year-chips button.on{background:var(--td-accent);border-color:var(--td-accent);color:#fff;font-weight:650}',
+      '.td-section-title{font-family:var(--td-font-title);font-size:19px;font-weight:700;margin:24px 0 4px;line-height:1.35}',
+      '.td-section-sub{color:var(--td-sub);font-size:12.5px;line-height:1.6}',
+      '.td-review-big{display:flex;align-items:baseline;gap:12px;flex-wrap:wrap;margin-top:8px}',
+      '.td-review-big .td-big{font-size:40px}',
+      '.td-board-card{margin-top:12px;border:1px solid var(--td-line);border-top:2px solid var(--td-accent);border-radius:var(--td-radius);background:linear-gradient(180deg,var(--td-surface),var(--td-peak-bg) 160%);padding:16px 14px 12px;box-shadow:var(--td-shadow);position:relative;overflow:hidden}',
+      '.td-board-head{display:flex;align-items:flex-start;gap:10px}',
+      '.td-board-head-main{flex:1;min-width:0}',
+      '.td-board-kicker{font-size:10.5px;letter-spacing:.32em;color:var(--td-accent);font-weight:700}',
+      '.td-board-title{font-family:var(--td-font-title);font-size:22px;font-weight:700;line-height:1.3;margin-top:2px}',
+      '.td-board-date{color:var(--td-sub);font-size:12.5px;margin-top:2px}',
+      '.td-board-toolbar{display:flex;align-items:center;gap:8px;margin-top:13px}',
+      '.td-board-seg{flex:1;display:flex;background:var(--td-seg-bg);border:1px solid var(--td-line);border-radius:999px;padding:3px;gap:2px}',
+      '.td-board-seg button{flex:1;min-width:0;padding:7px 2px;font-size:13.5px;white-space:nowrap}',
+      '.td-board-refresh{flex:none;display:inline-flex;align-items:center;gap:5px;padding:7px 13px;font-size:13px}',
+      '.td-my-strip{display:flex;align-items:center;gap:10px;margin-top:12px;padding:9px 12px;border:1.5px solid var(--td-accent);border-radius:14px;background:var(--td-chip)}',
+      '.td-my-strip-main{flex:1;min-width:0}',
+      '.td-my-strip-rank{font-family:var(--td-font-title);font-size:16px;font-weight:700;white-space:nowrap}',
+      '.td-my-strip .td-board-gaps{margin:0}',
+      '.td-bpod{display:flex;align-items:flex-end;gap:8px;margin-top:16px}',
+      '.td-bpod-col{flex:1;min-width:0;box-sizing:border-box;text-align:center;display:flex;flex-direction:column;align-items:center}',
+      '.td-bpod-card{width:100%;box-sizing:border-box;border:1px solid var(--td-line);border-radius:16px;background:var(--td-surface);padding:14px 5px 11px;position:relative}',
+      '.td-bpod-col.first .td-bpod-card{border-color:var(--td-gold);background:linear-gradient(180deg,var(--td-peak-bg),var(--td-surface) 78%);box-shadow:0 6px 18px rgba(160,120,50,.16);padding-top:20px}',
+      '.td-bpod-col.me .td-bpod-card{outline:2px solid var(--td-accent);outline-offset:1px}',
+      '.td-bpod-ghost .td-bpod-card{border-style:dashed;background:transparent;box-shadow:none}',
+      '.td-bpod-crown{position:absolute;top:-13px;left:50%;transform:translateX(-50%);width:26px;height:26px;color:var(--td-gold)}',
+      '.td-bava{border-radius:50%;display:flex;align-items:center;justify-content:center;font-family:var(--td-font-title);font-weight:700;flex:none;margin:0 auto;position:relative}',
+      '.td-bpod .td-bava{width:48px;height:48px;font-size:20px;border:2px solid var(--td-line)}',
+      '.td-bpod-col.first .td-bava{width:60px;height:60px;font-size:25px;border-color:var(--td-gold)}',
+      '.td-bpod-col.second .td-bava{border-color:#aebbc6}',
+      '.td-bpod-col.third .td-bava{border-color:#c79a72}',
+      '.td-bpod-ghost .td-bava{background:var(--td-track);color:var(--td-sub);border-style:dashed}',
+      '.td-bpod-medal{position:absolute;right:-7px;bottom:-5px;width:22px;height:22px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-family:var(--td-font-title);font-size:12.5px;font-weight:700;border:1.5px solid var(--td-surface)}',
+      '.td-bpod-name{font-weight:700;font-size:14.5px;line-height:1.4;margin-top:9px;min-height:40px;display:flex;align-items:flex-start;justify-content:center;overflow-wrap:anywhere;word-break:break-word;max-width:100%}',
+      '.td-bpod-col.first .td-bpod-name{font-size:16px}',
+      '.td-bpod-name .td-board-name-txt{overflow:visible;text-overflow:clip;white-space:normal}',
+      '.td-bpod-name-long{font-size:12.5px!important}',
+      '.td-bpod-meta{margin-top:3px;display:flex;flex-direction:column;align-items:center;gap:4px;min-height:24px}',
+      '.td-bpod-dur{font-family:var(--td-font-title);font-size:16px;font-weight:700;white-space:nowrap;margin-top:5px;font-variant-numeric:tabular-nums}',
+      '.td-bpod-col.first .td-bpod-dur{font-size:18px}',
+      '.td-bpod-dur-long{font-size:13px!important}',
+      '.td-bpod-lab{font-size:11px;color:var(--td-sub);white-space:nowrap}',
+      '.td-bpod-base{width:100%;margin-top:8px;border-radius:10px 10px 4px 4px;background:linear-gradient(180deg,var(--td-chip),var(--td-track));border:1px solid var(--td-line);display:flex;align-items:center;justify-content:center;font-family:var(--td-font-title);font-weight:700;color:var(--td-sub)}',
+      '.td-bpod-col.first .td-bpod-base{height:38px;font-size:19px;color:var(--td-gold);border-color:var(--td-gold)}',
+      '.td-bpod-col.second .td-bpod-base{height:27px;font-size:16px}',
+      '.td-bpod-col.third .td-bpod-base{height:19px;font-size:14px}',
+      '.td-bpod-ghost .td-bpod-base{background:transparent;border-style:dashed}',
+      '.td-board-list{margin-top:8px}',
+      '.td-board-list-title{display:flex;align-items:center;gap:8px;color:var(--td-sub);font-size:11.5px;letter-spacing:.22em;margin:14px 2px 2px}',
+      '.td-board-list-title i{flex:1;height:1px;background:var(--td-line)}',
+      '.td-board-ava{grid-area:ava;width:40px;height:40px;font-size:16px;border:1.5px solid var(--td-line)}',
+      '.td-board-bar{height:4px;border-radius:3px;background:var(--td-track);margin-top:6px;overflow:hidden}',
+      '.td-board-fill{display:block;height:100%;width:100%;border-radius:3px;background:linear-gradient(90deg,var(--td-accent3),var(--td-accent));transform-origin:left;transform:scaleX(var(--td-bar-scale,0))}',
+      '.td-motion .td-board-fill{animation:tdBarGrow .7s cubic-bezier(.22,1,.36,1) both}',
+      '@keyframes tdBarGrow{from{transform:scaleX(0)}to{transform:scaleX(var(--td-bar-scale,0))}}',
+      '.td-board-state{text-align:center;padding:20px 12px 14px}',
+      '.td-board-state-title{font-family:var(--td-font-title);font-size:18px;font-weight:700;margin-top:8px}',
+      '.td-board-state p{color:var(--td-sub);font-size:13.5px;line-height:1.65;margin:6px auto 0;max-width:340px}',
+      '.td-board-state-btns{display:flex;gap:8px;justify-content:center;flex-wrap:wrap;margin-top:14px}',
+      '.td-board-skel{display:flex;align-items:flex-end;gap:8px;margin-top:16px}',
+      '.td-board-skel i{flex:1;border-radius:16px;background:var(--td-track);display:block}',
+      '.td-motion .td-board-skel i{animation:tdSkelPulse 1.1s ease-in-out infinite alternate}',
+      '@keyframes tdSkelPulse{from{opacity:.45}to{opacity:1}}',
+      '.td-board-foot{font-size:11.5px;color:var(--td-sub);line-height:1.6;padding:10px 2px 2px;border-top:1px solid var(--td-line);margin-top:10px;text-align:center}',
+      '.td-board-foot a{color:var(--td-accent);font-weight:600;text-decoration:none}',
+      '.td-fold-card{margin-top:12px;border:1px solid var(--td-line);border-radius:var(--td-radius);background:var(--td-surface);padding:4px 16px 12px;box-shadow:var(--td-shadow)}',
+      '.td-fold-card>summary{cursor:pointer;font-weight:650;font-size:14.5px;padding:12px 0 8px;color:var(--td-ink);list-style:none}',
+      '.td-fold-card>summary::-webkit-details-marker{display:none}',
+      '.td-fold-card>summary:after{content:"›";float:right;color:var(--td-sub);font-size:17px;line-height:1.2}',
+      '.td-fold-card[open]>summary:after{content:"⌄"}',
+      '.td-board-entry-card{position:relative;overflow:hidden}',
+      '.td-board-entry-card:before{content:"";position:absolute;left:0;top:0;bottom:0;width:4px;background:linear-gradient(180deg,var(--td-gold),var(--td-accent2),var(--td-accent))}',
+      '.td-board-entry-ava{width:46px;height:46px;font-size:19px;border:2px solid var(--td-gold)}',
+      '.td-board-entry-sub{color:var(--td-sub);font-size:12.5px;margin-top:2px;line-height:1.55}',
+      '.td-board-main .td-board-name{flex-wrap:wrap;align-items:flex-start}',
+      '.td-board-main .td-board-name-txt{white-space:normal;overflow:visible;text-overflow:clip;overflow-wrap:anywhere}',
+      '#td-modal .td-head h2{white-space:nowrap}',
+      '#td-modal .td-head .td-btn{white-space:nowrap;flex:none}',
+      '.td-genre-chip{display:inline-flex;align-items:center;gap:5px;white-space:nowrap}',
+      '.td-genre-chip i{width:8px;height:8px;border-radius:50%;flex:none}',
+      '.td-anniv-row{display:grid;grid-template-columns:minmax(72px,1fr) auto;grid-template-areas:"name days" "name since";column-gap:12px;align-items:center}',
+      '.td-anniv-name{grid-area:name;font-weight:650;overflow-wrap:anywhere}',
+      '.td-anniv-row .td-sleep-time{grid-area:days;text-align:right;white-space:nowrap}',
+      '.td-anniv-row .td-sleep-char{grid-area:since;text-align:right}',
+      '#td-modal[data-td-theme="nocturne"] .td-board-card{border-top-color:#e7c98a;box-shadow:0 4px 18px rgba(180,105,140,.13)}',
+      '#td-modal[data-td-theme="mist"] .td-board-card{border-top-color:var(--td-accent3)}',
+      '#td-modal[data-td-theme="sakura"] .td-board-card{border:1.5px dashed #d99ab2;border-top:1.5px dashed #d99ab2}',
+      '#td-modal[data-td-theme="celadon"] .td-board-card{border-left:3px solid var(--td-accent);border-top:1px solid var(--td-line)}',
+      '#td-modal[data-td-theme="peach"] .td-board-card{border-radius:28px;border-top-color:var(--td-accent2)}',
+      '#td-modal[data-td-theme="bluetears"] .td-board-card{border-top-color:var(--td-accent2)}',
+      '#td-modal[data-td-theme="night"] .td-board-card{background:linear-gradient(180deg,#2f2a25,#28231f 78%);border-color:#554a3a;border-top:2px solid var(--td-gold);box-shadow:0 6px 20px rgba(0,0,0,.4)}',
+      '#td-modal[data-td-theme="night"] .td-bpod-card{background:#2b2620;border-color:#55483a}',
+      '#td-modal[data-td-theme="night"] .td-bpod-col.first .td-bpod-card{background:linear-gradient(180deg,#3d3020,#2b2620 80%);border-color:var(--td-gold)}',
+      '#td-modal[data-td-theme="night"] .td-bpod-ghost .td-bpod-card{background:transparent}',
+      '#td-modal[data-td-theme="night"] .td-my-strip{background:#332c24}',
+      '#td-modal[data-td-theme="night"] .td-fold-card{background:#2b2723;border-color:#554a3a}',
+      '#td-modal[data-td-theme="night"] .td-board-entry-card{background:linear-gradient(180deg,#2f2a25,#2b2723)}',
       // 主题变量
       '#td-modal[data-td-theme="cream"]{--td-bg:#f7f1e6;--td-surface:#ffffff;--td-ink:#2e241c;--td-sub:#5f4f42;--td-line:#e3d5c2;--td-accent:#3f8a6d;--td-accent2:#d97f63;--td-accent3:#7aa7c7;--td-gold:#b99256;--td-chip:#eef3ec;--td-bar:#cfe3d8;--td-track:#f1ebe0;--td-peak-bg:#fdf1e9;--td-quote:#7d5f47;--td-radius:18px;--td-border-style:solid;--td-shadow:0 2px 14px rgba(96,74,54,.06);--td-seg-bg:#f1ebe0;--td-seg-on:#ffffff;--td-deco:#b99256;--td-font-title:"Noto Serif SC","Songti SC","SimSun",serif}',
       '#td-modal[data-td-theme="nocturne"]{--td-bg:#fdf3f7;--td-surface:#ffffff;--td-ink:#3d2430;--td-sub:#6f4a5a;--td-line:#ecd3dd;--td-accent:#c95d8d;--td-accent2:#e39a63;--td-accent3:#7fb8a4;--td-gold:#c79a3f;--td-chip:#fbe9f0;--td-bar:#efc3d4;--td-track:#f5e3ea;--td-peak-bg:#fff6ef;--td-quote:#9c4a6d;--td-radius:24px;--td-border-style:solid;--td-shadow:0 3px 14px rgba(180,105,140,.08);--td-seg-bg:#f7e7ee;--td-seg-on:#ffffff;--td-deco:#d98bab;--td-font-title:"Noto Serif SC","Songti SC",serif}',
@@ -2915,9 +3031,13 @@
   }
 
   // ---------- 面板 ----------
-  var ui = { range: 'day', page: 'overview', open: false, updateAvailable: '', updateChecked: false, debugThrowRender: false, year: new Date().getFullYear() };
-  var VALID_PAGES = ['overview', 'lines', 'hours', 'rank', 'board', 'settings'];
-  function validPage(p) { return VALID_PAGES.indexOf(p) >= 0 ? p : 'overview'; }
+  var ui = { range: 'day', page: 'overview', open: false, updateAvailable: '', updateChecked: false, debugThrowRender: false, year: new Date().getFullYear(), reviewRange: 'week', reviewYear: new Date().getFullYear(), reviewSub: 'stats', rankRange: 'week' }; // range/year 只是当前页渲染上下文，不是全局切换
+  var VALID_PAGES = ['overview', 'review', 'rank', 'board', 'settings'];
+  function validPage(p) {
+    if (p === 'lines') { ui.reviewSub = 'memory'; return 'review'; } // 旧回忆页签迁到回顾·回忆
+    if (p === 'hours') { ui.reviewSub = 'hours'; return 'review'; } // 旧时段页签迁到回顾·时段
+    return VALID_PAGES.indexOf(p) >= 0 ? p : 'overview';
+  }
   var countUpRaf = 0, prevBodyOverflow = null;
   // 独立退出按钮：不依赖面板渲染，内联样式、最高层级，渲染崩/扫描卡都能点
   function ensureEmergencyClose() {
@@ -3074,6 +3194,46 @@
     if (ui.range === 'week') return '这一周';
     if (ui.range === 'month') return now.getFullYear() + ' 年 ' + (now.getMonth() + 1) + ' 月';
     return ui.year === 'all' ? '有数据以来' : (ui.year || now.getFullYear()) + ' 年';
+  }
+  function setRenderRange(range, yearSel) {
+    ui.range = range;
+    if (yearSel !== undefined) ui.year = yearSel;
+  }
+  function reviewPeriodLabel() {
+    if (ui.reviewRange === 'week') return '本周';
+    if (ui.reviewRange === 'month') return '本月';
+    if (ui.reviewRange === 'all') return '全部';
+    var curY = new Date().getFullYear();
+    return Number(ui.reviewYear) === curY ? '今年' : ui.reviewYear + ' 年';
+  }
+  function rankPeriodLabel() {
+    return { day: '今日', week: '本周', month: '本月', year: '今年', all: '全部' }[ui.rankRange] || '本周';
+  }
+  function reviewSegHtml() {
+    var opts = [['week', '本周'], ['month', '本月'], ['year', '按年'], ['all', '全部']];
+    var seg = '<div class="td-period-seg" role="tablist" aria-label="回顾周期">' + opts.map(function (o) {
+      return '<button class="' + (ui.reviewRange === o[0] ? 'on' : '') + '" data-td-review-range="' + o[0] + '">' + o[1] + '</button>';
+    }).join('') + '</div>';
+    if (ui.reviewRange !== 'year') return seg;
+    var curY = new Date().getFullYear();
+    var years = availableYears();
+    if (years.indexOf(curY) < 0) years = [curY].concat(years);
+    return seg + '<div class="td-year-chips">' + years.map(function (y) {
+      var lab = y === curY ? '今年' : y === curY - 1 ? '去年' : y === curY - 2 ? '前年' : y + '年';
+      return '<button class="' + (String(ui.reviewYear) === String(y) ? 'on' : '') + '" data-td-review-year="' + y + '">' + lab + '</button>';
+    }).join('') + '</div>';
+  }
+  function reviewSubSegHtml() {
+    var opts = [['stats', '统计'], ['hours', '时段'], ['memory', '回忆']];
+    return '<div class="td-sub-seg" role="tablist" aria-label="回顾分区">' + opts.map(function (o) {
+      return '<button class="' + (ui.reviewSub === o[0] ? 'on' : '') + '" data-td-review-sub="' + o[0] + '">' + o[1] + '</button>';
+    }).join('') + '</div>';
+  }
+  function rankSegHtml() {
+    var opts = [['day', '今日'], ['week', '本周'], ['month', '本月'], ['year', '今年'], ['all', '全部']];
+    return '<div class="td-period-seg" role="tablist" aria-label="角色排行周期">' + opts.map(function (o) {
+      return '<button class="' + (ui.rankRange === o[0] ? 'on' : '') + '" data-td-rank-range="' + o[0] + '">' + o[1] + '</button>';
+    }).join('') + '</div>';
   }
   function bigDurHtml(minutes) {
     var min = Math.round(minutes);
@@ -3436,114 +3596,219 @@
     }
     return true;
   }
+  var BOARD_AVA_COLORS = [
+    ['#fde8ef', '#a84a6d'], ['#e3f0e8', '#35705a'], ['#e2ecf7', '#33658c'], ['#fdf0dd', '#9a6420'],
+    ['#ece7f7', '#63539c'], ['#fdeadd', '#a8552f'], ['#e0f2f0', '#2f7268'], ['#f7e8e4', '#96504a']
+  ];
+  function boardAvatar(name, cls, extra, style) {
+    var n = String(name || '客');
+    var h = 0;
+    for (var i = 0; i < n.length; i++) h = (h * 31 + n.charCodeAt(i)) >>> 0;
+    var c = BOARD_AVA_COLORS[h % BOARD_AVA_COLORS.length];
+    var initial = (n.trim().match(/./u) || ['客'])[0];
+    return '<span class="td-bava ' + cls + '" style="background:' + c[0] + ';color:' + c[1] + (style ? ';' + style : '') + '" aria-hidden="true">' +
+      esc(initial) + (extra || '') + '</span>';
+  }
   function renderPkBoardRows(rows, range, myName, champion, myFp) {
     if (!rows || !rows.length) {
-      return '<div class="td-board-empty">' + emptyArt() + '<div>榜上还没人，你来当第一个</div></div>';
+      return '<div class="td-board-empty td-board-state">' + emptyArt() +
+        '<div class="td-board-state-title">榜上还没人，你来当第一个</div>' +
+        '<p>聊一会儿再点刷新，你的名字就会出现在这里。</p></div>';
     }
-    var medals = ['td-medal td-medal-gold', 'td-medal td-medal-silver', 'td-medal td-medal-bronze'];
+    var medals = ['td-medal-gold', 'td-medal-silver', 'td-medal-bronze'];
     var sorted = rows.slice().sort(function (a, b) {
       return range === 'total' ? (b.total || 0) - (a.total || 0)
         : range === 'month' ? (b.month || 0) - (a.month || 0) || (b.total || 0) - (a.total || 0)
         : (b.today || 0) - (a.today || 0) || (b.total || 0) - (a.total || 0);
     }).slice(0, 50);
     var val = function (r) { return Math.round(range === 'total' ? (r.total || 0) : range === 'month' ? (r.month || 0) : (r.today || 0)); };
-    var crown = '<svg class="td-crown" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">' +
-      '<path d="M3 18h18M4 16l-1-8 5 4 4-7 4 7 5-4-1 8z"/></svg>';
-    var html = sorted.map(function (r, i) {
-      // 「我」认身份指纹不认名字：同名不同人不会认错。服务器还没更新、行里没指纹时才退回按名字认。
-      var mine = (myFp && r.fp) ? r.fp === myFp : r.name === myName;
-      var isChamp = range === 'today' && i === 0 && champion &&
+    var rangeLab = range === 'total' ? '综合累计' : range === 'month' ? '本月陪伴' : '今日陪伴';
+    var topVal = Math.max(1, val(sorted[0]));
+    // 「我」认身份指纹不认名字：同名不同人不会认错。服务器还没更新、行里没指纹时才退回按名字认。
+    var isMine = function (r) { return (myFp && r.fp) ? r.fp === myFp : r.name === myName; };
+    var isChampRow = function (r, i) {
+      return range === 'today' && i === 0 && champion &&
         ((champion.fp && r.fp) ? champion.fp === r.fp : champion.name === r.name);
-      var rank = i < 3
-        ? '<span class="' + medals[i] + '">' + (i + 1) + '</span>'
-        : '<span class="td-rank-num">' + (i + 1) + '</span>';
+    };
+    var tierPill = function (r) {
       var tierInfo = computeRankTier(Math.round(r.total || 0));
-      var tierDot = '<span class="td-tier-dot" style="background:' + TIER_COLORS[Math.min(tierInfo.level, TIER_COLORS.length - 1)] + '"></span>';
-      // 行内只留一句差值；距下一段位只放在自己的段位卡里，不塞进榜单行
-      var gap = '';
-      if (mine && i === 0 && sorted.length > 1) {
-        gap = '<div class="td-board-gaps"><div class="td-board-gap">你就是冠军，领先第二名 ' + (val(r) - val(sorted[1])) + ' 分钟</div></div>';
-      } else if (mine && i > 0) {
-        gap = '<div class="td-board-gaps"><div class="td-board-gap">与上一名差 ' + (val(sorted[i - 1]) - val(r)) + ' 分钟</div></div>';
+      return '<span class="td-tier-pill" title="段位按累计陪伴时长算">' +
+        '<span class="td-tier-dot" style="background:' + TIER_COLORS[Math.min(tierInfo.level, TIER_COLORS.length - 1)] + '"></span>' +
+        esc(tierInfo.name) + '</span>';
+    };
+    var gapPhrase = function (diff) { return diff < 120 ? diff + ' 分钟' : fmtDur(diff); };
+    var myIdx = -1;
+    sorted.forEach(function (r, i) { if (myIdx < 0 && isMine(r)) myIdx = i; });
+    // 顶部我的名次小条：榜再长也一眼找到自己，不用往下翻
+    var myStrip = '';
+    if (myIdx >= 0) {
+      var meRow = sorted[myIdx];
+      var myGap;
+      if (sorted.length === 1) myGap = '榜上暂时只有你，等朋友来比一比';
+      else if (myIdx === 0) myGap = '你就是冠军，领先第二名 ' + gapPhrase(val(meRow) - val(sorted[1]));
+      else if (val(sorted[myIdx - 1]) === val(meRow)) myGap = '和上一名并列，再聊一会儿就超过去了';
+      else myGap = '与上一名差 ' + gapPhrase(val(sorted[myIdx - 1]) - val(meRow));
+      myStrip = '<div class="td-my-strip">' + boardAvatar(meRow.name, '', '', 'width:38px;height:38px;font-size:16px') +
+        '<div class="td-my-strip-main"><div class="td-my-strip-rank">你 · 第 ' + (myIdx + 1) + ' 名</div>' +
+        '<div class="td-board-gaps"><span class="td-board-gap">' + esc(myGap) + '</span></div></div>' +
+        '<div class="td-board-dur"><span class="td-dur-nowrap">' + fmtDur(val(meRow)) + '</span><small>' + rangeLab + '</small></div></div>';
+    }
+    // 前三名领奖台：2-1-3 站位，冠军居中最高；人不够时虚位以待，不留丑空格
+    var crown = '<svg class="td-bpod-crown td-crown" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">' +
+      '<path d="M3 18h18M4 16l-1-8 5 4 4-7 4 7 5-4-1 8z"/></svg>';
+    var podium = '<div class="td-bpod">' + [1, 0, 2].map(function (idx) {
+      var posCls = idx === 0 ? 'first' : idx === 1 ? 'second' : 'third';
+      var r = sorted[idx];
+      if (!r) {
+        return '<div class="td-bpod-col ' + posCls + ' td-bpod-ghost"><div class="td-bpod-card">' +
+          '<span class="td-bava" aria-hidden="true">？</span>' +
+          '<div class="td-bpod-name">虚位以待</div>' +
+          '<div class="td-bpod-meta"><span class="td-bpod-lab">等下一位客人</span></div>' +
+          '<div class="td-bpod-dur">—</div><div class="td-bpod-lab">' + rangeLab + '</div></div>' +
+          '<div class="td-bpod-base">' + (idx + 1) + '</div></div>';
       }
-      var nameCls = 'td-board-name' + (String(r.name).length > 14 ? ' td-board-name-xlong' : String(r.name).length > 8 ? ' td-board-name-long' : '');
+      var mine = isMine(r), champ = isChampRow(r, idx);
+      var nameCls = 'td-bpod-name' + (String(r.name).length > 7 ? ' td-bpod-name-long' : '') +
+        (String(r.name).length > 7 ? ' td-board-name-long' : '');
       var durText = fmtDur(val(r));
-      return '<div class="td-board-row' + (mine ? ' td-board-me' : '') + '" style="animation-delay:' + Math.min(i, 10) * 35 + 'ms">' + rank +
-        '<div class="td-board-main"><div class="' + nameCls + '">' + (isChamp ? crown : '') +
-        '<span class="td-board-name-txt">' + esc(r.name) + '</span>' +
-        (mine ? '<span class="td-me-badge">我</span>' : '') + '</div>' +
-        '<div class="td-board-meta">' +
-        (isChamp ? '<span class="td-streak-pill">蝉联 ' + Math.max(1, Math.round(champion.streak || 1)) + ' 天</span>' : '') +
-        '<span class="td-tier-pill" title="段位按累计陪伴时长算">' + tierDot + esc(tierInfo.name) + '</span></div></div>' +
-        '<div class="td-board-dur' + (durText.length > 8 ? ' td-board-dur-long' : '') + '"><span class="td-dur-nowrap">' + durText + '</span>' +
-        '<small>' + (range === 'total' ? '综合累计' : range === 'month' ? '本月陪伴' : '今日陪伴') + '</small></div>' +
-        gap + '</div>';
-    }).join('');
-    return html + '<div class="td-board-rule">蝉联规则：每天结算今日榜第一名，同一个人连续夺冠天数 +1，改名不断蝉联；换人或断档重新从 1 天算。</div>';
+      return '<div class="td-bpod-col ' + posCls + (mine ? ' me td-board-me' : '') + '">' +
+        '<div class="td-bpod-card">' + (champ ? crown : '') +
+        boardAvatar(r.name, '', '<span class="td-bpod-medal ' + medals[idx] + '">' + (idx + 1) + '</span>') +
+        '<div class="' + nameCls + '"><span class="td-board-name-txt">' + esc(r.name) + '</span></div>' +
+        '<div class="td-bpod-meta">' + tierPill(r) +
+        (champ ? '<span class="td-streak-pill">蝉联 ' + Math.max(1, Math.round(champion.streak || 1)) + ' 天</span>' : '') +
+        (mine ? '<span class="td-me-badge" style="margin-left:0">我</span>' : '') + '</div>' +
+        '<div class="td-bpod-dur' + (durText.length > 8 ? ' td-bpod-dur-long td-board-dur-long' : '') + '">' +
+        '<span class="td-dur-nowrap">' + durText + '</span></div>' +
+        '<div class="td-bpod-lab">' + rangeLab + '</div></div>' +
+        '<div class="td-bpod-base">' + (idx + 1) + '</div></div>';
+    }).join('') + '</div>';
+    // 第 4 名起列表：前三只在领奖台，不重复
+    var list = '';
+    if (sorted.length > 3) {
+      list = '<div class="td-board-list-title"><i></i>第 4 名起<i></i></div><div class="td-board-list">' +
+        sorted.slice(3).map(function (r, j) {
+          var i = j + 3;
+          var mine = isMine(r);
+          var diff = val(sorted[i - 1]) - val(r);
+          var gap = diff <= 0 ? '和上一名并列' : '与上一名差 ' + gapPhrase(diff);
+          var nameCls = 'td-board-name' + (String(r.name).length > 14 ? ' td-board-name-xlong' : String(r.name).length > 8 ? ' td-board-name-long' : '');
+          var durText = fmtDur(val(r));
+          var ratio = Math.max(0.03, Math.min(1, val(r) / topVal));
+          return '<div class="td-board-row' + (mine ? ' td-board-me' : '') + '" style="animation-delay:' + Math.min(j, 10) * 35 + 'ms">' +
+            '<span class="td-rank-num">' + (i + 1) + '</span>' +
+            boardAvatar(r.name, 'td-board-ava', '') +
+            '<div class="td-board-main"><div class="' + nameCls + '">' +
+            '<span class="td-board-name-txt">' + esc(r.name) + '</span>' +
+            (mine ? '<span class="td-me-badge">我</span>' : '') + '</div>' +
+            '<div class="td-board-meta">' + tierPill(r) + '</div>' +
+            '<div class="td-board-bar"><i class="td-board-fill" style="--td-bar-scale:' + ratio.toFixed(3) + '"></i></div></div>' +
+            '<div class="td-board-dur' + (durText.length > 8 ? ' td-board-dur-long' : '') + '"><span class="td-dur-nowrap">' + durText + '</span>' +
+            '<small>' + rangeLab + '</small></div>' +
+            '<div class="td-board-gaps"><span class="td-board-gap">' + esc(gap) + '</span></div></div>';
+        }).join('') + '</div>';
+    }
+    return myStrip + podium + list +
+      '<div class="td-board-rule td-board-foot">蝉联规则：每天结算今日榜第一名，同一个人连续夺冠天数 +1，改名不断蝉联；换人或断档重新从 1 天算。</div>';
+  }
+  function boardHeadHtml(title, sub) {
+    var now = new Date();
+    var dateText = (now.getMonth() + 1) + '月' + now.getDate() + '日 · 星期' + '日一二三四五六'[now.getDay()];
+    return '<div class="td-board-head"><div class="td-board-head-main">' +
+      '<div class="td-board-kicker">自动排行榜 · TAVERN BOARD</div>' +
+      '<div class="td-board-title">' + esc(title) + '</div>' +
+      '<div class="td-board-date">' + dateText + (sub ? ' · ' + esc(sub) : '') + '</div></div></div>';
   }
   function renderPkAuto(me) {
-    var head = '<div class="td-card-lab">自动排行榜</div>';
     if (!settings.pkAuto) {
-      return head + '<p class="td-sub">官方榜地址已经预填好了。打开自动 PK 就能上榜，和朋友比谁呆得久；只报昵称和时长，不报聊天内容。改名不丢排名。</p>' +
-        '<button class="td-btn td-btn-primary" data-td-action="pk-auto-toggle" style="margin-top:8px">打开自动 PK 上榜</button>';
+      return '<div class="td-card td-board-card" id="td-pk-board-card">' + boardHeadHtml('酒馆榜单', '还没上榜') +
+        '<div class="td-board-state">' + emptyArt() +
+        '<div class="td-board-state-title">打开开关，就能上榜</div>' +
+        '<p>官方榜地址已经预填好了。打开自动 PK 就能上榜，和朋友比谁在酒馆呆得久；只报昵称和时长，不报聊天内容。改名不丢排名。</p>' +
+        '<div class="td-board-state-btns"><button class="td-btn td-btn-primary" data-td-action="pk-auto-toggle">打开自动 PK 上榜</button></div>' +
+        '</div></div>';
     }
     if (!pkServerBase()) {
-      return head + '<p class="td-sub">开关开了，但服务器地址是空的。官方榜地址是 ' + esc(DEFAULT_PK_SERVER) + '，填回设置就能上榜；想自己开榜也可以换成自己的地址。</p>';
+      return '<div class="td-card td-board-card" id="td-pk-board-card">' + boardHeadHtml('酒馆榜单', '地址是空的') +
+        '<div class="td-board-state">' + emptyArt() +
+        '<div class="td-board-state-title">榜单地址被清空了</div>' +
+        '<p>开关开着，但服务器地址是空的，所以没法上榜。点下面填回官方榜地址就行；想自己开榜，去设置里换成自己的地址。</p>' +
+        '<div class="td-board-state-btns"><button class="td-btn td-btn-primary" data-td-action="pk-server-default">填回官方榜地址</button>' +
+        '<button class="td-btn" data-td-action="goto-settings">去设置看看</button></div></div></div>';
     }
     var range = pkAutoState.boardRange;
-    var tabs = '<div style="display:flex;align-items:center;margin-top:8px"><span class="td-board-seg">' +
+    var title = range === 'month' ? '本月酒馆榜' : range === 'total' ? '综合酒馆榜' : '今日酒馆榜';
+    var sub = range === 'month' ? '这个月谁在酒馆待最久' : range === 'total' ? '累计陪伴时长总榜' : '今天谁在酒馆待最久';
+    var tabs = '<div class="td-board-toolbar"><span class="td-board-seg">' +
       '<button class="' + (range === 'today' ? 'on' : '') + '" data-td-action="pk-board" data-td-value="today">日榜</button>' +
       '<button class="' + (range === 'month' ? 'on' : '') + '" data-td-action="pk-board" data-td-value="month">月榜</button>' +
       '<button class="' + (range === 'total' ? 'on' : '') + '" data-td-action="pk-board" data-td-value="total">综合榜</button></span>' +
-      '<button class="td-btn td-board-refresh" data-td-action="pk-refresh"><svg class="td-refresh-ico' + (pkAutoState.refreshing ? ' spin' : '') + '" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.3-5.6M20 3v4h-4" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>刷新</button></div>';
-    var body = pkAutoState.boardRows
-      ? '<div class="td-board-wrap">' + renderPkBoardRows(pkAutoState.boardRows, range, me.name, pkAutoState.boardChampion, me.fp) + '</div>'
-      : '<p class="td-sub" id="td-pk-board-note">' + (pkAutoState.boardError
-          ? '榜单没拉下来：' + esc(pkAutoState.boardError) + '。地址是 ' + esc(pkServerBase()) +
-            ' <button class="td-btn" data-td-action="pk-retry" style="padding:3px 12px;margin-left:6px">重试</button>' +
-            ' <a href="' + esc(pkServerBase()) + '/" target="_blank" rel="noopener" style="color:var(--td-accent);font-weight:600;margin-left:6px">在浏览器打开榜单</a>'
-          : '正在拉榜单…（不用等扫描，看榜和扫描互不影响）') + '</p>';
-    return head + tabs + body +
-      '<p class="td-sub" style="margin-top:8px">改名不丢排名，榜上只显示昵称、时长和段位。面板里看不见时，' +
-      '<a href="' + esc(pkServerBase()) + '/" target="_blank" rel="noopener" style="color:var(--td-accent);font-weight:600">在浏览器打开榜单</a>。</p>';
+      '<button class="td-btn td-board-refresh" data-td-action="pk-refresh"><svg class="td-refresh-ico' + (pkAutoState.refreshing ? ' spin' : '') + '" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.3-5.6M20 3v4h-4" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>' +
+      (pkAutoState.refreshing ? '刷新中' : '刷新') + '</button></div>';
+    var body;
+    if (pkAutoState.boardRows) {
+      body = renderPkBoardRows(pkAutoState.boardRows, range, me.name, pkAutoState.boardChampion, me.fp);
+    } else if (pkAutoState.boardError) {
+      body = '<div class="td-board-state" id="td-pk-board-note">' + emptyArt() +
+        '<div class="td-board-state-title">榜单没拉下来</div>' +
+        '<p>' + esc(pkAutoState.boardError) + '。先看看网络，再点重试；还不行可以在浏览器里打开榜单看。</p>' +
+        '<div class="td-board-state-btns"><button class="td-btn td-btn-primary" data-td-action="pk-retry">重试</button>' +
+        '<a class="td-btn" href="' + esc(pkServerBase()) + '/" target="_blank" rel="noopener" style="text-decoration:none">在浏览器打开榜单</a></div></div>';
+    } else {
+      body = '<div class="td-board-skel" aria-hidden="true"><i style="height:128px"></i><i style="height:158px"></i><i style="height:112px"></i></div>' +
+        '<div class="td-board-state" id="td-pk-board-note" style="padding-top:12px">' +
+        '<div class="td-board-state-title" style="font-size:16px">正在拉榜单…</div>' +
+        '<p>不用等扫描，看榜和扫描互不影响。</p></div>';
+    }
+    return '<div class="td-card td-board-card" id="td-pk-board-card">' + boardHeadHtml(title, sub) + tabs + body +
+      '<div class="td-board-foot">榜上只显示昵称、时长和段位，改名不丢排名。面板里看不见时，' +
+      '<a href="' + esc(pkServerBase()) + '/" target="_blank" rel="noopener">在浏览器打开榜单</a>。</div></div>';
   }
   // 总览只留紧凑入口卡，完整榜单在「榜单」页；总览不拉榜，保流畅
   function renderBoardEntry() {
     var pk = loadPk();
     var me = myPkData();
-    var main;
+    var ava = boardAvatar(pk.name, 'td-board-entry-ava', '');
     if (!settings.pkAuto) {
-      main = '<div class="td-card-lab">榜单</div>' +
+      return '<div class="td-card td-board-entry-card" id="td-board-entry"><div class="td-board-entry">' + ava +
+        '<div class="td-board-entry-main"><div class="td-card-lab">酒馆榜单</div>' +
         '<div class="td-board-entry-rank">还没上榜</div>' +
-        '<div class="td-sub">打开自动 PK，和朋友比谁在酒馆呆得久。改名不丢排名。</div>';
-      return '<div class="td-card" id="td-board-entry"><div class="td-board-entry">' +
-        '<div class="td-board-entry-main">' + main + '</div>' +
+        '<div class="td-board-entry-sub">打开自动 PK，和朋友比谁在酒馆呆得久。改名不丢排名。</div></div>' +
         '<button class="td-btn td-btn-primary" data-td-action="goto-board" style="flex:none">去榜单</button></div></div>';
     }
     var rows = pkAutoState.boardCache.today || (pkAutoState.boardRange === 'today' ? pkAutoState.boardRows : null);
     var rankText = '今日陪伴 ' + fmtDur(me.today);
+    var subText = '点开看日榜 / 月榜 / 综合榜，改名不丢排名。';
     if (rows && rows.length) {
       var sorted = rows.slice().sort(function (a, b) { return (b.today || 0) - (a.today || 0) || (b.total || 0) - (a.total || 0); });
       var idx = -1;
       sorted.forEach(function (r, i) {
         if (idx < 0 && ((me.fp && r.fp) ? r.fp === me.fp : r.name === pk.name)) idx = i;
       });
-      rankText = idx >= 0 ? '今日第 ' + (idx + 1) + ' 名 · ' + fmtDur(me.today)
-        : '今日陪伴 ' + fmtDur(me.today) + ' · 还没同步上榜';
+      if (idx >= 0) {
+        rankText = '今日第 ' + (idx + 1) + ' 名 · ' + fmtDur(me.today);
+        if (idx === 0 && sorted.length > 1) subText = '你就是今日榜首，领先第二名 ' + Math.max(0, Math.round((sorted[0].today || 0) - (sorted[1].today || 0))) + ' 分钟。';
+        else if (idx > 0) subText = '榜首是「' + sorted[0].name + '」，与上一名差 ' + Math.max(0, Math.round((sorted[idx - 1].today || 0) - (sorted[idx].today || 0))) + ' 分钟。';
+      } else {
+        rankText = '今日陪伴 ' + fmtDur(me.today) + ' · 还没同步上榜';
+      }
     }
-    return '<div class="td-card" id="td-board-entry"><div class="td-board-entry">' +
-      '<div class="td-board-entry-main"><div class="td-card-lab">榜单 · ' + esc(pk.name) + '</div>' +
+    return '<div class="td-card td-board-entry-card" id="td-board-entry"><div class="td-board-entry">' + ava +
+      '<div class="td-board-entry-main"><div class="td-card-lab">酒馆榜单 · ' + esc(pk.name) + '</div>' +
       '<div class="td-board-entry-rank">' + esc(rankText) + '</div>' +
-      '<div class="td-sub">点开看日榜 / 月榜 / 综合榜，改名不丢排名。</div></div>' +
+      '<div class="td-board-entry-sub">' + esc(subText) + '</div></div>' +
       '<button class="td-btn td-btn-primary" data-td-action="goto-board" style="flex:none">看榜单 ›</button></div></div>';
   }
   function renderBoardPage() {
     var pk = loadPk();
     var me = Object.assign({}, myPkData(), { name: pk.name, fp: playerFp(pk.playerId) });
-    return '<div class="td-date">榜单</div><div class="td-h1">和朋友比谁呆得久</div><div class="td-rule"></div>' +
-      '<p class="td-sub">这里是人和人的榜；「角色」页看的是你陪了哪张卡，别弄混。榜单认人不认名字：改名不丢排名，大小写也不会变新人。换手机或清掉浏览器数据会当新人，因为认你的记号没了。</p>' +
-      '<div class="td-card" id="td-pk-board-card">' + renderPkAuto(me) + '</div>' +
-      '<div class="td-card"><div class="td-card-lab">上榜昵称</div>' +
+    return '<div class="td-masthead"><div class="td-masthead-kicker">TAVERN BOARD</div>' +
+      '<div class="td-masthead-title">酒馆榜单</div>' +
+      '<div class="td-masthead-sub">人和人的榜，和朋友比谁在酒馆呆得久。「角色」页看的是你陪了哪张卡，别弄混。榜单认人不认名字：改名不丢排名，大小写也不会变新人；换手机或清掉浏览器数据会当新人，因为认你的记号没了。</div>' +
+      '<div class="td-masthead-rule"><i></i><b></b><i></i></div></div>' +
+      renderPkAuto(me) +
+      '<details class="td-fold-card"><summary>我的上榜设置 · 昵称「' + esc(pk.name) + '」</summary>' +
+      '<div class="td-card-lab" style="margin-top:6px">上榜昵称</div>' +
       '<div style="display:flex;gap:8px;margin-top:10px;align-items:center"><input id="td-pk-name" class="td-pk-input" maxlength="24" value="' + esc(pk.name) + '" placeholder="上榜昵称，自己起一个">' +
       '<button class="td-btn" style="flex:none" data-td-action="pk-name" data-td-value="board">保存昵称</button></div>' +
       '<p class="td-sub" style="margin-top:6px">最多 20 个字。改名只是换显示的名字，排名和蝉联都还是你的，旧名字那行会自动清掉。</p>' +
@@ -3553,7 +3818,7 @@
       '<button class="td-btn" style="flex:none" data-td-action="pk-alias-add">清理旧行</button></div>' +
       (pk.aliases && pk.aliases.length
         ? '<p class="td-sub" style="margin-top:6px">已记下的曾用名：' + esc(pk.aliases.join('、')) + '</p>' : '') +
-      '</details></div>' +
+      '</details></details>' +
       renderPk();
   }
   function loadPkBoardUi() {
@@ -3579,7 +3844,7 @@
         (r.isMe ? '' : '<button class="td-btn" style="padding:2px 10px;flex:none" data-td-action="pk-delete" data-td-value="' + r.idx + '">删除</button>') +
         '</div>';
     }).join('');
-    return '<div class="td-card" id="td-pk-card"><div class="td-card-lab">和朋友 PK（纯本地，不用服务器）</div>' +
+    return '<details class="td-fold-card" id="td-pk-card"><summary>和朋友 PK（纯本地，不用服务器）</summary>' +
       '<p class="td-sub">把你的 PK 码复制发给朋友，朋友在日报里粘贴就能和你比今日谁呆得久。PK 码不用服务器，数据由对方自愿分享；朋友改名后发新码，导入会更新他原来那行，不会多出一行。</p>' +
       '<div style="display:flex;gap:8px;align-items:center;margin-top:10px">' +
       '<button class="td-btn td-btn-primary" data-td-action="pk-copy">复制我的 PK 码</button>' +
@@ -3590,7 +3855,7 @@
       '<textarea id="td-pk-import" class="td-pk-area" rows="2" placeholder="把朋友的 PK 码粘贴到这里"></textarea>' +
       '<button class="td-btn" data-td-action="pk-import" style="margin-top:8px">导入</button></details>' +
       '<div class="td-card-lab" style="margin-top:16px">小榜单（按今日时长）</div>' +
-      '<div class="td-sleep-list">' + rows + '</div></div>';
+      '<div class="td-sleep-list">' + rows + '</div></details>';
   }
   var ORB_COLORS = [
     ['#a9c6bb', '#6eaf9a'], ['#7fc8ae', '#4f9278'], ['#f2b183', '#e07f5f'],
@@ -3648,8 +3913,9 @@
           '<button class="td-btn td-btn-primary" data-td-action="rescan">重新扫描</button>' +
           '<button class="td-btn" data-td-action="goto-settings">去设置看日志</button></div>';
       }
-      return '<div class="td-empty">' + emptyArt() + '<div class="td-h1">这段时间还没聊过</div>' +
-        '<p>去抽一张卡开聊，回来这里就会有你的日报了。</p></div>' +
+      return '<div class="td-empty">' + emptyArt() + '<div class="td-h1">今天还没聊过</div>' +
+        '<p>去抽一张卡开聊，回来这里就会有你的今日酒馆。想看以前的日子，去「回顾」页。</p>' +
+        '<button class="td-btn" data-td-action="goto-review">去回顾看看</button></div>' +
         tierCardHtml(st) + titleCardHtml(st) + renderBoardEntry();
     }
     var L = rangeLabel();
@@ -3696,7 +3962,7 @@
     var d = new Date(ts);
     return d.getFullYear() + '年' + (d.getMonth() + 1) + '月' + d.getDate() + '日';
   }
-  function renderMemory(st) {
+  function renderMemory(st, embedded) {
     var now = Date.now(), nd = new Date(now);
     var sums = memorySummaries();
     // 那年今日 / 上月今日：索引一遍建好缓存，1643 线不再每次渲染全扫消息
@@ -3784,7 +4050,7 @@
       .filter(function (c) { return c.days >= 100; })
       .sort(function (a, b) { return b.days - a.days; }).slice(0, 5);
     var annivHtml = (anniv.length ? anniv.map(function (c) {
-        return '<div class="td-sleep-row"><span>' + esc(c.name) + '</span><span class="td-sleep-time">认识 ' + c.days + ' 天' +
+        return '<div class="td-sleep-row td-anniv-row"><span class="td-anniv-name">' + esc(c.name) + '</span><span class="td-sleep-time">认识 ' + c.days + ' 天' +
           (c.days >= 365 ? ' · 满一年' : c.days >= 100 ? ' · 满百天' : '') + '</span>' +
           '<span class="td-sleep-char">第一次聊天 ' + fmtDate(c.ts) + '</span></div>';
       }).join('') : '<p class="td-sub">还没有满 100 天的角色，慢慢陪就有了。</p>') +
@@ -3811,7 +4077,8 @@
       fmtDur(daily[ui.heatDay] || 0) + ((daily[ui.heatDay] || 0) > 0 ? '' : '，那天没来酒馆') + '</p>'
       : '<p class="td-sub" id="td-heat-detail">点一个格子看那天陪了多久。</p>';
     var nearMem = (!todayMem.length && !lastMonthMem.length) ? nearestMemory() : null;
-    return '<div class="td-date">回忆</div><div class="td-h1">那年今日</div><div class="td-rule"></div>' +
+    return (embedded ? '<div class="td-section-title">那年今日</div>'
+        : '<div class="td-date">回忆</div><div class="td-h1">那年今日</div><div class="td-rule"></div>') +
       (todayMem.length ? memCards(todayMem, '')
         : nearMem ? '<p class="td-sub">往年今天和上月今天都没聊过，先看看最近的回忆日 ' + esc(nearMem.dk) + '：</p>' + memCards(nearMem.list, '')
         : memCards(todayMem, '往年今天还没聊过，看看上月今日吧。')) +
@@ -3822,7 +4089,7 @@
       '<div class="td-card"><div class="td-card-lab">年度热力图 · 近 365 天</div>' +
       '<div class="td-heatmap" id="td-heatmap">' + cells + '</div>' + heatSel + '</div>';
   }
-  function renderLines(st) {
+  function renderLines(st, embedded) {
     var L = rangeLabel();
     var chips = '<div class="td-chips">' +
       '<span class="td-chip"><i style="background:var(--td-accent2)"></i>新开 ' + st.lineCounts.new + '</span>' +
@@ -3851,8 +4118,9 @@
     if (!st.lines.length) cards = '<div class="td-empty"><div class="td-h1">这段时间没有推进的线</div><p>开一条新线聊聊吧。</p></div>';
     var sleepNote = st.lineCounts.sleeping
       ? '<p class="td-sub" style="margin-top:16px">还有 ' + st.lineCounts.sleeping + ' 条线沉睡着，最久的一条 ' + st.sleepingMaxDays + ' 天没碰了。</p>' : '';
-    return '<div class="td-date">剧情线</div>' +
-      '<div class="td-h1">' + L + '推进了 ' + st.lines.length + ' 条线</div><div class="td-rule"></div>' +
+    return (embedded
+        ? '<div class="td-section-title">剧情线</div><div class="td-section-sub">' + L + '推进了 ' + st.lines.length + ' 条线</div>'
+        : '<div class="td-date">剧情线</div><div class="td-h1">' + L + '推进了 ' + st.lines.length + ' 条线</div><div class="td-rule"></div>') +
       chips + cards + sleepNote;
   }
   function renderSleep(st) {
@@ -3923,7 +4191,7 @@
       '<div class="td-sleep-list">' + stageRows + '</div>' +
       (mo.unknown ? '<p class="td-sub" style="margin-top:8px">另有 ' + mo.unknownPct + '% 的回复没存模型信息（老聊天/导入记录），不算进占比。</p>' : '');
   }
-  function renderHours(st) {
+  function renderHours(st, embedded) {
     var max = Math.max.apply(null, st.buckets.concat([1]));
     var bars = st.buckets.map(function (v, h) {
       var cls = (h === st.peakStart || h === (st.peakStart + 1) % 24) && v > 0 ? 'peak' : (v / max >= 0.45 ? 'mid' : '');
@@ -3943,27 +4211,17 @@
       if (lh >= 23 || lh < 2) badge = '<div class="td-badge">夜猫子认证 · ' + fmtClock(st.lastMsgTs) + ' 还在说晚安</div>';
       else if (st.firstMsgTs && new Date(st.firstMsgTs).getHours() < 7) badge = '<div class="td-badge">早起鸟认证 · ' + fmtClock(st.firstMsgTs) + ' 就来酒馆了</div>';
     }
-    return '<div class="td-date">时段分析</div>' +
-      '<div class="td-h1">你几点在酒馆</div><div class="td-rule"></div>' +
+    return (embedded
+        ? '<div class="td-section-title">你几点在酒馆</div><div class="td-section-sub">' + rangeLabel() + '的 24 小时分布</div>'
+        : '<div class="td-date">时段分析</div><div class="td-h1">你几点在酒馆</div><div class="td-rule"></div>') +
       '<div class="td-bars">' + bars + '</div>' +
       '<div class="td-axis"><span>0点</span><span>6点</span><span>12点</span><span>18点</span><span>24点</span></div>' +
       '<div class="td-peak"><div class="td-card-lab">高峰时段</div>' +
       '<div class="td-peak-val">' + st.peakStart + ':00 – ' + ((st.peakStart + 2) % 24) + ':00 · 占' + rangeLabel() + ' ' + peakPct + '%</div></div>' +
       '<div class="td-h1" style="font-size:19px;margin-top:20px">' + rangeLabel() + '时间线</div>' +
-      (segs ? '<div class="td-seg">' + segs + '</div>' : '<p class="td-sub">这段时间没有聊天段。</p>') + badge + renderSleep(st) + howHtml();
+      (segs ? '<div class="td-seg">' + segs + '</div>' : '<p class="td-sub">这段时间没有聊天段。</p>') + badge + renderSleep(st) + (embedded ? '' : howHtml());
   }
-  function renderRank(st) {
-    var maxMin = st.ranking.length ? st.ranking[0].minutes : 1;
-    var rows = st.ranking.slice(0, 8).map(function (c, i) {
-      return '<div class="td-rank" style="animation-delay:' + Math.min(i, 10) * 35 + 'ms"><span class="td-rank-no' + (i === 0 ? ' first' : '') + '">' + (i + 1) + '</span>' +
-        avatarImg(c.avatar, c.name, 'td-line-ava', 'td-line-fb') +
-        '<div class="td-rank-main"><div class="td-rank-top"><span class="td-rank-name">' + esc(c.name) + '</span>' +
-        '<span class="td-rank-note">' + fmtDur(c.minutes) + ' · ' + c.floors + ' 楼</span></div>' +
-        '<div class="td-rank-track"><div class="td-rank-fill' + (i === 0 ? ' first' : '') + '" style="background:' +
-        ['var(--td-accent2)','var(--td-accent)','var(--td-accent3)','var(--td-gold)'][i % 4] +
-        ';animation-delay:' + (i * 40) + 'ms;width:' +
-        Math.max(4, Math.round(c.minutes / maxMin * 100)) + '%"></div></div></div></div>';
-    }).join('');
+  function renderKwGenreHtml(st) {
     var kwColors = ['var(--td-accent2)', 'var(--td-accent)', 'var(--td-accent3)', 'var(--td-gold)', 'var(--td-quote)', 'var(--td-sub)'];
     var maxKw = st.keywords.length ? st.keywords[0].count : 1;
     var kw;
@@ -3986,8 +4244,31 @@
     var genreBar = st.genres.map(function (g, i) {
       return '<div style="flex:' + Math.max(g.pct, 2) + ';background:' + genreColors[i % genreColors.length] + '"></div>';
     }).join('');
-    var genreLab = st.genres.map(function (g) {
-      return '<span style="flex:' + Math.max(g.pct, 2) + '">' + esc(g.name) + ' ' + g.pct + '%</span>';
+    var genreLab = st.genres.map(function (g, i) {
+      return '<span class="td-genre-chip"><i style="background:' + genreColors[i % genreColors.length] + '"></i>' + esc(g.name) + ' ' + g.pct + '%</span>';
+    }).join('');
+    return '<div class="td-section-title">' + rangeLabel() + '关键词</div>' +
+      (kw ? (settings.theme === 'bluetears' ? kw : '<div class="td-kw">' + kw + '</div>') : '<p class="td-sub">聊得再多一点，关键词就出来了。</p>') +
+      '<div class="td-section-title">题材占比</div>' +
+      (st.genres.length ? '<div class="td-genre">' + genreBar + '</div><div class="td-genre-lab">' + genreLab + '</div>' +
+        (st.genreSource ? '<p class="td-sub" style="margin-top:6px">' + esc(st.genreSource) + '，按陪伴时长加权。</p>' : '') +
+        (st.bigGenres && st.bigGenres.length ? '<p class="td-sub" style="margin-top:4px">大类占比：' +
+          st.bigGenres.map(function (g) { return esc(g.name) + ' ' + g.pct + '%'; }).join(' · ') + '</p>' : '')
+        : '<p class="td-sub">这段时间还没有题材数据。</p>') +
+      renderModels(st);
+  }
+  function renderRank(st) {
+    var L = rankPeriodLabel();
+    var maxMin = st.ranking.length ? st.ranking[0].minutes : 1;
+    var rows = st.ranking.slice(0, 8).map(function (c, i) {
+      return '<div class="td-rank" style="animation-delay:' + Math.min(i, 10) * 35 + 'ms"><span class="td-rank-no' + (i === 0 ? ' first' : '') + '">' + (i + 1) + '</span>' +
+        avatarImg(c.avatar, c.name, 'td-line-ava', 'td-line-fb') +
+        '<div class="td-rank-main"><div class="td-rank-top"><span class="td-rank-name">' + esc(c.name) + '</span>' +
+        '<span class="td-rank-note">' + fmtDur(c.minutes) + ' · ' + c.floors + ' 楼</span></div>' +
+        '<div class="td-rank-track"><div class="td-rank-fill' + (i === 0 ? ' first' : '') + '" style="background:' +
+        ['var(--td-accent2)','var(--td-accent)','var(--td-accent3)','var(--td-gold)'][i % 4] +
+        ';animation-delay:' + (i * 40) + 'ms;width:' +
+        Math.max(4, Math.round(c.minutes / maxMin * 100)) + '%"></div></div></div></div>';
     }).join('');
     var podium = '';
     if (st.ranking.length >= 3) {
@@ -4001,23 +4282,59 @@
           '<div class="td-podium-dur">' + fmtDur(c.minutes) + '</div><div class="td-podium-floors">' + c.floors + ' 楼</div></div>';
       }).join('') + '</div>';
     }
-    return '<div class="td-date">角色排行与关键词</div>' +
-      '<div class="td-h1">' + rangeLabel() + '最常陪你的人</div><div class="td-rule"></div>' + podium +
+    return '<div class="td-masthead"><div class="td-masthead-kicker">CHARACTERS</div>' +
+      '<div class="td-masthead-title">' + L + '角色排行</div>' +
+      '<div class="td-masthead-sub">' + L + '最常陪你的人，按陪伴时长排。下面的周期只管这一页；关键词和题材在「回顾」页。</div>' +
+      '<div class="td-masthead-rule"><i></i><b></b><i></i></div></div>' +
+      rankSegHtml() + podium +
       (scanState.running
-        ? '<p class="td-sub" id="td-rank-scanning">扫描中，数据还不全，排行先按已扫到的算，扫完会自动更新。</p>'
+        ? '<p class="td-sub" id="td-rank-scanning" style="margin-top:10px">扫描中，数据还不全，排行先按已扫到的算，扫完会自动更新。</p>'
         : '') +
-      (rows || '<p class="td-sub">这段时间还没有排行。</p>') +
-      '<div class="td-h1" style="font-size:19px;margin-top:22px">' + rangeLabel() + '关键词</div>' +
-      (kw ? (settings.theme === 'bluetears' ? kw : '<div class="td-kw">' + kw + '</div>') : '<p class="td-sub">聊得再多一点，关键词就出来了。</p>') +
-      '<div class="td-h1" style="font-size:19px;margin-top:20px">题材占比</div>' +
-      (st.genres.length ? '<div class="td-genre">' + genreBar + '</div><div class="td-genre-lab">' + genreLab + '</div>' +
-        (st.genreSource ? '<p class="td-sub" style="margin-top:6px">' + esc(st.genreSource) + '，按陪伴时长加权。</p>' : '') +
-        (st.bigGenres && st.bigGenres.length ? '<p class="td-sub" style="margin-top:4px">大类占比：' +
-          st.bigGenres.map(function (g) { return esc(g.name) + ' ' + g.pct + '%'; }).join(' · ') + '</p>' : '')
-        : '<p class="td-sub">这段时间还没有题材数据。</p>') +
-      renderModels(st) +
-      howHtml() +
-      titleCardHtml(st);
+      (rows || '<div class="td-board-state">' + emptyArt() +
+        '<div class="td-board-state-title">' + L + '还没有排行</div>' +
+        '<p>这段时间还没聊过，换个周期看看，或者去开一条新线。</p></div>');
+  }
+  function renderReview(st) {
+    var L = reviewPeriodLabel();
+    var head = '<div class="td-masthead"><div class="td-masthead-kicker">REVIEW</div>' +
+      '<div class="td-masthead-title">' + (ui.reviewSub === 'memory' ? '回忆' : L + '回顾') + '</div>' +
+      '<div class="td-masthead-sub">' + (ui.reviewSub === 'memory'
+        ? '那年今日、随机重温、纪念日和近 365 天热力图。回忆不分周期。'
+        : '周 / 月 / 年的统计都在这里，下面的周期只管回顾页，不影响总览和角色页。') + '</div>' +
+      '<div class="td-masthead-rule"><i></i><b></b><i></i></div></div>' +
+      reviewSubSegHtml();
+    if (ui.reviewSub === 'memory') return head + renderMemory(st, true);
+    var period = reviewSegHtml();
+    if (ui.reviewSub === 'hours') return head + period + renderHours(st, true) + howHtml();
+    var top = st.ranking[0];
+    var stack = st.ranking.slice(0, 5).map(function (c) { return avatarImg(c.avatar, c.name, 'td-ava', 'td-ava-fb'); }).join('');
+    var summary;
+    if (!st.floors) {
+      summary = '<div class="td-board-state">' + emptyArt() +
+        '<div class="td-board-state-title">' + L + '还没聊过</div>' +
+        '<p>换个周期看看，或者去抽一张卡开聊。</p></div>' + titleCardHtml(st);
+    } else {
+      summary = coverHtml(st) +
+        '<div class="td-review-big"><div class="td-big" id="td-big-dur" data-minutes="' + Math.round(st.totalMinutes) + '">' +
+        bigDurHtml(st.totalMinutes) + '</div></div>' +
+        '<div class="td-sub">' + L + '陪伴时长（按聊天记录估算）' + (ui.range === 'year'
+          ? (st.pendingLines
+            ? ' · 已扫实算 ' + fmtDur(st.rangeRealMinutes) + ' + 待补估算 ' + fmtDur(st.rangeEstMinutes) + '（' + st.pendingLines + ' 条线后台补全中，补完合并；累计 ' + fmtDur(st.allMinutes) + ' = 实算 ' + fmtDur(st.realMinutes) + ' + 估算 ' + fmtDur(st.estMinutes) + '）'
+            : ' · 全部已扫实算')
+          : (st.pendingLines ? ' · 还有 ' + st.pendingLines + ' 条线待补全，估算未计入本档，补完合并' : '')) + '</div>' +
+        '<div class="td-stack">' + stack + '<span class="td-sub">' + st.ranking.length + ' 位角色陪你' +
+        (top ? ' · ' + L + '最常陪你的是 ' + esc(top.name) : '') + '</span></div>' +
+        '<div class="td-rows">' +
+        '<div class="td-row"><span class="lab">对话楼层</span><span class="val">' + st.floors + ' 楼</span></div>' +
+        '<div class="td-row"><span class="lab">推进剧情线</span><span class="val">' + st.lines.length + ' 条</span></div>' +
+        '<div class="td-row"><span class="lab">你说的话</span><span class="val">' + fmtWords(st.userWords) + '</span></div>' +
+        '<div class="td-row"><span class="lab">他回的话</span><span class="val">' + fmtWords(st.charWords) + '</span></div>' +
+        (st.reroll ? '<div class="td-row"><span class="lab">重roll</span><span class="val">' + st.reroll + ' 次</span></div>' : '') +
+        (st.genWaitMin ? '<div class="td-row"><span class="lab">等他回话</span><span class="val">' + fmtDur(st.genWaitMin) + '</span></div>' : '') +
+        '</div>' + titleCardHtml(st) +
+        '<div class="td-quote">“' + esc(summarySentence(st)) + '”</div>';
+    }
+    return head + period + summary + renderKwGenreHtml(st) + renderLines(st, true) + howHtml();
   }
   function renderSettings() {
     // 设置真单列一条条：分组小标题 + 白卡列表，每项一行（左标题说明、右开关/按钮），
@@ -4134,12 +4451,6 @@
     countUpRaf = hostWin.requestAnimationFrame(frame);
   }
   function positionIndicators(modal) {
-    var rangeBtn = modal.querySelector('[data-td-range].on') || modal.querySelector('[data-td-range]');
-    var ind = doc.getElementById('td-range-ind');
-    if (ind && rangeBtn) {
-      ind.style.width = rangeBtn.offsetWidth + 'px';
-      ind.style.transform = 'translateX(' + (rangeBtn.offsetLeft - 3) + 'px)';
-    }
     var pageBtn = modal.querySelector('[data-td-page].on') || modal.querySelector('[data-td-page]');
     var nind = doc.getElementById('td-nav-ind');
     if (nind && pageBtn) {
@@ -4151,7 +4462,7 @@
     var renderT0 = perfNow();
     var modal0 = doc.getElementById('td-modal');
     var keepScroll = modal0 ? modal0.scrollTop : 0;
-    var keepKey = ui.page + '|' + ui.range + '|' + ui.year;
+    var keepKey = [ui.page, ui.reviewRange, ui.reviewYear, ui.reviewSub, ui.rankRange].join('|');
     renderBodyInner();
     var modal1 = doc.getElementById('td-modal');
     // 扫描/补全完成重渲染不打断滚动：同页同档恢复滚动位置
@@ -4169,13 +4480,32 @@
       var html;
       if (ui.page === 'settings') {
         html = renderSettings(); // 设置页不算统计，统计崩了也能进设置清缓存
+      } else if (ui.page === 'board') {
+        try { html = renderBoardPage(); } // 榜单页不算全量统计，只读 PK 数据，打开更快
+        catch (pageErr) {
+          log('这一页渲染出错：' + pageErr.message);
+          html = '<div class="td-empty"><div class="td-h1">这一页没打开</div>' +
+            '<p>其他页和右上角 ✕ 都正常。换一页看看，或去设置清缓存重扫。</p>' +
+            '<button class="td-btn" data-td-action="goto-settings">去设置</button></div>';
+        }
       } else {
-        var st = computeStats(ui.range);
+        // 周期只管当前页：总览永远今天，回顾/角色各用自己的周期状态
+        var curY = new Date().getFullYear();
+        var st;
+        if (ui.page === 'review' && ui.reviewSub !== 'memory') {
+          if (ui.reviewRange === 'all') { setRenderRange('year', 'all'); st = computeStats('year', Date.now(), 'all'); }
+          else if (ui.reviewRange === 'year') { setRenderRange('year', ui.reviewYear); st = computeStats('year', Date.now(), ui.reviewYear); }
+          else { setRenderRange(ui.reviewRange, curY); st = computeStats(ui.reviewRange); }
+        } else if (ui.page === 'rank') {
+          if (ui.rankRange === 'all') { setRenderRange('year', 'all'); st = computeStats('year', Date.now(), 'all'); }
+          else if (ui.rankRange === 'year') { setRenderRange('year', curY); st = computeStats('year', Date.now(), curY); }
+          else { setRenderRange(ui.rankRange, curY); st = computeStats(ui.rankRange); }
+        } else {
+          setRenderRange('day', curY); st = computeStats('day');
+        }
         try {
-          if (ui.page === 'lines') html = renderMemory(st); // 旧剧情线 tab 兼容迁移到回忆页
-          else if (ui.page === 'hours') html = renderHours(st);
+          if (ui.page === 'review') html = renderReview(st);
           else if (ui.page === 'rank') html = renderRank(st);
-          else if (ui.page === 'board') html = renderBoardPage();
           else html = renderOverview(st);
         } catch (pageErr) {
           log('这一页渲染出错：' + pageErr.message);
@@ -4310,9 +4640,6 @@
     modal.setAttribute('data-td-theme', settings.theme);
     modal.classList.toggle('td-motion', !!settings.motion);
     // 先设选中类再定位指示器（以前反了，下划线永远慢一步停在上一页）
-    modal.querySelectorAll('[data-td-range]').forEach(function (b) {
-      b.className = b.getAttribute('data-td-range') === ui.range ? 'on' : '';
-    });
     modal.querySelectorAll('[data-td-page]').forEach(function (b) {
       b.className = b.getAttribute('data-td-page') === ui.page ? 'on' : '';
     });
@@ -4322,19 +4649,6 @@
         var m2 = doc.getElementById('td-modal');
         if (m2 && ui.open) positionIndicators(m2);
       });
-    }
-    var yearsBox = doc.getElementById('td-years');
-    if (yearsBox) {
-      if (ui.range === 'year') {
-        var curY = new Date().getFullYear();
-        var opts = availableYears().map(function (y) {
-          var lab = y === curY ? '今年' : y === curY - 1 ? '去年' : y === curY - 2 ? '前年' : y + '年';
-          return '<button class="' + (String(ui.year) === String(y) ? 'on' : '') + '" data-td-year="' + y + '">' + lab + '</button>';
-        });
-        opts.push('<button class="' + (ui.year === 'all' ? 'on' : '') + '" data-td-year="all">全部年份</button>');
-        yearsBox.innerHTML = opts.join('');
-        yearsBox.style.display = 'flex';
-      } else yearsBox.style.display = 'none';
     }
     var dot = doc.getElementById('td-update-dot');
     if (dot) dot.style.display = ui.updateAvailable ? 'block' : 'none';
@@ -4348,7 +4662,7 @@
   function openPanelInner() {
     ensureStyle();
     forceClosePanel();
-    ui.page = validPage(ui.page);
+    ui.page = 'overview'; // 打开默认总览（只看今天），不用先选日还是周
     ensureEmergencyClose(); // 先放独立退出，再渲染/扫描
     if (prevBodyOverflow === null) {
       try { prevBodyOverflow = doc.body.style.overflow || ''; } catch (e) { prevBodyOverflow = ''; }
@@ -4361,13 +4675,8 @@
       '<span class="td-head-btn">' +
       '<button class="td-btn" data-td-action="update">单独更新<span class="td-dot" id="td-update-dot" style="display:none"></span></button></span></div>' +
       '<div id="td-toast"></div>' +
-      '<div class="td-range"><span class="td-range-ind" id="td-range-ind"></span>' +
-      ['day', 'week', 'month', 'year'].map(function (r) {
-        return '<button data-td-range="' + r + '">' + { day: '日', week: '周', month: '月', year: '年' }[r] + '</button>';
-      }).join('') + '</div>' +
-      '<div class="td-years" id="td-years" style="display:none"></div>' +
       '<div class="td-nav"><span class="td-nav-ind" id="td-nav-ind"></span>' +
-      [['overview', '总览'], ['lines', '回忆'], ['hours', '时段'], ['rank', '角色'], ['board', '榜单'], ['settings', '设置']].map(function (p) {
+      [['overview', '总览'], ['review', '回顾'], ['rank', '角色'], ['board', '榜单'], ['settings', '设置']].map(function (p) {
         return '<button data-td-page="' + p[0] + '">' + p[1] + '</button>';
       }).join('') + '</div>' +
       '<div class="td-body" id="td-body"></div></div>';
@@ -4406,14 +4715,14 @@
   }
   function onPanelClick(e) {
     var t = e.target;
-    var rangeBtn = t.closest ? t.closest('[data-td-range]') : null;
-    if (rangeBtn) { ui.range = rangeBtn.getAttribute('data-td-range'); renderBody(); maybeBackfillPending(); return; }
-    var yearBtn = t.closest ? t.closest('[data-td-year]') : null;
-    if (yearBtn) {
-      var yv = yearBtn.getAttribute('data-td-year');
-      ui.year = yv === 'all' ? 'all' : Number(yv);
-      renderBody(); maybeBackfillPending(); return;
-    }
+    var reviewRangeBtn = t.closest ? t.closest('[data-td-review-range]') : null;
+    if (reviewRangeBtn) { ui.reviewRange = reviewRangeBtn.getAttribute('data-td-review-range'); renderBody(); maybeBackfillPending(); return; }
+    var reviewYearBtn = t.closest ? t.closest('[data-td-review-year]') : null;
+    if (reviewYearBtn) { ui.reviewYear = Number(reviewYearBtn.getAttribute('data-td-review-year')); renderBody(); maybeBackfillPending(); return; }
+    var reviewSubBtn = t.closest ? t.closest('[data-td-review-sub]') : null;
+    if (reviewSubBtn) { ui.reviewSub = reviewSubBtn.getAttribute('data-td-review-sub'); renderBody(); return; }
+    var rankRangeBtn = t.closest ? t.closest('[data-td-rank-range]') : null;
+    if (rankRangeBtn) { ui.rankRange = rankRangeBtn.getAttribute('data-td-rank-range'); renderBody(); maybeBackfillPending(); return; }
     var pageBtn = t.closest ? t.closest('[data-td-page]') : null;
     if (pageBtn) {
       ui.page = validPage(pageBtn.getAttribute('data-td-page'));
@@ -4442,6 +4751,8 @@
         toast(settings.motion ? '动效已打开' : '动效已关，页面静止了');
       } else if (action === 'goto-settings') {
         ui.page = 'settings'; renderBody();
+      } else if (action === 'goto-review') {
+        ui.page = 'review'; renderBody();
       } else if (action === 'goto-board') {
         ui.page = 'board'; renderBody(); loadPkBoardUi();
       } else if (action === 'rescan') {
@@ -4513,6 +4824,10 @@
         renderBody();
         toast(settings.pkAuto ? (pkServerBase() ? '自动 PK 已开，正在上榜' : '自动 PK 已开，但地址是空的，填上官方榜地址就能上榜') : '自动 PK 已关，不再上报');
         if (settings.pkAuto) loadPkBoardUi();
+      } else if (action === 'pk-server-default') {
+        settings.pkServer = DEFAULT_PK_SERVER; settings.pkServerCleared = false;
+        saveSettings(); renderBody(); loadPkBoardUi();
+        toast('已填回官方榜地址');
       } else if (action === 'pk-server-save') {
         var srvEl = doc.getElementById('td-pk-server');
         settings.pkServer = srvEl ? srvEl.value.trim() : '';
@@ -4723,7 +5038,7 @@
       getLog: function () { return logLines.slice(); },
       estimateGenres: estimateGenres, gachaTagsFor: gachaTagsFor, gachaInfoFor: gachaInfoFor,
       normalizeModel: normalizeModel, extractModel: extractModel, extractModelDetail: extractModelDetail, cleanModelName: cleanModelName, computeSleep: computeSleep, computeModels: computeModels,
-      parseListResponse2: parseListResponse, computeRankTier: computeRankTier, encodePk: encodePk, decodePk: decodePk, pkLeaderboard: pkLeaderboard, pkReportPayload: pkReportPayload, renderPkBoardRows: renderPkBoardRows, renderMemory: renderMemory, tierLadderHtml: tierLadderHtml, renderPk: renderPk, recalculateAllTimes: recalculateAllTimes, getRecalcState: function () { return recalcState; }, kwWeight: kwWeight, renamePk: renamePk, addPkAlias: addPkAlias, playerFp: playerFp, renderBoardPage: renderBoardPage, renderBoardEntry: renderBoardEntry, scanCountText: scanCountText, DEFAULT_PK_SERVER: DEFAULT_PK_SERVER, loadPk: loadPk, reportPkAuto: reportPkAuto, fetchPkBoard: fetchPkBoard, getPkAutoState: function () { return pkAutoState; }, resetPkAutoThrottle: resetPkAutoThrottle, shapeFingerprint: shapeFingerprint, availableYears: availableYears, rangeBounds: rangeBounds,
+      parseListResponse2: parseListResponse, computeRankTier: computeRankTier, encodePk: encodePk, decodePk: decodePk, pkLeaderboard: pkLeaderboard, pkReportPayload: pkReportPayload, renderPkBoardRows: renderPkBoardRows, renderMemory: renderMemory, tierLadderHtml: tierLadderHtml, renderPk: renderPk, recalculateAllTimes: recalculateAllTimes, getRecalcState: function () { return recalcState; }, kwWeight: kwWeight, renamePk: renamePk, addPkAlias: addPkAlias, playerFp: playerFp, renderBoardPage: renderBoardPage, renderBoardEntry: renderBoardEntry, renderReview: renderReview, renderRank: renderRank, renderOverview: renderOverview, scanCountText: scanCountText, DEFAULT_PK_SERVER: DEFAULT_PK_SERVER, loadPk: loadPk, reportPkAuto: reportPkAuto, fetchPkBoard: fetchPkBoard, getPkAutoState: function () { return pkAutoState; }, resetPkAutoThrottle: resetPkAutoThrottle, shapeFingerprint: shapeFingerprint, availableYears: availableYears, rangeBounds: rangeBounds,
       readGachaSummaries: readGachaSummaries, nameFragments: nameFragments, isBadKeyword: isBadKeyword,
       gachaDiagText: gachaDiagText, getGachaDiag: function () { return gachaCache.diag; },
       cacheReady: cacheReady, getCacheStore: function () { return cacheStore; },
