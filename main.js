@@ -1,4 +1,4 @@
-/* 酒馆日报 v0.3.5
+/* 酒馆日报 v0.3.6
  * 像年度总结一样看自己在酒馆的日子：几点在聊、和哪张卡聊、聊了多久、
  * 推进了几条剧情线、关键词、题材占比、称号。
  * 日/周/月/年四档，八套美化主题。
@@ -8,14 +8,14 @@
  */
 (function () {
   'use strict';
-  var VERSION = '0.3.5';
+  var VERSION = '0.3.6';
   var DEFAULT_PK_SERVER = 'https://tavern-pk.mary123456abcat.workers.dev'; // 官方榜（公开地址）
   var SUMMARY_SCHEMA = 4; // 摘要结构版本：升级不触发全量补扫，缺字段用默认值
   var SCAN_FETCH_LIMIT = 300; // 首次/补扫单次最多拉全文条数，防 1643 条线卡死
   var SCAN_RECENT_DAYS = 90; // 常规扫描只拉近 90 天有活动的线全文
   var BACKFILL_BATCH = 150; // 待补线后台每批上限，空闲分批补完不卡
   var BACKFILL_FAIL_MAX = 2; // 同一条线连续读失败这么多次就先跳过，不堵后面的线
-  var CHANGELOG = 'v0.3.5：封面卡做大成竖版海报，完整露脸不只剩头发；点封面进人物详情，大图+和他聊得最多的关键词+上次聊到哪里，看完再决定要不要继续聊；打开秒开先显上次完整面板，扫描延后后台跑只剩顶部细条，不再闪屏加载半天；夜间三套次级字提亮看得清，淡粉夜奶标夜间推荐。';
+  var CHANGELOG = 'v0.3.6：点封面必有反应（任意位置点都开详情，先出骨架再填关键词）；继续聊天多路跳转并确认真切过去；流畅优先，面板开着时后台扫描/补全/预热/查更新/高清换图全部暂停，关面板再跑；大封面只留一张原图去掉双层大图和滤镜。';
   var REPO = '1066952783-coder/SillyTavern-Tavern-Daily';
   var SETTINGS_KEY = 'tavern_daily_settings_v1';
   var CACHE_KEY = 'tavern_daily_cache_v2';
@@ -244,7 +244,7 @@
     if (cacheStore === 'idb') return idbDel('cache_v2').catch(function () {});
     return Promise.resolve();
   }
-  var perfState = { maxSliceMs: 0, maxRenderMs: 0, maxOpenMs: 0, maxComputeMs: 0, yields: 0, deferredChunks: 0 };
+  var perfState = { maxSliceMs: 0, maxRenderMs: 0, maxOpenMs: 0, maxComputeMs: 0, maxDetailMs: 0, yields: 0, deferredChunks: 0 };
   function perfNow() {
     try { return hostWin.performance && hostWin.performance.now ? hostWin.performance.now() : Date.now(); }
     catch (e) { return Date.now(); }
@@ -967,7 +967,7 @@
     var cacheAt = cache.updatedAt;
     function step() {
       precomputeTimer = 0;
-      if (destroyed || scanState.running || cache.updatedAt !== cacheAt || idx >= steps.length) return;
+      if (destroyed || ui.open || scanState.running || cache.updatedAt !== cacheAt || idx >= steps.length) return; // 面板开着不预热
       try { computeStats(steps[idx][0], Date.now(), steps[idx][1]); } catch (e) {}
       idx++;
       if (idx < steps.length) precomputeTimer = setTimeout(step, 80); // 分片间隔拉开，不和滚动抢帧
@@ -1062,7 +1062,7 @@
         // 后台补扫再慢一点，别和用户操作抢主线程；X/切 tab 不受扫描阻塞
         // 面板开着时每条之间歇一下，把主线程让给滚动和点按
         perfState.yields++;
-        return new Promise(function (r) { setTimeout(r, ui.open ? 16 : 0); }).then(worker);
+        return new Promise(function (r) { setTimeout(r, ui.open ? 50 : 0); }).then(worker);
       };
       scanState.requests++;
       var fetchBody = job.group
@@ -1131,6 +1131,7 @@
     var fire = function () {
       backfillTimer = 0;
       if (destroyed || backfillPaused) return;
+      if (ui.open) return; // 面板开着暂停，关面板时 forceClosePanel 会重新调度
       if (scanState.running) { scheduleIdleBackfill(4000); return; }
       maybeBackfillPending();
     };
@@ -1175,6 +1176,7 @@
     });
   }
   function maybeBackfillPending(onProgress) {
+    if (ui.open) { backfillQueued = true; return; } // 面板开着不补，关了再补，不抢帧
     ensureCacheShape();
     if (!Object.keys(cache.pending).length) return;
     if (scanState.running) { backfillQueued = true; return; }
@@ -3260,12 +3262,17 @@
       '/* v0.3.5 大海报封面+详情hero+秒开不闪+夜间提亮 */',
       '.td-cover{height:auto;aspect-ratio:4/4.5;max-height:64vh;min-height:330px;border-radius:22px}',
       '.td-cover-mem{aspect-ratio:4/4.1;min-height:300px}',
-      '.td-cover-bg{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:50% 20%;filter:brightness(.6) saturate(1.05);transform:scale(1.05)}',
+      '.td-cover-bg{position:absolute;inset:0;background:linear-gradient(160deg,var(--td-chip),var(--td-peak-bg))}',
       '.td-cover-img{object-fit:contain;object-position:50% 50%}',
       '.td-cover-hint{position:absolute;top:12px;right:12px;z-index:3;background:rgba(20,14,10,.55);color:#fff;font-size:12.5px;font-weight:650;border-radius:999px;padding:5px 12px}',
       '.td-cover-cta{opacity:.92;font-size:12.5px;margin-top:3px}',
       '.td-cover-name{font-size:30px}',
       '.td-cover:active{transform:scale(.995)}',
+      '.td-clickable{cursor:pointer;touch-action:manipulation;-webkit-tap-highlight-color:transparent}',
+      '.td-cover>*{pointer-events:none}',
+      '.td-sheet-hero>*{pointer-events:none}',
+      '.td-sheet-hero .td-sheet-x{pointer-events:auto}',
+      '.td-modal,.td-body{box-shadow:none}',
       '.td-sheet-hero{position:relative;margin:-18px -18px 0;aspect-ratio:4/4.2;max-height:56vh;min-height:300px;overflow:hidden;border-radius:24px 24px 20px 20px;background:var(--td-chip)}',
       '.td-sheet-x{position:absolute;top:12px;right:12px;z-index:4;background:rgba(255,255,255,.92)}',
       '.td-sheet-heroname{font-size:32px}',
@@ -3443,7 +3450,16 @@
     }
     ui.open = false;
     if (forced && wasOpen) showForceExitToast();
-    if (!forced && wasOpen) scheduleIdleBackfill(6000); // 关掉面板后空闲继续补
+    if (wasOpen) {
+      try { if (settings.hdImages !== false) hdStart(); } catch (e) {}
+      if (!forced) {
+        // 关面板后后台才跑：扫描/补全/预热/查更新
+        setTimeout(function () {
+          if (destroyed || ui.open) return;
+          maybeScan({}); scheduleIdleBackfill(1500); precomputeStatsSoon(); checkUpdate(false);
+        }, 800);
+      }
+    }
   }
   var RANGE_LABEL = { day: '今日', week: '本周', month: '本月', year: '今年' };
   function rangeLabel() {
@@ -3472,7 +3488,8 @@
       'decoding="async"' + onload + ' onerror="' + onerr + '">' +
       '<span class="' + fbCls + '" aria-hidden="true">' + fb + '</span>';
   }
-  // 海报图：前景 contain 显示完整原图（脸绝不裁），背景同图铺满压暗衬底，竖图/横图/方图都不只剩头发
+  // 海报图：只留一张原图（前景 contain 完整露脸），背景纯色渐变衬底。
+  // v0.3.6：双层大图+brightness 滤镜是真机卡顿源，背景图删掉；子元素 pointer-events:none 不挡点击
   function posterImgs(avatar, name) {
     var fb = badgeIcon('moon', 'td-badge-ico');
     if (!avatar || String(avatar).indexOf('group:') === 0) {
@@ -3480,10 +3497,9 @@
     }
     var thumb = '/thumbnail?type=avatar&file=' + encodeURIComponent(avatar);
     var src = '/characters/' + encodeURIComponent(avatar);
-    var bgErr = "this.style.display='none'";
     var fgErr = "if(!this.dataset.tdFb){this.dataset.tdFb=1;this.src='" + thumb + "';}else{this.style.display='none';var f=this.parentNode.querySelector('.td-cover-fb');if(f)f.style.display='flex';}";
-    return '<img class="td-cover-bg" src="' + src + '" alt="" loading="eager" decoding="async" onerror="' + bgErr + '">' +
-      '<img class="td-cover-img" src="' + src + '" alt="" loading="eager" decoding="async" fetchpriority="high" onerror="' + fgErr + '">' +
+    return '<div class="td-cover-bg" aria-hidden="true"></div>' +
+      '<img class="td-cover-img" src="' + src + '" alt="" loading="eager" decoding="async" fetchpriority="high" draggable="false" onerror="' + fgErr + '">' +
       '<span class="td-cover-fb" aria-hidden="true">' + fb + '</span>';
   }
   function charAttrs(avatar, name) {
@@ -4087,8 +4103,46 @@
     }
     return null;
   }
+  var kwCache = {};
   function openCharDetail(avatar, name) {
+    var t0 = perfNow();
     ensureStyle(); closeCharDetail();
+    charSheetState = { avatar: avatar || '', name: name || '', file: '' };
+    // 先出骨架（同步、立刻有反应），关键词/节选下一帧再填，绝不点完等几秒像没反应
+    var sheet = doc.createElement('div');
+    sheet.id = 'td-char-sheet';
+    sheet.setAttribute('data-td-theme', settings.theme);
+    sheet.innerHTML = '<div class="td-sheet-card" role="dialog" aria-label="人物详情">' +
+      '<div class="td-sheet-hero">' + posterImgs(avatar, name) +
+      '<div class="td-cover-shade"></div>' +
+      '<button class="td-close td-sheet-x" data-td-sheet="close" aria-label="关闭">✕</button>' +
+      '<div class="td-cover-txt"><div class="td-cover-lab" style="position:static">陪伴详情</div>' +
+      '<div class="td-cover-name td-sheet-heroname">' + esc(name || '这位角色') + '</div>' +
+      '<div class="td-cover-sub" id="td-sheet-sub">正在翻你们的聊天…</div></div></div>' +
+      '<div id="td-sheet-body"><div class="td-sub" style="margin-top:14px">正在整理和他聊的关键词…</div></div>' +
+      '<div class="td-sheet-btns">' +
+      '<button class="td-btn td-btn-primary" data-td-sheet="go">继续和他聊天</button>' +
+      '<button class="td-btn" data-td-sheet="close">先不去</button></div>' +
+      '<p class="td-sub" style="margin-top:10px">关键词和节选都只在你手机上算、只给你看，不会上传。看完再决定要不要继续聊。</p></div>';
+    doc.body.appendChild(sheet);
+    perfState.maxDetailMs = Math.max(perfState.maxDetailMs || 0, perfNow() - t0);
+    sheet.addEventListener('click', function (e) {
+      if (e.target === sheet) { closeCharDetail(); return; }
+      var b = e.target.closest ? e.target.closest('[data-td-sheet]') : null;
+      if (!b) return;
+      if (b.getAttribute('data-td-sheet') === 'close') closeCharDetail();
+      else if (b.getAttribute('data-td-sheet') === 'go') goChatWithChar();
+    });
+    setTimeout(function () {
+      if (!doc.getElementById('td-char-sheet')) return;
+      try { fillCharDetail(avatar, name); }
+      catch (err) {
+        var body = doc.getElementById('td-sheet-body');
+        if (body) body.innerHTML = '<div class="td-sub" style="margin-top:14px">详情没整理出来（' + esc(err.message) + '），点「继续和他聊天」进去也能看。</div>';
+      }
+    }, 0);
+  }
+  function fillCharDetail(avatar, name) {
     var sums = memorySummaries().filter(function (x) {
       return avatar ? x.avatar === avatar : x.charName === name;
     });
@@ -4102,27 +4156,24 @@
     var minutes = null;
     var hit = peekCharMinutes(avatar, name);
     if (hit) { minutes = hit.minutes; if (!floors) floors = hit.floors; }
-    var kws = charKeywords(avatar, name || (latest && latest.charName) || '', sums);
+    var displayName = name || (latest && latest.charName) || '这位角色';
+    charSheetState.name = displayName;
+    charSheetState.file = latest ? (latest.file || '') : '';
+    var kwKey = (avatar || name || '') + '|' + sums.length + '|' + (latest ? latest.lastTs : 0);
+    var kws = kwCache[kwKey] || (kwCache[kwKey] = charKeywords(avatar, displayName, sums));
     var kwHtml = kws.length
       ? '<div class="td-kw-chips">' + kws.map(function (k) {
           return '<span class="td-kw-chip">' + esc(k.word) + '<small>×' + k.count + '</small></span>';
         }).join('') + '</div>' +
         (kws[0] && kws[0].ctx ? '<p class="td-sub" style="margin-top:8px">比如聊到「' + esc(kws[0].word) + '」时：…' + esc(kws[0].ctx) + '…</p>' : '')
       : '<div class="td-sub" id="td-kw-empty">还没提取到他专属的关键词，多聊几条、等后台补全完再点开看看。</div>';
-    charSheetState = { avatar: avatar || '', name: name || (latest && latest.charName) || '',
-      file: latest ? (latest.file || '') : '' };
-    var sheet = doc.createElement('div');
-    sheet.id = 'td-char-sheet';
-    sheet.setAttribute('data-td-theme', settings.theme);
-    sheet.innerHTML = '<div class="td-sheet-card" role="dialog" aria-label="人物详情">' +
-      '<div class="td-sheet-hero">' + posterImgs(avatar, name) +
-      '<div class="td-cover-shade"></div>' +
-      '<button class="td-close td-sheet-x" data-td-sheet="close" aria-label="关闭">✕</button>' +
-      '<div class="td-cover-txt"><div class="td-cover-lab" style="position:static">陪伴详情</div>' +
-      '<div class="td-cover-name td-sheet-heroname">' + esc(charSheetState.name) + '</div>' +
-      '<div class="td-cover-sub">' + (latest && latest.lastTs
-        ? '最近一次聊天 ' + excerptTime(latest.lastTs)
-        : '还没有聊天记录') + (firstTs ? ' · 第一次聊天 ' + fmtDate(firstTs) : '') + '</div></div></div>' +
+    var sub = doc.getElementById('td-sheet-sub');
+    if (sub) sub.textContent = (latest && latest.lastTs
+      ? '最近一次聊天 ' + excerptTime(latest.lastTs) : '还没有聊天记录') +
+      (firstTs ? ' · 第一次聊天 ' + fmtDate(firstTs) : '');
+    var body = doc.getElementById('td-sheet-body');
+    if (!body) return;
+    body.innerHTML =
       '<div class="td-sheet-stats">' +
       (minutes != null ? '<span class="td-sheet-stat">累计陪伴<b>' + fmtDur(minutes) + '</b></span>' : '') +
       '<span class="td-sheet-stat">对话楼层<b>' + floors + ' 楼</b></span>' +
@@ -4130,21 +4181,9 @@
       '<div class="td-sheet-lab">和他聊得最多的词</div>' + kwHtml +
       '<div class="td-sheet-lab">上次聊到哪里</div>' +
       '<div class="td-excerpt" id="td-excerpt"><div class="td-sub">' +
-      (latest && latest.file ? '正在翻上次聊到哪里…' : '还没有可以翻的聊天记录。') + '</div></div>' +
-      '<div class="td-sheet-btns">' +
-      '<button class="td-btn td-btn-primary" data-td-sheet="go">继续和他聊天</button>' +
-      '<button class="td-btn" data-td-sheet="close">先不去</button></div>' +
-      '<p class="td-sub" style="margin-top:10px">关键词和节选都只在你手机上算、只给你看，不会上传。看完再决定要不要继续聊。</p></div>';
-    doc.body.appendChild(sheet);
-    sheet.addEventListener('click', function (e) {
-      if (e.target === sheet) { closeCharDetail(); return; }
-      var b = e.target.closest ? e.target.closest('[data-td-sheet]') : null;
-      if (!b) return;
-      if (b.getAttribute('data-td-sheet') === 'close') closeCharDetail();
-      else if (b.getAttribute('data-td-sheet') === 'go') goChatWithChar();
-    });
+      (latest && latest.file ? '正在翻上次聊到哪里…' : '还没有可以翻的聊天记录。') + '</div></div>';
     if (latest && latest.file) {
-      fetchChatBody(charSheetState.name, avatar, latest.file).then(function (arr) {
+      fetchChatBody(displayName, avatar, latest.file).then(function (arr) {
         var box = doc.getElementById('td-excerpt');
         if (!box) return;
         var msgs = (arr || []).filter(function (m) {
@@ -4156,7 +4195,7 @@
         if (kwEmpty) {
           var liveKws = extractKeywords((arr || []).filter(function (m) { return m && !m.is_system; })
             .map(function (m) { return { text: String(m.mes || ''), isUser: !!m.is_user }; }),
-            [charSheetState.name], 12);
+            [displayName], 12);
           if (liveKws.length) kwEmpty.outerHTML = '<div class="td-kw-chips">' + liveKws.map(function (k) {
             return '<span class="td-kw-chip">' + esc(k.word) + '<small>×' + Math.round(k.count) + '</small></span>';
           }).join('') + '</div>';
@@ -4165,7 +4204,7 @@
           var text = cleanText(String(m.mes || '')).replace(/\s+/g, ' ').trim();
           if (text.length > 160) text = text.slice(0, 160) + '…';
           return '<div class="td-excerpt-row"><span class="td-excerpt-who' + (m.is_user ? ' me' : '') + '">' +
-            (m.is_user ? '你' : esc(charSheetState.name)) + '</span>' +
+            (m.is_user ? '你' : esc(displayName)) + '</span>' +
             '<span class="td-excerpt-time">' + excerptTime(parseTs(m.send_date)) + '</span>' +
             '<div class="td-excerpt-text">' + esc(text) + '</div></div>';
         }).join('');
@@ -4175,46 +4214,89 @@
       });
     }
   }
+  // 跳转证据（SillyTavern 本体 st-context.js）：getContext() 真暴露
+  // selectCharacterById / openCharacterChat / characterId / chatId / executeSlashCommands。
+  // 多路兜底：context 函数 -> 角色列表 DOM 点击 -> 斜杠命令；跳完验 characterId 真切了才算成功。
+  function currentCharIdx() {
+    var c = ctx();
+    if (!c) return -1;
+    if (c.characterId !== undefined && c.characterId !== null && c.characterId !== '') return Number(c.characterId);
+    return -1;
+  }
+  function waitCharSwitched(idx, tries) {
+    return new Promise(function (resolve) {
+      var n = 0;
+      (function check() {
+        if (currentCharIdx() === idx) return resolve(true);
+        if (++n > (tries || 25)) return resolve(false);
+        setTimeout(check, 120);
+      })();
+    });
+  }
   function goChatWithChar() {
     var avatar = charSheetState.avatar, name = charSheetState.name, file = charSheetState.file;
     if (avatar && String(avatar).indexOf('group:') === 0) {
-      toast('这是群聊，日报里跳不过去，去酒馆群聊列表点开吧', 'warning'); return;
+      toast('这是群聊，日报里跳不过去，去酒馆群聊列表点开「' + name + '」吧', 'warning'); return Promise.resolve(false);
     }
     var c = ctx();
     var chars = (c && c.characters) || hostWin.characters || [];
     var idx = -1;
-    chars.forEach(function (ch, i) {
-      if (idx >= 0 || !ch) return;
-      if (avatar && ch.avatar === avatar) idx = i;
-    });
-    if (idx < 0) chars.forEach(function (ch, i) {
-      if (idx >= 0 || !ch) return;
-      if (name && ch.name === name) idx = i;
-    });
+    chars.forEach(function (ch, i) { if (idx < 0 && ch && avatar && ch.avatar === avatar) idx = i; });
+    if (idx < 0) chars.forEach(function (ch, i) { if (idx < 0 && ch && name && ch.name === name) idx = i; });
     if (idx < 0) {
       toast('酒馆里没找到「' + name + '」这张卡，可能改名或删了，去角色列表找找', 'error');
-      return;
+      return Promise.resolve(false);
     }
+    toast('正在打开和「' + name + '」的聊天…');
+    closeCharDetail(); forceClosePanel();
     var sel = (c && c.selectCharacterById) || hostWin.selectCharacterById;
     var openChat = (c && c.openCharacterChat) || hostWin.openCharacterChat;
-    closeCharDetail(); forceClosePanel();
-    var step;
-    try {
-      if (typeof sel === 'function') step = Promise.resolve(sel(idx));
-      else {
-        var el = doc.querySelector('.character_select[data-chid="' + idx + '"], #CharID' + idx +
-          ', .character_select[chid="' + idx + '"]');
-        if (!el) throw new Error('角色列表里没找到入口');
-        el.click(); step = Promise.resolve(true);
+    var slash = (c && (c.executeSlashCommandsWithOptions || c.executeSlashCommands)) ||
+      hostWin.executeSlashCommandsWithOptions || hostWin.executeSlashCommands;
+    function tryDomClick() {
+      var el = doc.querySelector('.character_select[data-chid="' + idx + '"]') ||
+        doc.getElementById('CharID' + idx) ||
+        doc.querySelector('.character_select[chid="' + idx + '"]');
+      if (!el) return Promise.reject(new Error('角色列表里没找到入口'));
+      el.click();
+      return waitCharSwitched(idx);
+    }
+    function trySlash() {
+      if (typeof slash !== 'function' || !name) return Promise.reject(new Error('斜杠命令不可用'));
+      var cmd = '/go ' + String(name).replace(/[|\n]/g, ' ');
+      var p;
+      try { p = slash === (c && c.executeSlashCommandsWithOptions) ? slash(cmd, {}) : slash(cmd); }
+      catch (e) { return Promise.reject(e); }
+      return Promise.resolve(p).then(function () { return waitCharSwitched(idx); });
+    }
+    var chain;
+    if (typeof sel === 'function') {
+      chain = Promise.resolve().then(function () { return sel(idx); })
+        .then(function () { return waitCharSwitched(idx, 8); })
+        .then(function (okSw) { return okSw ? true : tryDomClick(); })
+        .catch(function () { return tryDomClick(); });
+    } else {
+      chain = tryDomClick().catch(function () { return trySlash(); });
+    }
+    return chain.then(function (switched) {
+      if (!switched && currentCharIdx() !== idx) {
+        // 函数在但没切过去：再试斜杠
+        return trySlash().then(function (ok2) { return ok2; }, function () { return false; });
       }
-    } catch (e) { step = Promise.reject(e); }
-    step.then(function () {
-      if (file && typeof openChat === 'function') return openChat(stripJsonl(file));
+      return true;
+    }).then(function (switched) {
+      if (!switched) throw new Error('角色没切过去');
+      if (file && typeof openChat === 'function') {
+        return Promise.resolve(openChat(stripJsonl(file))).then(function () { return true; },
+          function () { return true; }); // 角色已切到，文件打开失败也算跳到了人
+      }
       return true;
     }).then(function () {
       toast('已打开和「' + name + '」的聊天，接着聊吧');
+      return true;
     }).catch(function (e) {
-      toast('跳转没成功：' + e.message + '。去角色列表点「' + name + '」也能继续聊', 'error');
+      toast('没跳过去（' + e.message + '）。去角色列表点「' + name + '」就能继续聊', 'error');
+      return false;
     });
   }
   function renderPkBoardRows(rows, range, myName, champion, myFp, myData) {
@@ -5328,6 +5410,7 @@
     overlay.addEventListener('click', function (e) { if (e.target === overlay) forceClosePanel(); });
     overlay.addEventListener('dblclick', function (e) { if (e.target === overlay) forceClosePanel(); });
     overlay.addEventListener('click', onPanelClick, true);
+    try { hdStop(false); } catch (e) {} // 面板开着停高清观察，不和滚动点按抢主线程
     backfillPaused = false;
     // 秒开：先同步把面板画出来。IDB 缓存还没读完就先显上次完整总览快照，绝不白屏等加载
     ensureCacheShape();
@@ -5340,12 +5423,9 @@
     syncNav();
     // 扫描/补全/查更新全部延后到打开后空闲再跑，不和首屏抢帧、不闪屏
     var hasCacheNow = Object.keys(cache.chats).length > 0;
-    setTimeout(function () {
-      if (destroyed) return;
-      maybeScan({}); // 5 分钟内扫过就不重扫；第一次扫才出大卡片
-      maybeBackfillPending();
-    }, hasCacheNow ? 700 : 30); // 有缓存延后不抢首屏；没缓存尽快扫出数据
-    setTimeout(function () { if (!destroyed) checkUpdate(false); }, 2500);
+    // 流畅优先：面板开着时后台扫描/补全/查更新全部暂停，关面板再跑；
+    // 只有完全没缓存（第一次用）才在开着时扫，不然没数据可看
+    if (!hasCacheNow) setTimeout(function () { if (!destroyed) maybeScan({}); }, 30);
   }
   function closePanel() { forceClosePanel(); }
   function maybeScan(opts) {
@@ -5893,7 +5973,7 @@
       getLog: function () { return logLines.slice(); },
       estimateGenres: estimateGenres, gachaTagsFor: gachaTagsFor, gachaInfoFor: gachaInfoFor,
       normalizeModel: normalizeModel, extractModel: extractModel, extractModelDetail: extractModelDetail, cleanModelName: cleanModelName, computeSleep: computeSleep, computeModels: computeModels,
-      parseListResponse2: parseListResponse, computeRankTier: computeRankTier, encodePk: encodePk, decodePk: decodePk, pkLeaderboard: pkLeaderboard, pkReportPayload: pkReportPayload, renderPkBoardRows: renderPkBoardRows, renderMemory: renderMemory, tierLadderHtml: tierLadderHtml, renderPk: renderPk, recalculateAllTimes: recalculateAllTimes, getRecalcState: function () { return recalcState; }, kwWeight: kwWeight, renamePk: renamePk, addPkAlias: addPkAlias, playerFp: playerFp, renderBoardPage: renderBoardPage, consentCardHtml: consentCardHtml, pkJoined: pkJoined, joinPk: joinPk, exitPk: exitPk, removePkRow: removePkRow, openCharDetail: openCharDetail, closeCharDetail: closeCharDetail, goChatWithChar: goChatWithChar, boardAvatar: boardAvatar, avatarImg: avatarImg, hdOriginalUrl: hdOriginalUrl, hdShouldSwap: hdShouldSwap, hdSwap: hdSwap, hdRestore: hdRestore, hdSetEnabled: hdSetEnabled, hdScanRoot: hdScanRoot, getHdState: function () { return { observing: !!hdObserver, swapped: hdSwapped, queued: hdQueue.length }; }, THEMES: THEMES, migrateTheme: migrateTheme, THEME_MIGRATE: THEME_MIGRATE, renderBoardEntry: renderBoardEntry, renderReview: renderReview, renderRank: renderRank, renderOverview: renderOverview, scanCountText: scanCountText, scanPct: scanPct, scanProcessed: scanProcessed, updateScanUi: updateScanUi, loadSnapshot: loadSnapshot, saveSnapshot: saveSnapshot, freezeStats: freezeStats, unfreezeStats: unfreezeStats, getFrozenStats: function () { return frozenStats; }, persistBoardCache: persistBoardCache, restoreBoardCache: restoreBoardCache, hdInOwnPanel: hdInOwnPanel, charKeywords: charKeywords, posterImgs: posterImgs, loadOpenSnapshot: loadOpenSnapshot, saveOpenSnapshot: saveOpenSnapshot, preserveImgs: preserveImgs, updateScanSlot: updateScanSlot, DEFAULT_PK_SERVER: DEFAULT_PK_SERVER, loadPk: loadPk, reportPkAuto: reportPkAuto, fetchPkBoard: fetchPkBoard, getPkAutoState: function () { return pkAutoState; }, resetPkAutoThrottle: resetPkAutoThrottle, shapeFingerprint: shapeFingerprint, availableYears: availableYears, rangeBounds: rangeBounds,
+      parseListResponse2: parseListResponse, computeRankTier: computeRankTier, encodePk: encodePk, decodePk: decodePk, pkLeaderboard: pkLeaderboard, pkReportPayload: pkReportPayload, renderPkBoardRows: renderPkBoardRows, renderMemory: renderMemory, tierLadderHtml: tierLadderHtml, renderPk: renderPk, recalculateAllTimes: recalculateAllTimes, getRecalcState: function () { return recalcState; }, kwWeight: kwWeight, renamePk: renamePk, addPkAlias: addPkAlias, playerFp: playerFp, renderBoardPage: renderBoardPage, consentCardHtml: consentCardHtml, pkJoined: pkJoined, joinPk: joinPk, exitPk: exitPk, removePkRow: removePkRow, openCharDetail: openCharDetail, closeCharDetail: closeCharDetail, goChatWithChar: goChatWithChar, currentCharIdx: currentCharIdx, boardAvatar: boardAvatar, avatarImg: avatarImg, hdOriginalUrl: hdOriginalUrl, hdShouldSwap: hdShouldSwap, hdSwap: hdSwap, hdRestore: hdRestore, hdSetEnabled: hdSetEnabled, hdScanRoot: hdScanRoot, getHdState: function () { return { observing: !!hdObserver, swapped: hdSwapped, queued: hdQueue.length }; }, THEMES: THEMES, migrateTheme: migrateTheme, THEME_MIGRATE: THEME_MIGRATE, renderBoardEntry: renderBoardEntry, renderReview: renderReview, renderRank: renderRank, renderOverview: renderOverview, scanCountText: scanCountText, scanPct: scanPct, scanProcessed: scanProcessed, updateScanUi: updateScanUi, loadSnapshot: loadSnapshot, saveSnapshot: saveSnapshot, freezeStats: freezeStats, unfreezeStats: unfreezeStats, getFrozenStats: function () { return frozenStats; }, persistBoardCache: persistBoardCache, restoreBoardCache: restoreBoardCache, hdInOwnPanel: hdInOwnPanel, charKeywords: charKeywords, posterImgs: posterImgs, loadOpenSnapshot: loadOpenSnapshot, saveOpenSnapshot: saveOpenSnapshot, preserveImgs: preserveImgs, updateScanSlot: updateScanSlot, DEFAULT_PK_SERVER: DEFAULT_PK_SERVER, loadPk: loadPk, reportPkAuto: reportPkAuto, fetchPkBoard: fetchPkBoard, getPkAutoState: function () { return pkAutoState; }, resetPkAutoThrottle: resetPkAutoThrottle, shapeFingerprint: shapeFingerprint, availableYears: availableYears, rangeBounds: rangeBounds,
       readGachaSummaries: readGachaSummaries, nameFragments: nameFragments, isBadKeyword: isBadKeyword,
       gachaDiagText: gachaDiagText, getGachaDiag: function () { return gachaCache.diag; },
       cacheReady: cacheReady, getCacheStore: function () { return cacheStore; },
@@ -5901,11 +5981,11 @@
       getCacheWriteCount: function () { return cacheWriteCount; }, lastChatTs: lastChatTs, scanText: scanText, scanProgressHtml: scanProgressHtml, checkScanWatchdog: checkScanWatchdog, mapTierName: mapTierName,
       showErrorBar: showErrorBar, validPage: validPage, invalidateStats: invalidateStats,
       fpMatches: fpMatches, summaryNeedsUpgrade: summaryNeedsUpgrade, normalizeSummaryDefaults: normalizeSummaryDefaults,
-      selectFetchJobs: selectFetchJobs, scanPendingBackfill: scanPendingBackfill, itemLastTs: itemLastTs,
+      selectFetchJobs: selectFetchJobs, scanPendingBackfill: scanPendingBackfill, maybeBackfillPending: maybeBackfillPending, itemLastTs: itemLastTs,
       SCAN_FETCH_LIMIT: SCAN_FETCH_LIMIT, BACKFILL_BATCH: BACKFILL_BATCH, floorMinutes: floorMinutes, tupleFloor: tupleFloor, backfillProgress: backfillProgress, scheduleIdleBackfill: scheduleIdleBackfill, resetPendingFails: resetPendingFails, fmtEta: fmtEta, myPkData: myPkData, PK_REPORT_GAP: PK_REPORT_GAP, PK_BOARD_CACHE: PK_BOARD_CACHE, PK_MANUAL_REFRESH_GAP: PK_MANUAL_REFRESH_GAP, parseTs: parseTs,
       getPerfState: function () { return perfState; }, getAutoBackfillStarted: function () { return autoBackfillStarted; },
       resetPerfState: function () {
-        perfState = { maxSliceMs: 0, maxRenderMs: 0, maxOpenMs: 0, maxComputeMs: 0, yields: 0, deferredChunks: 0 };
+        perfState = { maxSliceMs: 0, maxRenderMs: 0, maxOpenMs: 0, maxComputeMs: 0, maxDetailMs: 0, yields: 0, deferredChunks: 0 };
       }
     }
   };
