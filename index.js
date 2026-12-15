@@ -1,7 +1,7 @@
 /* 酒馆日报加载头：优先用「单独更新」缓存下来的更新版本，
  * 缓存比本体旧就丢弃；本体代码在下面，缓存版更新时本体会自停让位。 */
 (function () {
-  var EMBEDDED = '0.2.9';
+  var EMBEDDED = '0.2.10';
   function verCmp(a, b) {
     var x = String(a).split('.').map(Number), y = String(b).split('.').map(Number);
     for (var i = 0; i < 3; i++) { if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) - (y[i] || 0); }
@@ -25,7 +25,7 @@
   } catch (e) {}
 })();
 
-/* 酒馆日报 v0.2.9
+/* 酒馆日报 v0.2.10
  * 像年度总结一样看自己在酒馆的日子：几点在聊、和哪张卡聊、聊了多久、
  * 推进了几条剧情线、关键词、题材占比、称号。
  * 日/周/月/年四档，八套美化主题。
@@ -35,14 +35,14 @@
  */
 (function () {
   'use strict';
-  var VERSION = '0.2.9';
+  var VERSION = '0.2.10';
   var DEFAULT_PK_SERVER = 'https://tavern-pk.mary123456abcat.workers.dev'; // 官方榜（公开地址）
   var SUMMARY_SCHEMA = 4; // 摘要结构版本：升级不触发全量补扫，缺字段用默认值
   var SCAN_FETCH_LIMIT = 300; // 首次/补扫单次最多拉全文条数，防 1643 条线卡死
   var SCAN_RECENT_DAYS = 90; // 常规扫描只拉近 90 天有活动的线全文
   var BACKFILL_BATCH = 150; // 待补线后台每批上限，空闲分批补完不卡
   var BACKFILL_FAIL_MAX = 2; // 同一条线连续读失败这么多次就先跳过，不堵后面的线
-  var CHANGELOG = 'v0.2.9：排版简化——删掉顶部日/周/月/年全局切换，只留总览/回顾/角色/榜单/设置五页；总览只看今天，周月年统计、时段作息、回忆都收进「回顾」页，周期切换只管当前页。排行榜重做：刊头+前三名领奖台+头像徽章+相对时长条，改昵称和 PK 码收进折叠区。';
+  var CHANGELOG = 'v0.2.10：榜单重做成干净列表（砍领奖台和虚位以待），我的排名常驻可见、显示上榜人数、可复制邀请朋友；段位换成聊天套 15 档（潜水小透明→冒泡选手→接话选手→话匣子选手→聊天热身完毕→键盘冒烟→越聊越精神→聊天永动机→夜聊常驻嘉宾→聊到天亮的人→天亮了还不睡→人形打字机→打字机成精→酒馆话事人→酒馆活化石），称号也统一聊天梗；流畅大修——砍整页动画重播、无限动画和大阴影，后台补全不再频繁整页重渲染，榜单先显缓存再刷新。';
   var REPO = '1066952783-coder/SillyTavern-Tavern-Daily';
   var SETTINGS_KEY = 'tavern_daily_settings_v1';
   var CACHE_KEY = 'tavern_daily_cache_v2';
@@ -954,16 +954,16 @@
   var precomputeTimer = 0;
   function precomputeStatsSoon() {
     if (destroyed || precomputeTimer) return;
-    var steps = [['day', undefined]], idx = 0; // 日档一算，PK 派生缓存也热了
+    var steps = [['day', undefined], ['week', undefined], ['month', undefined]], idx = 0; // 预热常用档，切页不现算
     var cacheAt = cache.updatedAt;
     function step() {
       precomputeTimer = 0;
       if (destroyed || scanState.running || cache.updatedAt !== cacheAt || idx >= steps.length) return;
       try { computeStats(steps[idx][0], Date.now(), steps[idx][1]); } catch (e) {}
       idx++;
-      if (idx < steps.length) precomputeTimer = setTimeout(step, 0);
+      if (idx < steps.length) precomputeTimer = setTimeout(step, 80); // 分片间隔拉开，不和滚动抢帧
     }
-    precomputeTimer = setTimeout(step, 0);
+    precomputeTimer = setTimeout(step, 200);
   }
   // 一次 recent 发现全部聊天：avatar/file_name/last_mes/file_size/chat_items/group
   function fetchRecentDiscovery() {
@@ -1024,10 +1024,10 @@
     scanState.done = 0;
     scanState.lastProgressAt = Date.now();
     if (onProgress) onProgress(scanState);
-    // 待补估算分片：1343 条也不能一口气同步处理，每 100 条让出主线程
+    // 待补估算分片：1343 条也不能一口气同步处理，每 40 条让出主线程
     var deferred = sel.deferred, di = 0;
     function deferChunk() {
-      var t0 = perfNow(), end = Math.min(deferred.length, di + 100);
+      var t0 = perfNow(), end = Math.min(deferred.length, di + 40);
       for (; di < end; di++) {
         var d = deferred[di];
         if (d && d.job) deferJob(d.job, d.reason);
@@ -1173,7 +1173,10 @@
       if (!ui.open) return;
       updateScanUi();
       var now = Date.now();
-      if (now - lastLive > 4000) { lastLive = now; invalidateStats(); renderBody(); } // 时长随补全实时更新
+      // 补全中别频繁整页重算重渲染抢滚动：10 秒一次，榜单/设置页只刷进度不重渲染
+      if (now - lastLive > 10000 && ui.page !== 'board' && ui.page !== 'settings') {
+        lastLive = now; invalidateStats(); renderBody();
+      }
     });
   }
   // 重新计算所有时间：先把待补线全部补全，再清时长缓存用最新算法重算。进度可见可停。
@@ -1782,8 +1785,8 @@
       '<p><b>关键词</b>：词频 × 稀有度 × 搭配度。你说的话权重是 AI 的三倍；外貌衣服颜色房间星期这类每张卡都写的描写词停用降权，心动吃醋告白和好这类剧情情绪词加权；角色名、虚词、思考块和系统注入都去掉。每个词带出处语境，点开排行能看到它在哪句话里。</p>' +
       '<p><b>剧情线</b>：一个聊天文件就是一条线。分支复制的旧消息会去重，不会把时长和楼数算两遍。</p>' +
       '<p><b>称号和段位是两回事</b>：段位看累计陪了多久，是长期身份；称号看这段时间怎么聊，会跟着习惯变，称号卡上写了为什么是这个称号。</p>' +
-      '<p><b>称号</b>：按顺序判定，命中第一个就停：深夜 23 点到凌晨 2 点占三成半以上是「打烊前不走的人」，早上占三成是「清晨第一杯茶」，大半时间给同一张卡是「只认一张桌子的人」，新开线多是「新桌子开个不停」，分支线多是「回头续旧章的人」，一段连聊 3 小时以上是「一坐就是一下午」，周末占六成是「周末才露面的熟客」，陪的角色多又不偏科是「挨桌打招呼的人」，连来 7 天是「天天来报到的熟脸」，下午占三成半是「下午茶时段的常客」，你说的话占比高是「自己讲故事的人」，新认识的卡多是「新朋友认识个不停」。聊得太少就给入门称号，不硬凑。</p>' +
-      '<p><b>段位</b>：只看全部年份累计陪伴时长。推门客（刚进门）、吧台熟脸 1 小时、靠窗常客 10 小时、雅间留座 50 小时、掌柜的贵客 150 小时、后院自己人 400 小时、酒馆活招牌 1000 小时、半个掌柜 2000 小时。排行榜每行段位都按这个累计算。</p>' +
+      '<p><b>称号</b>：按顺序判定，命中第一个就停：深夜占三成半以上是「熬夜冠军」，早上占三成是「早起打卡王」，大半时间给同一张卡是「只跟他聊」，新开线多是「开新坑狂魔」，分支线多是「旧坑回填员」，一段连聊 3 小时以上是「聊到忘吃饭」，周末占六成是「周末限定上线」，陪的角色多又不偏科是「雨露均沾选手」，连来 7 天是「全勤打卡王」，下午占三成半是「下午茶搭子」，你说的话占比高是「话痨本痨」，新认识的卡多是「新朋友收集者」。聊得太少就给入门称号，不硬凑。' +
+      '<p><b>段位</b>：只看全部年份累计陪伴时长。潜水小透明（刚来）、冒泡选手 1 小时、接话选手 5 小时、话匣子选手 10 小时、聊天热身完毕 25 小时、键盘冒烟 50 小时、越聊越精神 100 小时、聊天永动机 150 小时、夜聊常驻嘉宾 250 小时、聊到天亮的人 400 小时、天亮了还不睡 700 小时、人形打字机 1000 小时、打字机成精 1500 小时、酒馆话事人 2000 小时、酒馆活化石 3000 小时。排行榜每行段位都按这个累计算。</p>' +
       '<p><b>页面怎么分</b>：总览只看今天；周/月/年统计、时段作息、回忆都在「回顾」页，周期切换只管回顾页；「角色」页的周期只管角色排行。</p>' +
       '<p><b>PK 和榜单</b>：榜单在「榜单」页（人和人比），「角色」页看你陪了哪张卡。榜单认人不认名字：本机存一个随机匿名记号，昵称只是显示名，改名不丢排名、大小写不变新人，旧名字那行会自动清掉；换设备或清掉浏览器数据记号没了，会当新人。以前用过别的名字、榜上还有旧行，去榜单页填旧名字清理。上报只有匿名记号、昵称、曾用名、时长和段位，永不显示任何人的最长陪伴对象。PK 码是把昵称和时长编码成一小段文本，朋友粘贴导入在本地对比，纯本地零服务器；朋友改名发新码，导入会更新他原来那行。</p>' +
       '<p><b>榜单额度</b>：2 分钟同步一次，今日时长变化不到 2 分钟不报；榜单缓存 30 秒，手动刷新间隔 10 秒。免费额度每天 1000 次写入，约 20 人够用，超了当天暂停更新、不收费，次日恢复。榜单只在打开榜单页时拉取。</p>' +
@@ -2378,58 +2381,58 @@
     var ts = st.titleStats || {};
     var pct = function (r) { return Math.round(r * 100) + '%'; };
     if (!st.floors || total < 15) {
-      return { name: st.floors ? '先坐下看看的人' : '刚推门的新客',
-        reason: st.floors ? '这段时间聊得还不多，先坐下慢慢看，称号会跟着你的习惯变。'
-          : '这段时间还没开聊，推门进来坐一会儿就有称号了。' };
+      return { name: st.floors ? '潜水观察员' : '刚进群的新人',
+        reason: st.floors ? '这段时间聊得还不多，先潜水看看，称号会跟着你的习惯变。'
+          : '这段时间还没开聊，冒个泡就有称号了。' };
     }
     var nightMin = st.buckets[23] + st.buckets[0] + st.buckets[1] + st.buckets[2];
     var nightRatio = total ? nightMin / total : 0;
     if (nightRatio >= 0.35 && nightMin >= 60) {
-      return { name: '打烊前不走的人', reason: '深夜 23 点到凌晨 2 点占了这段时间的 ' + pct(nightRatio) + '，越夜越精神。' };
+      return { name: '熬夜冠军', reason: '深夜 23 点到凌晨 2 点占了这段时间的 ' + pct(nightRatio) + '，越夜越精神。' };
     }
     var morningMin = st.buckets[5] + st.buckets[6] + st.buckets[7] + st.buckets[8];
     var morningRatio = total ? morningMin / total : 0;
     if (morningRatio >= 0.3 && morningMin >= 45) {
-      return { name: '清晨第一杯茶', reason: '早上 5 点到 9 点占了这段时间的 ' + pct(morningRatio) + '，酒馆刚开门你就到了。' };
+      return { name: '早起打卡王', reason: '早上 5 点到 9 点占了这段时间的 ' + pct(morningRatio) + '，别人还在睡，你已经开聊了。' };
     }
     var top = st.ranking && st.ranking[0];
     var topShare = top && total ? top.minutes / total : 0;
     if (top && topShare >= 0.65 && total >= 90) {
-      return { name: '只认一张桌子的人', reason: '这段时间 ' + pct(topShare) + ' 都陪着「' + top.name + '」，专情得很。' };
+      return { name: '只跟他聊', reason: '这段时间 ' + pct(topShare) + ' 都陪着「' + top.name + '」，专情得很。' };
     }
     var newLineNeed = st.range === 'day' ? 2 : st.range === 'week' ? 3 : st.range === 'month' ? 4 : 6;
     if ((st.lineCounts.new || 0) >= newLineNeed) {
-      return { name: '新桌子开个不停', reason: '这段时间新开了 ' + st.lineCounts.new + ' 条线，新故事一个接一个。' };
+      return { name: '开新坑狂魔', reason: '这段时间新开了 ' + st.lineCounts.new + ' 条线，新故事一个接一个。' };
     }
     if ((st.lineCounts.branch || 0) >= 2) {
-      return { name: '回头续旧章的人', reason: '这段时间有 ' + st.lineCounts.branch + ' 条分支线，旧故事舍不得放下，换个走法再来一遍。' };
+      return { name: '旧坑回填员', reason: '这段时间有 ' + st.lineCounts.branch + ' 条分支线，旧坑舍不得弃，换个走法再来一遍。' };
     }
     if ((ts.longestSessionMin || 0) >= 180) {
-      return { name: '一坐就是一下午', reason: '最长一段连着聊了 ' + fmtDur(ts.longestSessionMin) + '，坐下就不起身。' };
+      return { name: '聊到忘吃饭', reason: '最长一段连着聊了 ' + fmtDur(ts.longestSessionMin) + '，聊着聊着饭都忘了吃。' };
     }
     if (st.range !== 'day' && (ts.weekendRatio || 0) >= 0.6 && (ts.activeDays || 0) >= 2 && total >= 120) {
-      return { name: '周末才露面的熟客', reason: '这段时间 ' + pct(ts.weekendRatio) + ' 的陪伴都在周末，平时不见人，周末准时到。' };
+      return { name: '周末限定上线', reason: '这段时间 ' + pct(ts.weekendRatio) + ' 的陪伴都在周末，平时不见人，周末准时到。' };
     }
     if (st.ranking.length >= 6 && topShare < 0.35 && total >= 120) {
-      return { name: '挨桌打招呼的人', reason: '这段时间陪了 ' + st.ranking.length + ' 位角色，谁都不落下。' };
+      return { name: '雨露均沾选手', reason: '这段时间陪了 ' + st.ranking.length + ' 位角色，谁都不落下。' };
     }
     if ((st.streak || 0) >= 7) {
-      return { name: '天天来报到的熟脸', reason: '已经连续来酒馆 ' + st.streak + ' 天了，掌柜的都认得你。' };
+      return { name: '全勤打卡王', reason: '已经连续来酒馆 ' + st.streak + ' 天了，一天都没缺席。' };
     }
     var aftMin = st.buckets[14] + st.buckets[15] + st.buckets[16] + st.buckets[17];
     var aftRatio = total ? aftMin / total : 0;
     if (aftRatio >= 0.35 && aftMin >= 60) {
-      return { name: '下午茶时段的常客', reason: '下午 2 点到 6 点占了这段时间的 ' + pct(aftRatio) + '，这个点来最顺手。' };
+      return { name: '下午茶搭子', reason: '下午 2 点到 6 点占了这段时间的 ' + pct(aftRatio) + '，这个点来最顺手。' };
     }
     var wordTotal = (st.userWords || 0) + (st.charWords || 0);
     if (wordTotal && st.userWords / wordTotal >= 0.45 && st.floors >= 50) {
-      return { name: '自己讲故事的人', reason: '这段时间你说的话占了 ' + pct(st.userWords / wordTotal) + '，不是来听故事的，是来讲故事的。' };
+      return { name: '话痨本痨', reason: '这段时间你说的话占了 ' + pct(st.userWords / wordTotal) + '，你的话比对面还多，键盘都敲出火星了。' };
     }
     var newCardNeed = st.range === 'day' ? 2 : 3;
     if ((st.newCards || 0) >= newCardNeed) {
-      return { name: '新朋友认识个不停', reason: '这段时间新认识了 ' + st.newCards + ' 张卡，酒馆里又多了几个熟人。' };
+      return { name: '新朋友收集者', reason: '这段时间新认识了 ' + st.newCards + ' 张卡，酒馆里又多了几个熟人。' };
     }
-    return { name: '慢慢聊的客人', reason: '这段时间没有特别偏科的时段和对象，就是稳稳地陪着，慢慢聊。' };
+    return { name: '佛系聊天选手', reason: '这段时间没有特别偏科的时段和对象，就是稳稳地陪着，慢慢聊。' };
   }
   function pickTitle(st) { return pickTitleInfo(st).name; }
   function summarySentence(st) {
@@ -3006,6 +3009,74 @@
       '#td-modal[data-td-theme="night"] .td-my-strip{background:#332c24}',
       '#td-modal[data-td-theme="night"] .td-fold-card{background:#2b2723;border-color:#554a3a}',
       '#td-modal[data-td-theme="night"] .td-board-entry-card{background:linear-gradient(180deg,#2f2a25,#2b2723)}',
+
+      /* v0.2.10 榜单干净列表 + 流畅优先：砍领奖台/虚位/双框/大阴影/整页动画重播 */
+      '#td-modal{box-shadow:0 4px 16px rgba(60,45,35,.12)}',
+      '.td-card,.td-line-card,.td-peak,.td-set-list,.td-fold-card,.td-board-card,.td-titlecard,.td-cover{box-shadow:none}',
+      '#td-modal[data-td-theme="cream"] .td-card,#td-modal[data-td-theme="mist"] .td-card,#td-modal[data-td-theme="night"] .td-card,#td-modal[data-td-theme="nocturne"] .td-card,#td-modal[data-td-theme="sakura"] .td-card{background:var(--td-surface);box-shadow:none}',
+      '#td-modal[data-td-theme="nocturne"]{background:var(--td-bg)}',
+      '#td-modal[data-td-theme="night"] .td-board-card{background:var(--td-surface);border-color:#554a3a;box-shadow:none}',
+      '#td-modal[data-td-theme="sakura"] .td-board-card{border:1px solid var(--td-line)}',
+      '.td-masthead{margin-top:12px}',
+      '.td-masthead-title{font-size:23px}',
+      '.td-board-card{margin-top:12px;border:1px solid var(--td-line);border-radius:var(--td-radius);background:var(--td-surface);padding:16px 16px 8px}',
+      '.td-board-title{font-size:20px}',
+      '.td-my-strip{display:flex;align-items:center;gap:10px;margin-top:12px;padding:9px 12px;border:none;border-radius:12px;background:var(--td-chip);cursor:pointer}',
+      '.td-my-strip-main{flex:1;min-width:0}',
+      '.td-my-strip-rank{font-family:var(--td-font-title);font-size:15.5px;font-weight:700;white-space:nowrap}',
+      '.td-my-strip-of{font-size:12.5px;color:var(--td-sub);font-weight:400}',
+      '.td-my-strip-gap{font-size:12.5px;color:var(--td-sub);line-height:1.5}',
+      '.td-board-list{margin-top:6px}',
+      '.td-board-row{display:grid;grid-template-columns:28px 38px minmax(0,1fr) auto;grid-template-areas:"rank ava main dur";align-items:center;column-gap:10px;padding:12px 4px;border-bottom:1px solid var(--td-line);min-height:0}',
+      '.td-board-row:last-child{border-bottom:none}',
+      '.td-board-first{padding:16px 4px 14px}',
+      '.td-board-first .td-board-ava{width:46px;height:46px;font-size:19px;border-color:var(--td-gold)}',
+      '.td-board-first .td-board-name{font-size:17px}',
+      '.td-board-first .td-board-dur{font-size:18px;color:var(--td-gold)}',
+      '.td-board-ava{grid-area:ava;width:38px;height:38px;font-size:15px;border:1px solid var(--td-line);margin:0}',
+      '.td-board-name{display:flex;align-items:center;gap:2px;font-size:15px;font-weight:650;line-height:1.4;min-width:0}',
+      '.td-board-name-txt{flex:0 1 auto;min-width:0;overflow-wrap:anywhere;white-space:normal}',
+      '.td-board-meta{display:block;margin-top:2px;font-size:12px;color:var(--td-sub);line-height:1.5}',
+      '.td-board-bar{height:3px;border-radius:2px;background:var(--td-track);margin-top:7px;overflow:hidden}',
+      '.td-board-bar i{display:block;height:100%;border-radius:2px;background:var(--td-accent)}',
+      '.td-board-first .td-board-bar i{background:var(--td-gold)}',
+      '.td-board-me{border:none;border-radius:12px;background:var(--td-chip);margin:4px -8px;padding-left:12px;padding-right:12px}',
+      '.td-board-dur{font-size:15px;white-space:nowrap}',
+      '.td-board-count{font-size:12px;color:var(--td-sub);line-height:1.6;padding:10px 2px 6px}',
+      '.td-board-note{display:flex;align-items:center;gap:8px;margin-top:10px;font-size:12.5px;color:var(--td-accent2)}',
+      '.td-board-note button{border:1px solid var(--td-line);background:var(--td-surface);color:var(--td-accent);border-radius:999px;padding:2px 10px;font-size:12px;cursor:pointer;font-family:inherit}',
+      '.td-board-skel{display:block;margin-top:14px}',
+      '.td-board-skel i{display:block;height:52px;border-radius:12px;background:var(--td-track);opacity:.55;margin-top:8px}',
+      '.td-board-foot{font-size:11.5px;color:var(--td-sub);line-height:1.6;padding:9px 2px 8px;border-top:1px solid var(--td-line);margin-top:4px;text-align:left}',
+      '.td-invite-row{display:flex;align-items:center;gap:10px;margin-top:14px;padding:4px 2px;font-size:13.5px;color:var(--td-sub)}',
+      '.td-invite-row span{flex:1;min-width:0}',
+      '.td-fold-card{margin-top:6px;border:none;border-top:1px solid var(--td-line);border-radius:0;background:transparent;padding:2px 2px 10px}',
+      '#td-modal[data-td-theme="night"] .td-fold-card{background:transparent;border-color:#554a3a}',
+      '.td-fold-card>summary{padding:12px 0 6px;font-size:14px}',
+      '.td-tier-row{display:flex;align-items:flex-start;gap:9px;padding:8px 10px;border-radius:11px;font-size:13.5px;color:var(--td-sub)}',
+      '.td-tier-row.on{outline:none;background:var(--td-chip)}',
+      '.td-tier-row-main{flex:1;min-width:0;display:flex;flex-direction:column}',
+      '.td-tier-row-name{white-space:nowrap;font-weight:650;color:var(--td-ink)}',
+      '.td-tier-row-note{font-size:12px;color:var(--td-sub);line-height:1.5}',
+      '.td-tier-row-min{flex:none;color:var(--td-sub);font-size:12.5px;padding-top:2px;white-space:nowrap}',
+      '.td-tier-row-state{flex:none;font-size:12px;font-weight:700;color:var(--td-accent);padding-top:2px;white-space:nowrap}',
+      '.td-orb{width:84px;height:84px;border:2px solid var(--td-gold);outline:none;box-shadow:none;background:linear-gradient(145deg,var(--td-orb-a),var(--td-orb-b))}',
+      '.td-orb:before{display:none}',
+      '.td-orb-txt{padding:0 8px;max-width:100%}',
+      '.td-orb-tier{font-size:15px;overflow-wrap:anywhere}',
+      '.td-bar,.td-bar.mid,.td-bar.peak{background:var(--td-accent)}',
+      '.td-bar.peak{background:var(--td-accent2);box-shadow:none}',
+      '#td-modal[data-td-theme="bluetears"] .td-bar,#td-modal[data-td-theme="bluetears"] .td-bar.mid{background:var(--td-accent2)}',
+      '#td-modal[data-td-theme="bluetears"] .td-bar.peak{background:var(--td-accent);box-shadow:none}',
+      '#td-modal[data-td-theme="bluetears"] .td-node{box-shadow:none}',
+      '.td-btn-primary{box-shadow:none}',
+      /* 动效只留短反馈：整页/逐行/无限动画全砍，滚动不重播 */
+      '.td-page-anim{animation:none}',
+      '.td-motion .td-bar,.td-motion .td-node,.td-motion .td-thread-fill,.td-motion .td-rank-fill,.td-motion .td-kw span,.td-motion .td-titlecard,.td-motion .td-board-row,.td-motion .td-rank,.td-motion .td-line-card,.td-motion .td-orb,.td-motion .td-orb:before,.td-motion .td-board-fill,.td-motion .td-board-skel i{animation:none}',
+      '.td-btn,.td-theme,.td-line-card,.td-chip,.td-close,.td-seg-ctl button,.td-board-seg button,.td-years button,.td-nav button,.td-range button,.td-period-seg button{transition:background-color .15s ease,color .15s ease,border-color .15s ease}',
+      '.td-btn:active,.td-theme:active,.td-line-card:active,.td-chip:active,.td-close:active,.td-board-seg button:active,.td-nav button:active{transform:none}',
+      '.td-nav-ind,.td-range-ind{transition:transform .22s ease-out}',
+      '.td-switch i{transition:transform .2s ease-out}',
       // 主题变量
       '#td-modal[data-td-theme="cream"]{--td-bg:#f7f1e6;--td-surface:#ffffff;--td-ink:#2e241c;--td-sub:#5f4f42;--td-line:#e3d5c2;--td-accent:#3f8a6d;--td-accent2:#d97f63;--td-accent3:#7aa7c7;--td-gold:#b99256;--td-chip:#eef3ec;--td-bar:#cfe3d8;--td-track:#f1ebe0;--td-peak-bg:#fdf1e9;--td-quote:#7d5f47;--td-radius:18px;--td-border-style:solid;--td-shadow:0 2px 14px rgba(96,74,54,.06);--td-seg-bg:#f1ebe0;--td-seg-on:#ffffff;--td-deco:#b99256;--td-font-title:"Noto Serif SC","Songti SC","SimSun",serif}',
       '#td-modal[data-td-theme="nocturne"]{--td-bg:#fdf3f7;--td-surface:#ffffff;--td-ink:#3d2430;--td-sub:#6f4a5a;--td-line:#ecd3dd;--td-accent:#c95d8d;--td-accent2:#e39a63;--td-accent3:#7fb8a4;--td-gold:#c79a3f;--td-chip:#fbe9f0;--td-bar:#efc3d4;--td-track:#f5e3ea;--td-peak-bg:#fff6ef;--td-quote:#9c4a6d;--td-radius:24px;--td-border-style:solid;--td-shadow:0 3px 14px rgba(180,105,140,.08);--td-seg-bg:#f7e7ee;--td-seg-on:#ffffff;--td-deco:#d98bab;--td-font-title:"Noto Serif SC","Songti SC",serif}',
@@ -3018,15 +3089,18 @@
     ].join('\n');
     return themeCssCache;
   }
+  var styleWrittenFor = '';
   function ensureStyle() {
     var el = doc.getElementById(STYLE_ID);
     if (!el) {
       el = doc.createElement('style');
       el.id = STYLE_ID;
       el.textContent = themeCss();
+      styleWrittenFor = VERSION;
       (doc.head || doc.documentElement).appendChild(el);
-    } else if (el.textContent !== themeCss()) {
-      el.textContent = themeCss(); // 样式自愈（热更新后换新样式）
+    } else if (styleWrittenFor !== VERSION) {
+      el.textContent = themeCss(); // 热更新换新样式；巡逻时不读回大段 textContent 比对
+      styleWrittenFor = VERSION;
     }
   }
 
@@ -3255,23 +3329,35 @@
   }
   // ---------- 段位与 PK 码（纯本地，零服务器） ----------
   // 段位 = 累计陪伴的长期身份（称号看这段时间怎么聊，两回事）
+  // 段位配置表（唯一出处）：名字+小注+门槛，改名只改这里和 TIER_NAME_MAP
   var RANK_TIERS = [
-    { min: 0, name: '推门客' },
-    { min: 60, name: '吧台熟脸' },
-    { min: 600, name: '靠窗常客' },
-    { min: 3000, name: '雅间留座' },
-    { min: 9000, name: '掌柜的贵客' },
-    { min: 24000, name: '后院自己人' },
-    { min: 60000, name: '酒馆活招牌' },
-    { min: 120000, name: '半个掌柜' }
+    { min: 0, name: '潜水小透明', note: '先看看你们聊什么' },
+    { min: 60, name: '冒泡选手', note: '偶尔冒个泡，证明还在' },
+    { min: 300, name: '接话选手', note: '接得上话了' },
+    { min: 600, name: '话匣子选手', note: '一开口就停不下来' },
+    { min: 1500, name: '聊天热身完毕', note: '手热了，正式开聊' },
+    { min: 3000, name: '键盘冒烟', note: '打字快到冒烟' },
+    { min: 6000, name: '越聊越精神', note: '越聊越来劲' },
+    { min: 9000, name: '聊天永动机', note: '不用充电，越聊越精神' },
+    { min: 15000, name: '夜聊常驻嘉宾', note: '夜里总有你' },
+    { min: 24000, name: '聊到天亮的人', note: '天不亮不下线' },
+    { min: 42000, name: '天亮了还不睡', note: '天都亮了，还在聊' },
+    { min: 60000, name: '人形打字机', note: '字多到像台机器' },
+    { min: 90000, name: '打字机成精', note: '打字机都成精了' },
+    { min: 120000, name: '酒馆话事人', note: '这酒馆你说了算' },
+    { min: 180000, name: '酒馆活化石', note: '酒馆的历史，你都在场' }
   ];
-  var TIER_NAME_MAP = { '初来乍到': '推门客', '初访客': '推门客',
-    '酒馆常客': '吧台熟脸', '座上客': '吧台熟脸',
-    '熟客': '靠窗常客', '知音客': '靠窗常客',
-    '包间贵客': '雅间留座', '雅间上宾': '雅间留座',
-    '镇店之宝': '掌柜的贵客', '镇店之光': '掌柜的贵客',
-    '老板娘的自己人': '后院自己人', '酒馆家人': '后院自己人',
-    '酒馆传说': '酒馆活招牌', '酒馆传奇': '酒馆活招牌' };
+  // 旧段位名全部映射到聊天套（按旧门槛对应档位；段位本就按累计时长重算）
+  var TIER_NAME_MAP = {
+    '初来乍到': '潜水小透明', '初访客': '潜水小透明', '推门客': '潜水小透明',
+    '酒馆常客': '冒泡选手', '座上客': '冒泡选手', '吧台熟脸': '冒泡选手', '小坐客': '冒泡选手',
+    '熟客': '话匣子选手', '知音客': '话匣子选手', '靠窗常客': '话匣子选手', '常来客': '话匣子选手',
+    '包间贵客': '键盘冒烟', '雅间上宾': '键盘冒烟', '雅间留座': '键盘冒烟',
+    '镇店之宝': '聊天永动机', '镇店之光': '聊天永动机', '掌柜的贵客': '聊天永动机', '贵客': '聊天永动机',
+    '老板娘的自己人': '聊到天亮的人', '酒馆家人': '聊到天亮的人', '后院自己人': '聊到天亮的人', '知音': '聊到天亮的人',
+    '酒馆传说': '人形打字机', '酒馆传奇': '人形打字机', '酒馆活招牌': '人形打字机',
+    '半个掌柜': '酒馆话事人'
+  };
   function mapTierName(name) { return TIER_NAME_MAP[String(name || '')] || String(name || ''); }
   function computeRankTier(totalMinutes) {
     var idx = 0;
@@ -3284,23 +3370,30 @@
       progress: next ? Math.min(1, Math.max(0, (totalMinutes - cur.min) / (next.min - cur.min))) : 1
     };
   }
-  var TIER_COLORS = ['#b8a88f', '#5da88c', '#e08a63', '#c99a3f', '#d97b9c', '#8b7bb8', '#b8860b', '#7a4a2b'];
+  var TIER_COLORS = ['#b8a88f', '#7fb069', '#5da88c', '#4f9da6', '#e08a63', '#d97b6c', '#c99a3f', '#d97b9c', '#9b7bc0', '#8b7bb8', '#6c63a6', '#b8860b', '#a86a3a', '#8a5a2b', '#7a4a2b'];
   function tierThresholdText(t) {
     return t.min <= 0 ? '刚进门' : '累计 ' + Math.round(t.min / 60) + ' 小时';
   }
   function tierLadderHtml(st) {
     var curLevel = st.rankTier.level;
+    var rowHtml = function (t, i) {
+      var state = i === curLevel ? '你在这里' : i < curLevel ? '已拿到' : '还没到';
+      return '<div class="td-tier-row' + (i === curLevel ? ' on' : '') + (i < curLevel ? ' done' : '') + '">' +
+        '<span class="td-tier-dot" style="background:' + TIER_COLORS[i % TIER_COLORS.length] + '"></span>' +
+        '<span class="td-tier-row-main"><span class="td-tier-row-name">' + esc(t.name) + '</span>' +
+        '<span class="td-tier-row-note">' + esc(t.note || '') + '</span></span>' +
+        '<span class="td-tier-row-min">' + tierThresholdText(t) + '</span>' +
+        '<span class="td-tier-row-state">' + state + '</span></div>';
+    };
+    // 15 档默认只露当前档附近（前后各 2 档），点开看全部，总览不被阶梯撑长
+    var from = Math.max(0, Math.min(curLevel - 2, RANK_TIERS.length - 5));
+    var near = RANK_TIERS.slice(from, from + 5).map(function (t, k) { return rowHtml(t, from + k); }).join('');
+    var all = RANK_TIERS.map(rowHtml).join('');
     return '<div class="td-tier-ladder" id="td-tier-ladder">' +
-      '<div class="td-card-lab" style="margin-top:14px">全部段位（按累计陪伴时长）</div>' +
+      '<div class="td-card-lab" style="margin-top:14px">段位阶梯（共 ' + RANK_TIERS.length + ' 档，按累计陪伴时长）</div>' +
       '<div class="td-concept">段位看累计陪了多久，是长期身份；称号看这段时间怎么聊，会变。</div>' +
-      RANK_TIERS.map(function (t, i) {
-        var state = i === curLevel ? '你在这里' : i < curLevel ? '已拿到' : '还没到';
-        return '<div class="td-tier-row' + (i === curLevel ? ' on' : '') + (i < curLevel ? ' done' : '') + '">' +
-          '<span class="td-tier-dot" style="background:' + TIER_COLORS[i] + '"></span>' +
-          '<span class="td-tier-row-name">' + esc(t.name) + '</span>' +
-          '<span class="td-tier-row-min">' + tierThresholdText(t) + '</span>' +
-          '<span class="td-tier-row-state">' + state + '</span></div>';
-      }).join('') + '</div>';
+      near +
+      '<details class="td-pk-details td-tier-all"><summary>查看全部 ' + RANK_TIERS.length + ' 档</summary>' + all + '</details></div>';
   }
   var PK_KEY = 'tavern_daily_pk_v1';
   // 排行榜身份：随机匿名 playerId 存在设置里，昵称只是显示名。
@@ -3544,8 +3637,9 @@
       return pkAutoState.boardRows;
     }).catch(function (e) {
       pkAutoState.boardLoading = false;
-      pkAutoState.boardRows = null;
-      pkAutoState.boardChampion = null;
+      // 拉失败保留上次的榜（排名还看得到），只标错误，不清空
+      pkAutoState.boardRows = pkAutoState.boardCache[range] || null;
+      pkAutoState.boardChampion = pkAutoState.boardChampionCache[range] || null;
       pkAutoState.boardError = e.message;
       log('自动 PK 榜单拉取失败：' + e.message);
       return null;
@@ -3583,7 +3677,7 @@
     savePk(pk);
     resetPkAutoThrottle();
     renderBody();
-    toast('记下了，正在清掉榜上「' + name + '」那行旧的');
+    toast('记下了，正在把「' + name + '」那行旧的合并掉，清完只留你一行');
     if (settings.pkAuto && pkServerBase()) {
       reportPkAuto().then(function () {
         if (ui.open && ui.page === 'board') {
@@ -3609,107 +3703,87 @@
     return '<span class="td-bava ' + cls + '" style="background:' + c[0] + ';color:' + c[1] + (style ? ';' + style : '') + '" aria-hidden="true">' +
       esc(initial) + (extra || '') + '</span>';
   }
-  function renderPkBoardRows(rows, range, myName, champion, myFp) {
+  function renderPkBoardRows(rows, range, myName, champion, myFp, myData) {
+    var rangeLab = range === 'total' ? '综合累计' : range === 'month' ? '本月陪伴' : '今日陪伴';
+    var val = function (r) { return Math.round(range === 'total' ? (r.total || 0) : range === 'month' ? (r.month || 0) : (r.today || 0)); };
+    var myVal = myData ? val(myData) : null;
     if (!rows || !rows.length) {
-      return '<div class="td-board-empty td-board-state">' + emptyArt() +
+      return '<div class="td-my-strip"><div class="td-my-strip-main">' +
+        '<div class="td-my-strip-rank">你还没上榜</div>' +
+        '<div class="td-my-strip-gap">' + rangeLab + (myVal != null ? ' ' + fmtDur(myVal) : '') + '，点刷新上报一次就会出现在这里</div></div>' +
+        '<button class="td-btn td-btn-primary" data-td-action="pk-retry" style="flex:none">上报并刷新</button></div>' +
+        '<div class="td-board-empty td-board-state">' + emptyArt() +
         '<div class="td-board-state-title">榜上还没人，你来当第一个</div>' +
-        '<p>聊一会儿再点刷新，你的名字就会出现在这里。</p></div>';
+        '<p>只有装了酒馆日报并打开自动 PK 的人才会出现在这里。</p></div>';
     }
-    var medals = ['td-medal-gold', 'td-medal-silver', 'td-medal-bronze'];
     var sorted = rows.slice().sort(function (a, b) {
       return range === 'total' ? (b.total || 0) - (a.total || 0)
         : range === 'month' ? (b.month || 0) - (a.month || 0) || (b.total || 0) - (a.total || 0)
         : (b.today || 0) - (a.today || 0) || (b.total || 0) - (a.total || 0);
     }).slice(0, 50);
-    var val = function (r) { return Math.round(range === 'total' ? (r.total || 0) : range === 'month' ? (r.month || 0) : (r.today || 0)); };
-    var rangeLab = range === 'total' ? '综合累计' : range === 'month' ? '本月陪伴' : '今日陪伴';
     var topVal = Math.max(1, val(sorted[0]));
-    // 「我」认身份指纹不认名字：同名不同人不会认错。服务器还没更新、行里没指纹时才退回按名字认。
     var isMine = function (r) { return (myFp && r.fp) ? r.fp === myFp : r.name === myName; };
     var isChampRow = function (r, i) {
       return range === 'today' && i === 0 && champion &&
         ((champion.fp && r.fp) ? champion.fp === r.fp : champion.name === r.name);
     };
-    var tierPill = function (r) {
-      var tierInfo = computeRankTier(Math.round(r.total || 0));
-      return '<span class="td-tier-pill" title="段位按累计陪伴时长算">' +
-        '<span class="td-tier-dot" style="background:' + TIER_COLORS[Math.min(tierInfo.level, TIER_COLORS.length - 1)] + '"></span>' +
-        esc(tierInfo.name) + '</span>';
-    };
     var gapPhrase = function (diff) { return diff < 120 ? diff + ' 分钟' : fmtDur(diff); };
     var myIdx = -1;
     sorted.forEach(function (r, i) { if (myIdx < 0 && isMine(r)) myIdx = i; });
-    // 顶部我的名次小条：榜再长也一眼找到自己，不用往下翻
-    var myStrip = '';
+    // 我的排名常驻薄条：任何情况都看得到自己在哪
+    var myStrip;
     if (myIdx >= 0) {
-      var meRow = sorted[myIdx];
-      var myGap;
-      if (sorted.length === 1) myGap = '榜上暂时只有你，等朋友来比一比';
-      else if (myIdx === 0) myGap = '你就是冠军，领先第二名 ' + gapPhrase(val(meRow) - val(sorted[1]));
+      var meRow = sorted[myIdx], myGap;
+      if (sorted.length === 1) myGap = '榜上暂时只有你，邀请朋友来比一比';
+      else if (myIdx === 0) myGap = '你就是榜首，领先第二名 ' + gapPhrase(val(meRow) - val(sorted[1]));
       else if (val(sorted[myIdx - 1]) === val(meRow)) myGap = '和上一名并列，再聊一会儿就超过去了';
       else myGap = '与上一名差 ' + gapPhrase(val(sorted[myIdx - 1]) - val(meRow));
-      myStrip = '<div class="td-my-strip">' + boardAvatar(meRow.name, '', '', 'width:38px;height:38px;font-size:16px') +
-        '<div class="td-my-strip-main"><div class="td-my-strip-rank">你 · 第 ' + (myIdx + 1) + ' 名</div>' +
-        '<div class="td-board-gaps"><span class="td-board-gap">' + esc(myGap) + '</span></div></div>' +
+      myStrip = '<div class="td-my-strip" data-td-action="pk-goto-me" role="button" title="点一下定位到我那行">' +
+        '<div class="td-my-strip-main"><div class="td-my-strip-rank">你 · 第 ' + (myIdx + 1) + ' 名<span class="td-my-strip-of"> / 共 ' + sorted.length + ' 人</span></div>' +
+        '<div class="td-my-strip-gap">' + esc(myGap) + '</div></div>' +
         '<div class="td-board-dur"><span class="td-dur-nowrap">' + fmtDur(val(meRow)) + '</span><small>' + rangeLab + '</small></div></div>';
+    } else if (sorted.length >= 50) {
+      var lastVal = val(sorted[49]);
+      myStrip = '<div class="td-my-strip"><div class="td-my-strip-main">' +
+        '<div class="td-my-strip-rank">你 · 第 50 名之后</div>' +
+        '<div class="td-my-strip-gap">' + (myVal != null
+          ? '你的' + rangeLab + ' ' + fmtDur(myVal) + '，距第 50 名还差 ' + gapPhrase(Math.max(0, lastVal - myVal))
+          : '榜单只显示前 50 名') + '</div></div>' +
+        (myVal != null ? '<div class="td-board-dur"><span class="td-dur-nowrap">' + fmtDur(myVal) + '</span><small>' + rangeLab + '</small></div>' : '') + '</div>';
+    } else {
+      myStrip = '<div class="td-my-strip"><div class="td-my-strip-main">' +
+        '<div class="td-my-strip-rank">你还没上榜</div>' +
+        '<div class="td-my-strip-gap">你的' + rangeLab + (myVal != null ? ' ' + fmtDur(myVal) : '') + '，上报一次就会出现在这里</div></div>' +
+        '<button class="td-btn td-btn-primary" data-td-action="pk-retry" style="flex:none">上报并刷新</button></div>';
     }
-    // 前三名领奖台：2-1-3 站位，冠军居中最高；人不够时虚位以待，不留丑空格
-    var crown = '<svg class="td-bpod-crown td-crown" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">' +
+    var crown = '<svg class="td-crown" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">' +
       '<path d="M3 18h18M4 16l-1-8 5 4 4-7 4 7 5-4-1 8z"/></svg>';
-    var podium = '<div class="td-bpod">' + [1, 0, 2].map(function (idx) {
-      var posCls = idx === 0 ? 'first' : idx === 1 ? 'second' : 'third';
-      var r = sorted[idx];
-      if (!r) {
-        return '<div class="td-bpod-col ' + posCls + ' td-bpod-ghost"><div class="td-bpod-card">' +
-          '<span class="td-bava" aria-hidden="true">？</span>' +
-          '<div class="td-bpod-name">虚位以待</div>' +
-          '<div class="td-bpod-meta"><span class="td-bpod-lab">等下一位客人</span></div>' +
-          '<div class="td-bpod-dur">—</div><div class="td-bpod-lab">' + rangeLab + '</div></div>' +
-          '<div class="td-bpod-base">' + (idx + 1) + '</div></div>';
-      }
-      var mine = isMine(r), champ = isChampRow(r, idx);
-      var nameCls = 'td-bpod-name' + (String(r.name).length > 7 ? ' td-bpod-name-long' : '') +
-        (String(r.name).length > 7 ? ' td-board-name-long' : '');
+    var list = sorted.map(function (r, i) {
+      var mine = isMine(r), champ = isChampRow(r, i);
+      var tierInfo = computeRankTier(Math.round(r.total || 0));
+      var diff = i > 0 ? val(sorted[i - 1]) - val(r) : 0;
+      var gap = i === 0 ? '' : (diff <= 0 ? '与上一名并列' : '差上一名 ' + gapPhrase(diff));
+      var ratio = Math.max(2, Math.min(100, Math.round(val(r) / topVal * 100)));
       var durText = fmtDur(val(r));
-      return '<div class="td-bpod-col ' + posCls + (mine ? ' me td-board-me' : '') + '">' +
-        '<div class="td-bpod-card">' + (champ ? crown : '') +
-        boardAvatar(r.name, '', '<span class="td-bpod-medal ' + medals[idx] + '">' + (idx + 1) + '</span>') +
-        '<div class="' + nameCls + '"><span class="td-board-name-txt">' + esc(r.name) + '</span></div>' +
-        '<div class="td-bpod-meta">' + tierPill(r) +
-        (champ ? '<span class="td-streak-pill">蝉联 ' + Math.max(1, Math.round(champion.streak || 1)) + ' 天</span>' : '') +
-        (mine ? '<span class="td-me-badge" style="margin-left:0">我</span>' : '') + '</div>' +
-        '<div class="td-bpod-dur' + (durText.length > 8 ? ' td-bpod-dur-long td-board-dur-long' : '') + '">' +
-        '<span class="td-dur-nowrap">' + durText + '</span></div>' +
-        '<div class="td-bpod-lab">' + rangeLab + '</div></div>' +
-        '<div class="td-bpod-base">' + (idx + 1) + '</div></div>';
-    }).join('') + '</div>';
-    // 第 4 名起列表：前三只在领奖台，不重复
-    var list = '';
-    if (sorted.length > 3) {
-      list = '<div class="td-board-list-title"><i></i>第 4 名起<i></i></div><div class="td-board-list">' +
-        sorted.slice(3).map(function (r, j) {
-          var i = j + 3;
-          var mine = isMine(r);
-          var diff = val(sorted[i - 1]) - val(r);
-          var gap = diff <= 0 ? '和上一名并列' : '与上一名差 ' + gapPhrase(diff);
-          var nameCls = 'td-board-name' + (String(r.name).length > 14 ? ' td-board-name-xlong' : String(r.name).length > 8 ? ' td-board-name-long' : '');
-          var durText = fmtDur(val(r));
-          var ratio = Math.max(0.03, Math.min(1, val(r) / topVal));
-          return '<div class="td-board-row' + (mine ? ' td-board-me' : '') + '" style="animation-delay:' + Math.min(j, 10) * 35 + 'ms">' +
-            '<span class="td-rank-num">' + (i + 1) + '</span>' +
-            boardAvatar(r.name, 'td-board-ava', '') +
-            '<div class="td-board-main"><div class="' + nameCls + '">' +
-            '<span class="td-board-name-txt">' + esc(r.name) + '</span>' +
-            (mine ? '<span class="td-me-badge">我</span>' : '') + '</div>' +
-            '<div class="td-board-meta">' + tierPill(r) + '</div>' +
-            '<div class="td-board-bar"><i class="td-board-fill" style="--td-bar-scale:' + ratio.toFixed(3) + '"></i></div></div>' +
-            '<div class="td-board-dur' + (durText.length > 8 ? ' td-board-dur-long' : '') + '"><span class="td-dur-nowrap">' + durText + '</span>' +
-            '<small>' + rangeLab + '</small></div>' +
-            '<div class="td-board-gaps"><span class="td-board-gap">' + esc(gap) + '</span></div></div>';
-        }).join('') + '</div>';
-    }
-    return myStrip + podium + list +
-      '<div class="td-board-rule td-board-foot">蝉联规则：每天结算今日榜第一名，同一个人连续夺冠天数 +1，改名不断蝉联；换人或断档重新从 1 天算。</div>';
+      return '<div class="td-board-row' + (i === 0 ? ' td-board-first' : '') + (mine ? ' td-board-me' : '') + '"' +
+        (mine ? ' id="td-board-me-row"' : '') + '>' +
+        '<span class="td-rank-num' + (i === 0 ? ' first' : '') + '">' + (i + 1) + '</span>' +
+        boardAvatar(r.name, 'td-board-ava', '') +
+        '<div class="td-board-main"><div class="td-board-name">' + (champ ? crown : '') +
+        '<span class="td-board-name-txt">' + esc(r.name) + '</span>' +
+        (mine ? '<span class="td-me-badge">我</span>' : '') + '</div>' +
+        '<div class="td-board-meta"><span class="td-tier-dot" style="background:' +
+        TIER_COLORS[Math.min(tierInfo.level, TIER_COLORS.length - 1)] + '"></span>' + esc(tierInfo.name) +
+        (champ ? ' · 蝉联 ' + Math.max(1, Math.round(champion.streak || 1)) + ' 天' : '') +
+        (gap ? ' · ' + esc(gap) : '') + '</div>' +
+        '<div class="td-board-bar"><i style="width:' + ratio + '%"></i></div></div>' +
+        '<div class="td-board-dur' + (durText.length > 8 ? ' td-board-dur-long' : '') + '">' +
+        '<span class="td-dur-nowrap">' + durText + '</span><small>' + rangeLab + '</small></div></div>';
+    }).join('');
+    var countLine = '<div class="td-board-count">' + (range === 'total' ? '综合榜' : range === 'month' ? '本月' : '今日') +
+      '共 ' + sorted.length + ' 人上榜' + (sorted.length >= 50 ? '（显示前 50 名）' : '') +
+      (sorted.length <= 3 ? ' · 只有装了酒馆日报并打开自动 PK 的人才会出现在这里，朋友装了打开开关就会上榜' : '') + '</div>';
+    return myStrip + '<div class="td-board-list">' + list + '</div>' + countLine;
   }
   function boardHeadHtml(title, sub) {
     var now = new Date();
@@ -3720,11 +3794,17 @@
       '<div class="td-board-date">' + dateText + (sub ? ' · ' + esc(sub) : '') + '</div></div></div>';
   }
   function renderPkAuto(me) {
+    var range = pkAutoState.boardRange;
+    var rangeLab = range === 'total' ? '综合累计' : range === 'month' ? '本月陪伴' : '今日陪伴';
+    var myVal = Math.round(range === 'total' ? (me.total || 0) : range === 'month' ? (me.month || 0) : (me.today || 0));
     if (!settings.pkAuto) {
       return '<div class="td-card td-board-card" id="td-pk-board-card">' + boardHeadHtml('酒馆榜单', '还没上榜') +
+        '<div class="td-my-strip"><div class="td-my-strip-main">' +
+        '<div class="td-my-strip-rank">你还没上榜</div>' +
+        '<div class="td-my-strip-gap">你的' + rangeLab + ' ' + fmtDur(myVal) + '，打开自动 PK 立刻上报就能看到排名</div></div></div>' +
         '<div class="td-board-state">' + emptyArt() +
         '<div class="td-board-state-title">打开开关，就能上榜</div>' +
-        '<p>官方榜地址已经预填好了。打开自动 PK 就能上榜，和朋友比谁在酒馆呆得久；只报昵称和时长，不报聊天内容。改名不丢排名。</p>' +
+        '<p>官方榜地址已经预填好了。只报昵称和时长，不报聊天内容。改名不丢排名。</p>' +
         '<div class="td-board-state-btns"><button class="td-btn td-btn-primary" data-td-action="pk-auto-toggle">打开自动 PK 上榜</button></div>' +
         '</div></div>';
     }
@@ -3736,7 +3816,6 @@
         '<div class="td-board-state-btns"><button class="td-btn td-btn-primary" data-td-action="pk-server-default">填回官方榜地址</button>' +
         '<button class="td-btn" data-td-action="goto-settings">去设置看看</button></div></div></div>';
     }
-    var range = pkAutoState.boardRange;
     var title = range === 'month' ? '本月酒馆榜' : range === 'total' ? '综合酒馆榜' : '今日酒馆榜';
     var sub = range === 'month' ? '这个月谁在酒馆待最久' : range === 'total' ? '累计陪伴时长总榜' : '今天谁在酒馆待最久';
     var tabs = '<div class="td-board-toolbar"><span class="td-board-seg">' +
@@ -3747,22 +3826,29 @@
       (pkAutoState.refreshing ? '刷新中' : '刷新') + '</button></div>';
     var body;
     if (pkAutoState.boardRows) {
-      body = renderPkBoardRows(pkAutoState.boardRows, range, me.name, pkAutoState.boardChampion, me.fp);
+      body = (pkAutoState.boardError
+        ? '<div class="td-board-note" id="td-pk-board-note">这次没拉到新榜，先看上次的。' +
+          '<button data-td-action="pk-retry">重试</button></div>' : '') +
+        renderPkBoardRows(pkAutoState.boardRows, range, me.name, pkAutoState.boardChampion, me.fp, me);
     } else if (pkAutoState.boardError) {
-      body = '<div class="td-board-state" id="td-pk-board-note">' + emptyArt() +
+      body = '<div class="td-my-strip"><div class="td-my-strip-main">' +
+        '<div class="td-my-strip-rank">排名暂时没拉到</div>' +
+        '<div class="td-my-strip-gap">你的' + rangeLab + ' ' + fmtDur(myVal) + '，网络好了点重试就能看到排名</div></div>' +
+        '<button class="td-btn td-btn-primary" data-td-action="pk-retry" style="flex:none">重试</button></div>' +
+        '<div class="td-board-state" id="td-pk-board-note">' + emptyArt() +
         '<div class="td-board-state-title">榜单没拉下来</div>' +
         '<p>' + esc(pkAutoState.boardError) + '。先看看网络，再点重试；还不行可以在浏览器里打开榜单看。</p>' +
         '<div class="td-board-state-btns"><button class="td-btn td-btn-primary" data-td-action="pk-retry">重试</button>' +
         '<a class="td-btn" href="' + esc(pkServerBase()) + '/" target="_blank" rel="noopener" style="text-decoration:none">在浏览器打开榜单</a></div></div>';
     } else {
-      body = '<div class="td-board-skel" aria-hidden="true"><i style="height:128px"></i><i style="height:158px"></i><i style="height:112px"></i></div>' +
-        '<div class="td-board-state" id="td-pk-board-note" style="padding-top:12px">' +
-        '<div class="td-board-state-title" style="font-size:16px">正在拉榜单…</div>' +
-        '<p>不用等扫描，看榜和扫描互不影响。</p></div>';
+      body = '<div class="td-my-strip"><div class="td-my-strip-main">' +
+        '<div class="td-my-strip-rank">正在拉你的排名…</div>' +
+        '<div class="td-my-strip-gap">你的' + rangeLab + ' ' + fmtDur(myVal) + '</div></div></div>' +
+        '<div class="td-board-skel" aria-hidden="true"><i></i><i></i><i></i></div>';
     }
     return '<div class="td-card td-board-card" id="td-pk-board-card">' + boardHeadHtml(title, sub) + tabs + body +
-      '<div class="td-board-foot">榜上只显示昵称、时长和段位，改名不丢排名。面板里看不见时，' +
-      '<a href="' + esc(pkServerBase()) + '/" target="_blank" rel="noopener">在浏览器打开榜单</a>。</div></div>';
+      '<div class="td-board-foot">只显示昵称、时长和段位，改名不丢排名 · 蝉联按天结算，改名不断 · ' +
+      '<a href="' + esc(pkServerBase()) + '/" target="_blank" rel="noopener">在浏览器打开榜单</a></div></div>';
   }
   // 总览只留紧凑入口卡，完整榜单在「榜单」页；总览不拉榜，保流畅
   function renderBoardEntry() {
@@ -3802,18 +3888,18 @@
   function renderBoardPage() {
     var pk = loadPk();
     var me = Object.assign({}, myPkData(), { name: pk.name, fp: playerFp(pk.playerId) });
-    return '<div class="td-masthead"><div class="td-masthead-kicker">TAVERN BOARD</div>' +
-      '<div class="td-masthead-title">酒馆榜单</div>' +
-      '<div class="td-masthead-sub">人和人的榜，和朋友比谁在酒馆呆得久。「角色」页看的是你陪了哪张卡，别弄混。榜单认人不认名字：改名不丢排名，大小写也不会变新人；换手机或清掉浏览器数据会当新人，因为认你的记号没了。</div>' +
-      '<div class="td-masthead-rule"><i></i><b></b><i></i></div></div>' +
+    return '<div class="td-masthead"><div class="td-masthead-title">酒馆榜单</div>' +
+      '<div class="td-masthead-sub">和朋友比谁在酒馆待得久。改名不丢排名。</div></div>' +
       renderPkAuto(me) +
+      '<div class="td-invite-row"><span>榜上人少？邀请朋友一起上榜</span>' +
+      '<button class="td-btn" data-td-action="pk-copy-invite" style="flex:none">复制邀请</button></div>' +
       '<details class="td-fold-card"><summary>我的上榜设置 · 昵称「' + esc(pk.name) + '」</summary>' +
       '<div class="td-card-lab" style="margin-top:6px">上榜昵称</div>' +
       '<div style="display:flex;gap:8px;margin-top:10px;align-items:center"><input id="td-pk-name" class="td-pk-input" maxlength="24" value="' + esc(pk.name) + '" placeholder="上榜昵称，自己起一个">' +
       '<button class="td-btn" style="flex:none" data-td-action="pk-name" data-td-value="board">保存昵称</button></div>' +
       '<p class="td-sub" style="margin-top:6px">最多 20 个字。改名只是换显示的名字，排名和蝉联都还是你的，旧名字那行会自动清掉。</p>' +
       '<details class="td-pk-details"><summary>以前用过别的名字，榜上还有旧的那行？</summary>' +
-      '<p class="td-sub">把旧名字填进来（比如以前的默认名），点清理，榜上那行旧的就会删掉，只留你现在这一行。</p>' +
+      '<p class="td-sub">把旧名字填进来（比如以前的默认名），点清理，榜上那行旧的就会删掉，只留你现在这一行。清完人数变少是正常的，那本来就是你自己的重复行。</p>' +
       '<div style="display:flex;gap:8px;margin-top:8px;align-items:center"><input id="td-pk-alias" class="td-pk-input" maxlength="24" placeholder="以前用过的旧名字">' +
       '<button class="td-btn" style="flex:none" data-td-action="pk-alias-add">清理旧行</button></div>' +
       (pk.aliases && pk.aliases.length
@@ -3822,12 +3908,15 @@
       renderPk();
   }
   function loadPkBoardUi() {
-    // 榜单只在打开「榜单」页时拉取，不加后台定时器/巡逻，保流畅
+    // 榜单只在打开「榜单」页时拉取；先显示缓存，上报和拉榜合并成一轮，不重复整页重渲染
     if (ui.page !== 'board' || !settings.pkAuto || !pkServerBase() || pkAutoState.boardLoading) return;
-    fetchPkBoard(pkAutoState.boardRange)
-      .then(function () { if (ui.open && ui.page === 'board') renderBody(); });
+    var range = pkAutoState.boardRange;
+    var hadCache = !!pkAutoState.boardCache[range];
+    var fresh = hadCache && Date.now() - (pkAutoState.boardFetchedAt[range] || 0) < PK_BOARD_CACHE;
     reportPkAuto().then(function (did) {
-      if (did) return fetchPkBoard(pkAutoState.boardRange, { force: true })
+      if (!ui.open || ui.page !== 'board') return;
+      if (!did && fresh) return; // 缓存还新且没新上报，不重复拉
+      return fetchPkBoard(range, { force: !!did })
         .then(function () { if (ui.open && ui.page === 'board') renderBody(); });
     });
   }
@@ -3863,12 +3952,11 @@
     ['#f0d48a', '#b8860b'], ['#c98a5e', '#7a4a2b']
   ];
   function orbHtml(st) {
-    var lv = Math.max(0, Math.min(ORB_COLORS.length - 1, st.rankTier.level || 0));
+    var lv = Math.round(Math.max(0, Math.min(RANK_TIERS.length - 1, st.rankTier.level || 0)) / (RANK_TIERS.length - 1) * (ORB_COLORS.length - 1));
     var c = ORB_COLORS[lv];
     return '<div class="td-orb-wrap"><div class="td-orb" role="img" aria-label="段位 ' + esc(st.rankTier.name) +
       '" style="--td-orb-a:' + c[0] + ';--td-orb-b:' + c[1] + '">' +
-      '<div class="td-orb-txt"><div class="td-orb-tier">' + esc(st.rankTier.name) + '</div>' +
-      '<div class="td-orb-sub">累计 ' + fmtDur(st.allMinutes) + (st.pendingLines ? '（含估算）' : '') + '</div></div></div>' +
+      '<div class="td-orb-txt"><div class="td-orb-tier">' + esc(st.rankTier.name) + '</div></div></div>' +
       '<div class="td-orb-cap">酒馆段位</div></div>';
   }
   function titleCardHtml(st) {
@@ -4103,10 +4191,10 @@
       var nodes = '';
       for (var k = 0; k < 6; k++) {
         var frac = k / 5;
-        nodes += '<span class="td-node" style="left:' + (frac * 100) + '%;animation-delay:' + (60 + k * 40) + 'ms;background:' +
+        nodes += '<span class="td-node" style="left:' + (frac * 100) + '%;background:' +
           (frac <= ln.progress ? tag[1] : 'var(--td-track)') + '"></span>';
       }
-      return '<div class="td-line-card" style="animation-delay:' + Math.min(li, 8) * 40 + 'ms"><div class="td-line-top">' +
+      return '<div class="td-line-card"><div class="td-line-top">' +
         avatarImg(ln.avatar, ln.charName, 'td-line-ava', 'td-line-fb') +
         '<span class="td-line-name">' + esc(ln.charName) + '</span>' +
         '<span class="td-line-sub">' + esc(ln.name) + '</span>' +
@@ -4195,7 +4283,7 @@
     var max = Math.max.apply(null, st.buckets.concat([1]));
     var bars = st.buckets.map(function (v, h) {
       var cls = (h === st.peakStart || h === (st.peakStart + 1) % 24) && v > 0 ? 'peak' : (v / max >= 0.45 ? 'mid' : '');
-      return '<div class="td-bar ' + cls + '" style="height:' + Math.max(3, Math.round(v / max * 100)) + '%;animation-delay:' + (h * 12) + 'ms" title="' + h + '点"></div>';
+      return '<div class="td-bar ' + cls + '" style="height:' + Math.max(3, Math.round(v / max * 100)) + '%" title="' + h + '点"></div>';
     }).join('');
     var peakPct = st.totalMinutes ? Math.round(st.peakMinutes / st.totalMinutes * 100) : 0;
     var segColors = ['var(--td-accent)', 'var(--td-accent2)', 'var(--td-gold)'];
@@ -4237,7 +4325,7 @@
       var size = 15 + Math.round(((k.score || k.count) / (st.keywords[0].score || maxKw)) * 17);
       var ctx = (k.days > 1 ? k.days + '天' : '') + (k.ctx ? '「' + k.ctx + '」' : (k.topCard ? '· ' + k.topCard : ''));
       return '<span title="' + esc((k.ctx || '') + (k.topCard ? ' 最常出现在 ' + k.topCard : '') + (k.days ? ' · 出现 ' + k.days + ' 天' : '')) +
-        '" style="font-size:' + size + 'px;color:' + kwColors[i % kwColors.length] + ';animation-delay:' + (i * 45) + 'ms">' + esc(k.word) +
+        '" style="font-size:' + size + 'px;color:' + kwColors[i % kwColors.length] + '">' + esc(k.word) +
         (ctx ? '<small class="td-kw-ctx">' + esc(ctx) + '</small>' : '') + '</span>';
     }).join('');
     var genreColors = ['var(--td-accent2)', 'var(--td-accent)', 'var(--td-accent3)', 'var(--td-gold)', 'var(--td-quote)', 'var(--td-bar)', 'var(--td-sub)', 'var(--td-track)'];
@@ -4261,32 +4349,20 @@
     var L = rankPeriodLabel();
     var maxMin = st.ranking.length ? st.ranking[0].minutes : 1;
     var rows = st.ranking.slice(0, 8).map(function (c, i) {
-      return '<div class="td-rank" style="animation-delay:' + Math.min(i, 10) * 35 + 'ms"><span class="td-rank-no' + (i === 0 ? ' first' : '') + '">' + (i + 1) + '</span>' +
+      return '<div class="td-rank"><span class="td-rank-no' + (i === 0 ? ' first' : '') + '">' + (i + 1) + '</span>' +
         avatarImg(c.avatar, c.name, 'td-line-ava', 'td-line-fb') +
         '<div class="td-rank-main"><div class="td-rank-top"><span class="td-rank-name">' + esc(c.name) + '</span>' +
         '<span class="td-rank-note">' + fmtDur(c.minutes) + ' · ' + c.floors + ' 楼</span></div>' +
         '<div class="td-rank-track"><div class="td-rank-fill' + (i === 0 ? ' first' : '') + '" style="background:' +
         ['var(--td-accent2)','var(--td-accent)','var(--td-accent3)','var(--td-gold)'][i % 4] +
-        ';animation-delay:' + (i * 40) + 'ms;width:' +
+        ';width:' +
         Math.max(4, Math.round(c.minutes / maxMin * 100)) + '%"></div></div></div></div>';
     }).join('');
-    var podium = '';
-    if (st.ranking.length >= 3) {
-      var podOrder = [1, 0, 2];
-      podium = '<div class="td-podium">' + podOrder.map(function (idx) {
-        var c = st.ranking[idx];
-        return '<div class="td-podium-col' + (idx === 0 ? ' first' : '') + '">' +
-          '<span class="td-podium-medal ' + ['td-medal-gold', 'td-medal-silver', 'td-medal-bronze'][idx] + '">' + (idx + 1) + '</span>' +
-          avatarImg(c.avatar, c.name, 'td-podium-ava', 'td-podium-fb') +
-          '<div class="td-podium-name">' + esc(c.name) + '</div>' +
-          '<div class="td-podium-dur">' + fmtDur(c.minutes) + '</div><div class="td-podium-floors">' + c.floors + ' 楼</div></div>';
-      }).join('') + '</div>';
-    }
     return '<div class="td-masthead"><div class="td-masthead-kicker">CHARACTERS</div>' +
       '<div class="td-masthead-title">' + L + '角色排行</div>' +
       '<div class="td-masthead-sub">' + L + '最常陪你的人，按陪伴时长排。下面的周期只管这一页；关键词和题材在「回顾」页。</div>' +
       '<div class="td-masthead-rule"><i></i><b></b><i></i></div></div>' +
-      rankSegHtml() + podium +
+      rankSegHtml() +
       (scanState.running
         ? '<p class="td-sub" id="td-rank-scanning" style="margin-top:10px">扫描中，数据还不全，排行先按已扫到的算，扫完会自动更新。</p>'
         : '') +
@@ -4432,6 +4508,7 @@
     return true;
   }
   function startCountUp() {
+    return; // v0.2.10 流畅优先：大数字直接显示终值，不再逐帧 innerHTML 数字滚动
     var el = doc.getElementById('td-big-dur');
     if (!el || !motionAllowed()) return;
     var target = Number(el.getAttribute('data-minutes')) || 0;
@@ -4514,7 +4591,15 @@
             '<button class="td-btn" data-td-action="goto-settings">去设置</button></div>';
         }
       }
-      body.innerHTML = scanProgressHtml() + '<div class="td-page-anim">' + html + '</div>';
+      var fullHtml = scanProgressHtml() + '<div class="td-page-anim">' + html + '</div>';
+      // 内容没变不重写 DOM（图片不重解码、滚动不抖）；正在输入时后台重渲染不抢焦点/清输入
+      var ae = doc.activeElement;
+      var typing = ae && body.contains(ae) && (ae.tagName === 'INPUT' || ae.tagName === 'TEXTAREA');
+      if (fullHtml === body._lastHtml) { syncNav(); return; }
+      if (typing && !ui._forceRender) { syncNav(); return; }
+      ui._forceRender = false;
+      body._lastHtml = fullHtml;
+      body.innerHTML = fullHtml;
       startCountUp();
       if (ui.page === 'board' && settings.pkAuto && pkServerBase() &&
           pkAutoState.boardRows === null && !pkAutoState.boardError && !pkAutoState.boardLoading) {
@@ -4714,6 +4799,7 @@
     renderBody(); // 先显示缓存数据，后台增量更新
   }
   function onPanelClick(e) {
+    ui._forceRender = true; // 用户操作引起的重渲染不受输入保护拦截
     var t = e.target;
     var reviewRangeBtn = t.closest ? t.closest('[data-td-review-range]') : null;
     if (reviewRangeBtn) { ui.reviewRange = reviewRangeBtn.getAttribute('data-td-review-range'); renderBody(); maybeBackfillPending(); return; }
@@ -4835,20 +4921,47 @@
         saveSettings(); resetPkAutoThrottle();
         renderBody(); toast(settings.pkServer ? '服务器地址已保存' : '已清空，未启用自动榜');
         loadPkBoardUi();
+      } else if (action === 'pk-copy-invite') {
+        var inviteText = '我装了个酒馆日报，能看每天在酒馆待多久、和哪张卡聊最多，还有排行榜比谁待得久。' +
+          '在酒馆扩展里填这个地址安装：https://github.com/1066952783-coder/SillyTavern-Tavern-Daily' +
+          '，装好打开酒馆日报，在榜单页打开自动 PK 就能上榜和我比了。';
+        var doneInvite = function () { toast('邀请话术已复制，发给朋友吧'); };
+        if (hostWin.navigator && hostWin.navigator.clipboard && hostWin.navigator.clipboard.writeText) {
+          hostWin.navigator.clipboard.writeText(inviteText).then(doneInvite, function () {
+            toast('自动复制没成功，手动把仓库地址发给朋友也行');
+          });
+        } else { toast('这个环境复制不了，手动把仓库地址发给朋友也行'); }
+      } else if (action === 'pk-goto-me') {
+        var meRowEl = doc.getElementById('td-board-me-row');
+        var modalEl = doc.getElementById('td-modal');
+        if (meRowEl && modalEl) {
+          modalEl.scrollTop = Math.max(0, meRowEl.offsetTop - 90);
+        }
       } else if (action === 'pk-board') {
         var bv = btn.getAttribute('data-td-value'); pkAutoState.boardRange = bv === 'total' || bv === 'month' ? bv : 'today';
-        pkAutoState.boardRows = null; renderBody(); loadPkBoardUi();
+        // 切榜先显该榜缓存（没有才显拉取中），不先清空闪一下
+        pkAutoState.boardRows = pkAutoState.boardCache[pkAutoState.boardRange] || null;
+        pkAutoState.boardChampion = pkAutoState.boardChampionCache[pkAutoState.boardRange] || null;
+        pkAutoState.boardError = '';
+        renderBody(); loadPkBoardUi();
       } else if (action === 'pk-retry') {
-        pkAutoState.boardError = ''; pkAutoState.boardRows = null;
-        pkAutoState.boardCache = {}; pkAutoState.boardFetchedAt = {};
+        pkAutoState.boardError = '';
+        pkAutoState.boardCache = {}; pkAutoState.boardFetchedAt = {}; pkAutoState.boardChampionCache = {};
+        resetPkAutoThrottle();
         renderBody(); loadPkBoardUi();
       } else if (action === 'pk-refresh') {
         if (Date.now() - pkAutoState.lastManualRefresh < PK_MANUAL_REFRESH_GAP) { toast('刚刷新过，10 秒后再试'); }
         else {
           pkAutoState.lastManualRefresh = Date.now();
-          pkAutoState.refreshing = true; renderBody();
-          fetchPkBoard(pkAutoState.boardRange, { force: true })
-            .then(function () { pkAutoState.refreshing = false; if (ui.open && ui.page === 'board') renderBody(); });
+          pkAutoState.refreshing = true;
+          var ico = btn.querySelector('.td-refresh-ico'); if (ico) ico.classList.add('spin');
+          // 刷新不整页重渲染，先上报再拉榜，一轮完成再更新
+          reportPkAuto().then(function () {
+            return fetchPkBoard(pkAutoState.boardRange, { force: true });
+          }).then(function () {
+            pkAutoState.refreshing = false;
+            if (ui.open && ui.page === 'board') renderBody();
+          });
         }
       } else if (action === 'memory-random') {
         ui.memorySeenKeys = ui.memorySeenKeys || [];
