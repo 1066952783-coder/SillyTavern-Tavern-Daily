@@ -1,7 +1,7 @@
 /* 酒馆日报加载头：优先用「单独更新」缓存下来的更新版本，
  * 缓存比本体旧就丢弃；本体代码在下面，缓存版更新时本体会自停让位。 */
 (function () {
-  var EMBEDDED = '0.2.7';
+  var EMBEDDED = '0.2.8';
   function verCmp(a, b) {
     var x = String(a).split('.').map(Number), y = String(b).split('.').map(Number);
     for (var i = 0; i < 3; i++) { if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) - (y[i] || 0); }
@@ -25,7 +25,7 @@
   } catch (e) {}
 })();
 
-/* 酒馆日报 v0.2.7
+/* 酒馆日报 v0.2.8
  * 像年度总结一样看自己在酒馆的日子：几点在聊、和哪张卡聊、聊了多久、
  * 推进了几条剧情线、关键词、题材占比、称号。
  * 日/周/月/年四档，八套美化主题。
@@ -35,14 +35,14 @@
  */
 (function () {
   'use strict';
-  var VERSION = '0.2.7';
+  var VERSION = '0.2.8';
   var DEFAULT_PK_SERVER = 'https://tavern-pk.mary123456abcat.workers.dev'; // 官方榜（公开地址）
   var SUMMARY_SCHEMA = 4; // 摘要结构版本：升级不触发全量补扫，缺字段用默认值
   var SCAN_FETCH_LIMIT = 300; // 首次/补扫单次最多拉全文条数，防 1643 条线卡死
   var SCAN_RECENT_DAYS = 90; // 常规扫描只拉近 90 天有活动的线全文
   var BACKFILL_BATCH = 150; // 待补线后台每批上限，空闲分批补完不卡
   var BACKFILL_FAIL_MAX = 2; // 同一条线连续读失败这么多次就先跳过，不堵后面的线
-  var CHANGELOG = 'v0.2.7：修复排行领奖台文字溢出，时长与楼层分两行；设置页加扫描日志，跳过原因写清。';
+  var CHANGELOG = 'v0.2.8：排行榜认人不认名字，改名不丢排名、大小写不再变新人，旧名字行会自动清掉；榜单单独成页（总览只留入口），角色排行改叫「角色」；段位换新名并加 2000 小时档，称号按这段时间怎么聊给、带理由；扫描没数清时不再显示 0/0 像卡死。';
   var REPO = '1066952783-coder/SillyTavern-Tavern-Daily';
   var SETTINGS_KEY = 'tavern_daily_settings_v1';
   var CACHE_KEY = 'tavern_daily_cache_v2';
@@ -938,7 +938,10 @@
       }
       precomputeStatsSoon();
       if (onProgress) onProgress(scanState);
-      try { if (ui.open) loadPkBoardUi(); } catch (e) {}
+      try {
+        if (ui.open && ui.page === 'board') loadPkBoardUi();
+        else if (settings.pkAuto && pkServerBase()) reportPkAuto(); // 只上报不拉榜，节流在 reportPkAuto 里
+      } catch (e) {}
       if (scanState.stop) backfillPaused = true; // 用户主动停了就不自动续，下次打开再补
       if (!backfillPaused && Object.keys(cache.pending).length) {
         backfillQueued = false;
@@ -1778,9 +1781,11 @@
       '<p><b>最喜欢的模型</b>：模型名来自消息记录里存的生成信息，只归一成大概型号（如 Gemini 3、Claude Sonnet），站子/渠道名去掉。老聊天和导入记录可能没存模型信息，会单独标注未知占比。</p>' +
       '<p><b>关键词</b>：词频 × 稀有度 × 搭配度。你说的话权重是 AI 的三倍；外貌衣服颜色房间星期这类每张卡都写的描写词停用降权，心动吃醋告白和好这类剧情情绪词加权；角色名、虚词、思考块和系统注入都去掉。每个词带出处语境，点开排行能看到它在哪句话里。</p>' +
       '<p><b>剧情线</b>：一个聊天文件就是一条线。分支复制的旧消息会去重，不会把时长和楼数算两遍。</p>' +
-      '<p><b>称号</b>：按规则给的，比如深夜聊得多是「深夜守馆人」，大半时间给同一张卡是「长情陪伴者」，新开线多是「开线狂魔」。</p>' +
-      '<p><b>段位</b>：只看全部年份累计陪伴时长。初访客（刚进门）、座上客 1 小时、知音客 10 小时、雅间上宾 50 小时、镇店之光 150 小时、酒馆家人 400 小时、酒馆传奇 1000 小时。排行榜每行段位都按这个累计算。</p>' +
-      '<p><b>PK</b>：PK 码就是把昵称、今日/本周/累计时长、段位编码成一小段文本，朋友粘贴导入在本地对比，纯本地零服务器。自动排行榜地址已预填官方榜，开关默认关、自己打开才上榜，上报只有昵称和时长；想自己开榜可在设置里换地址。</p>' +
+      '<p><b>称号和段位是两回事</b>：段位看累计陪了多久，是长期身份；称号看这段时间（日/周/月/年）怎么聊，会跟着习惯变，称号卡上写了为什么是这个称号。</p>' +
+      '<p><b>称号</b>：按顺序判定，命中第一个就停：深夜 23 点到凌晨 2 点占三成半以上是「打烊前不走的人」，早上占三成是「清晨第一杯茶」，大半时间给同一张卡是「只认一张桌子的人」，新开线多是「新桌子开个不停」，分支线多是「回头续旧章的人」，一段连聊 3 小时以上是「一坐就是一下午」，周末占六成是「周末才露面的熟客」，陪的角色多又不偏科是「挨桌打招呼的人」，连来 7 天是「天天来报到的熟脸」，下午占三成半是「下午茶时段的常客」，你说的话占比高是「自己讲故事的人」，新认识的卡多是「新朋友认识个不停」。聊得太少就给入门称号，不硬凑。</p>' +
+      '<p><b>段位</b>：只看全部年份累计陪伴时长。推门客（刚进门）、吧台熟脸 1 小时、靠窗常客 10 小时、雅间留座 50 小时、掌柜的贵客 150 小时、后院自己人 400 小时、酒馆活招牌 1000 小时、半个掌柜 2000 小时。排行榜每行段位都按这个累计算。</p>' +
+      '<p><b>PK 和榜单</b>：榜单在「榜单」页（人和人比），「角色」页看你陪了哪张卡。榜单认人不认名字：本机存一个随机匿名记号，昵称只是显示名，改名不丢排名、大小写不变新人，旧名字那行会自动清掉；换设备或清掉浏览器数据记号没了，会当新人。以前用过别的名字、榜上还有旧行，去榜单页填旧名字清理。上报只有匿名记号、昵称、曾用名、时长和段位，永不显示任何人的最长陪伴对象。PK 码是把昵称和时长编码成一小段文本，朋友粘贴导入在本地对比，纯本地零服务器；朋友改名发新码，导入会更新他原来那行。</p>' +
+      '<p><b>榜单额度</b>：2 分钟同步一次，今日时长变化不到 2 分钟不报；榜单缓存 30 秒，手动刷新间隔 10 秒。免费额度每天 1000 次写入，约 20 人够用，超了当天暂停更新、不收费，次日恢复。榜单只在打开榜单页时拉取。</p>' +
       '<p>全部数据只存在你自己的浏览器里，不上传。</p>' +
       '</div></details>';
   }
@@ -2240,6 +2245,21 @@
     var newCards = Object.keys(firstByChar).filter(function (k) {
       return firstByChar[k] >= bounds.start && firstByChar[k] <= bounds.end;
     }).length;
+    // 称号用的行为数据：活跃天数、周末占比、最长一段
+    var activeDaySet = {}, weekendMin = 0, sessionMinTotal = 0, longestSessionMin = 0;
+    sessions.forEach(function (x) {
+      activeDaySet[dateKey(x.start)] = 1;
+      sessionMinTotal += x.minutes;
+      if (x.minutes > longestSessionMin) longestSessionMin = x.minutes;
+      var dow = new Date(x.start).getDay();
+      if (dow === 0 || dow === 6) weekendMin += x.minutes;
+    });
+    var titleStats = {
+      activeDays: Object.keys(activeDaySet).length,
+      weekendRatio: sessionMinTotal ? weekendMin / sessionMinTotal : 0,
+      longestSessionMin: Math.round(longestSessionMin),
+      sessionCount: sessions.length
+    };
 
     // 重roll / 等待（跟消息一起去重，分支复制不重复算）
     var reroll = inRange.reduce(function (a, m) { return a + (m.reroll || 0); }, 0);
@@ -2341,7 +2361,7 @@
       bigGenres: bigGenres, gachaMatched: gachaMatched, gachaTotal: ranking.length,
       sleep: computeSleep(sleepActs, range, bounds, now),
       models: computeModels(inRange, range),
-      streak: streak, newCards: newCards, reroll: reroll,
+      streak: streak, newCards: newCards, reroll: reroll, titleStats: titleStats,
       genWaitMin: Math.round(genWaitMs / 60000),
       onlineMin: Math.round(onlineSec / 60), onlineKnown: onlineKnown,
       firstMsgTs: firstMsgTs, lastMsgTs: lastMsgTs,
@@ -2350,21 +2370,67 @@
       estimatedLines: estimatedLines
     };
   }
-  function pickTitle(st) {
-    var nightMin = st.buckets[23] + st.buckets[0] + st.buckets[1];
-    var nightRatio = st.totalMinutes ? nightMin / st.totalMinutes : 0;
-    var topGenre = st.genres.length ? st.genres[0].name : '';
-    if (st.lineCounts.branch >= 2) return '雨夜重逢专业户';
-    if (st.lineCounts.new >= 3) return '开线狂魔';
-    if (nightRatio >= 0.3 && /甜|宠|恋/.test(topGenre)) return '深夜心动收藏家';
-    if (nightRatio >= 0.35) return '深夜守馆人';
-    if (st.ranking.length && st.totalMinutes && st.ranking[0].minutes / st.totalMinutes >= 0.6) return '长情陪伴者';
-    if (st.ranking.length >= 6) return '雨露均沾收藏家';
-    if (st.totalMinutes >= 360) return '酒馆钉子户';
-    if (st.streak >= 7) return '天天报到选手';
-    if (st.newCards >= 3) return '新朋友收集者';
-    return '今日心动记录员';
+  // 称号 = 这段时间（日/周/月/年）怎么聊的行为标签；段位 = 累计陪伴的长期身份。
+  // 判定按下面顺序，命中第一个就停，不自相矛盾；数据太少给入门称号不硬凑。
+  function pickTitleInfo(st) {
+    var total = st.totalMinutes || 0;
+    var ts = st.titleStats || {};
+    var pct = function (r) { return Math.round(r * 100) + '%'; };
+    if (!st.floors || total < 15) {
+      return { name: st.floors ? '先坐下看看的人' : '刚推门的新客',
+        reason: st.floors ? '这段时间聊得还不多，先坐下慢慢看，称号会跟着你的习惯变。'
+          : '这段时间还没开聊，推门进来坐一会儿就有称号了。' };
+    }
+    var nightMin = st.buckets[23] + st.buckets[0] + st.buckets[1] + st.buckets[2];
+    var nightRatio = total ? nightMin / total : 0;
+    if (nightRatio >= 0.35 && nightMin >= 60) {
+      return { name: '打烊前不走的人', reason: '深夜 23 点到凌晨 2 点占了这段时间的 ' + pct(nightRatio) + '，越夜越精神。' };
+    }
+    var morningMin = st.buckets[5] + st.buckets[6] + st.buckets[7] + st.buckets[8];
+    var morningRatio = total ? morningMin / total : 0;
+    if (morningRatio >= 0.3 && morningMin >= 45) {
+      return { name: '清晨第一杯茶', reason: '早上 5 点到 9 点占了这段时间的 ' + pct(morningRatio) + '，酒馆刚开门你就到了。' };
+    }
+    var top = st.ranking && st.ranking[0];
+    var topShare = top && total ? top.minutes / total : 0;
+    if (top && topShare >= 0.65 && total >= 90) {
+      return { name: '只认一张桌子的人', reason: '这段时间 ' + pct(topShare) + ' 都陪着「' + top.name + '」，专情得很。' };
+    }
+    var newLineNeed = st.range === 'day' ? 2 : st.range === 'week' ? 3 : st.range === 'month' ? 4 : 6;
+    if ((st.lineCounts.new || 0) >= newLineNeed) {
+      return { name: '新桌子开个不停', reason: '这段时间新开了 ' + st.lineCounts.new + ' 条线，新故事一个接一个。' };
+    }
+    if ((st.lineCounts.branch || 0) >= 2) {
+      return { name: '回头续旧章的人', reason: '这段时间有 ' + st.lineCounts.branch + ' 条分支线，旧故事舍不得放下，换个走法再来一遍。' };
+    }
+    if ((ts.longestSessionMin || 0) >= 180) {
+      return { name: '一坐就是一下午', reason: '最长一段连着聊了 ' + fmtDur(ts.longestSessionMin) + '，坐下就不起身。' };
+    }
+    if (st.range !== 'day' && (ts.weekendRatio || 0) >= 0.6 && (ts.activeDays || 0) >= 2 && total >= 120) {
+      return { name: '周末才露面的熟客', reason: '这段时间 ' + pct(ts.weekendRatio) + ' 的陪伴都在周末，平时不见人，周末准时到。' };
+    }
+    if (st.ranking.length >= 6 && topShare < 0.35 && total >= 120) {
+      return { name: '挨桌打招呼的人', reason: '这段时间陪了 ' + st.ranking.length + ' 位角色，谁都不落下。' };
+    }
+    if ((st.streak || 0) >= 7) {
+      return { name: '天天来报到的熟脸', reason: '已经连续来酒馆 ' + st.streak + ' 天了，掌柜的都认得你。' };
+    }
+    var aftMin = st.buckets[14] + st.buckets[15] + st.buckets[16] + st.buckets[17];
+    var aftRatio = total ? aftMin / total : 0;
+    if (aftRatio >= 0.35 && aftMin >= 60) {
+      return { name: '下午茶时段的常客', reason: '下午 2 点到 6 点占了这段时间的 ' + pct(aftRatio) + '，这个点来最顺手。' };
+    }
+    var wordTotal = (st.userWords || 0) + (st.charWords || 0);
+    if (wordTotal && st.userWords / wordTotal >= 0.45 && st.floors >= 50) {
+      return { name: '自己讲故事的人', reason: '这段时间你说的话占了 ' + pct(st.userWords / wordTotal) + '，不是来听故事的，是来讲故事的。' };
+    }
+    var newCardNeed = st.range === 'day' ? 2 : 3;
+    if ((st.newCards || 0) >= newCardNeed) {
+      return { name: '新朋友认识个不停', reason: '这段时间新认识了 ' + st.newCards + ' 张卡，酒馆里又多了几个熟人。' };
+    }
+    return { name: '慢慢聊的客人', reason: '这段时间没有特别偏科的时段和对象，就是稳稳地陪着，慢慢聊。' };
   }
+  function pickTitle(st) { return pickTitleInfo(st).name; }
   function summarySentence(st) {
     if (!st.floors) return '这段时间还没有聊天记录，去抽一张卡开聊吧。';
     var top = st.ranking[0];
@@ -2398,8 +2464,8 @@
       '.td-range{display:flex;gap:2px;margin:10px 20px 0;padding:3px;background:var(--td-seg-bg);border-radius:12px;height:36px}',
       '.td-range button{flex:1;padding:0;border-radius:9px;border:none;background:transparent;color:var(--td-sub);font-size:14px;cursor:pointer;font-family:inherit}',
       '.td-range button.on{color:var(--td-ink);font-weight:600}',
-      '.td-nav{display:flex;gap:4px;padding:10px 20px 0;border-bottom:1px solid var(--td-line)}',
-      '.td-nav button{flex:1;padding:11px 0;background:none;border:none;border-bottom:2px solid transparent;color:var(--td-sub);font-size:14px;cursor:pointer;font-family:inherit}',
+      '.td-nav{display:flex;gap:2px;padding:10px 14px 0;border-bottom:1px solid var(--td-line)}',
+      '.td-nav button{flex:1;min-width:0;padding:11px 0;background:none;border:none;border-bottom:2px solid transparent;color:var(--td-sub);font-size:13.5px;white-space:nowrap;cursor:pointer;font-family:inherit}',
       '.td-nav button.on{color:var(--td-ink);border-bottom-color:var(--td-accent);font-weight:600}',
       '.td-date{color:var(--td-sub);font-size:13px;margin-top:14px}',
       '.td-h1{font-family:var(--td-font-title);font-size:24px;font-weight:700;margin:2px 0 0;line-height:1.3;letter-spacing:.01em}',
@@ -2504,7 +2570,7 @@
       '.td-range button{position:relative;z-index:1}',
       '.td-range button.on{background:transparent;border-color:transparent}',
       '.td-nav{position:relative}',
-      '.td-nav-ind{position:absolute;bottom:-1px;left:20px;height:2px;background:var(--td-accent);transition:transform .32s cubic-bezier(.34,1.3,.64,1);pointer-events:none}',
+      '.td-nav-ind{position:absolute;bottom:-1px;left:14px;height:2px;background:var(--td-accent);transition:transform .32s cubic-bezier(.34,1.3,.64,1);pointer-events:none}',
       '.td-nav button{border-bottom:none}',
       '.td-nav button.on{border-bottom:none}',
       '@keyframes tdFadeRise{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:translateY(0)}}',
@@ -2633,6 +2699,17 @@
       '.td-board-gaps{grid-area:gap;display:block;min-width:0}',
       '.td-board-gap{display:block;font-size:12px;color:var(--td-accent);font-weight:600;line-height:1.55;white-space:normal;margin-top:2px}',
       '.td-board-rule{font-size:11.5px;color:var(--td-sub);line-height:1.55;padding:9px 2px 2px;border-top:1px solid var(--td-line);margin-top:2px}',
+      '.td-dur-nowrap{white-space:nowrap}',
+      '.td-board-dur-long{font-size:13.5px}',
+      '.td-board-entry{display:flex;align-items:center;gap:12px}',
+      '.td-board-entry-main{flex:1;min-width:0}',
+      '.td-board-entry-rank{font-family:var(--td-font-title);font-size:20px;font-weight:700;white-space:nowrap}',
+      '.td-concept{font-size:12.5px;color:var(--td-sub);margin-top:6px;line-height:1.6}',
+      '.td-titlecard .td-concept{color:rgba(255,255,255,.88)}',
+      '@keyframes tdScanSlide{0%{transform:translateX(-110%)}100%{transform:translateX(320%)}}',
+      '.td-scan-indeterminate{overflow:hidden;position:relative}',
+      '.td-scan-indeterminate .td-progress-fill{width:32%!important;animation:tdScanSlide 1.1s ease-in-out infinite}',
+      '@media (prefers-reduced-motion:reduce){.td-scan-indeterminate .td-progress-fill{animation:none}}',
       '#td-modal[data-td-theme="bluetears"] .td-board-wrap{border-top:2px solid #2e7bab}',
       '.td-line-card,.td-rank,.td-board-row,.td-sleep-row,.td-model-row{contain:layout style}',
       '.td-mem-grid{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin:12px 0}',
@@ -2704,7 +2781,7 @@
       '.td-orb:before{content:"";position:absolute;inset:-22%;background:radial-gradient(circle at 30% 70%,rgba(255,255,255,.5),transparent 42%),radial-gradient(circle at 74% 26%,rgba(255,255,255,.34),transparent 40%);border-radius:50%}',
       '.td-orb-txt{position:relative;z-index:1;text-align:center;padding:0 10px;text-shadow:0 1px 6px rgba(0,0,0,.22)}',
       '.td-orb-tier{font-family:var(--td-font-title);font-size:16px;font-weight:700;line-height:1.35;letter-spacing:.02em}',
-      '.td-orb-sub{font-size:11px;opacity:.92;margin-top:2px}',
+      '.td-orb-sub{font-size:10.5px;opacity:.92;margin-top:2px;white-space:nowrap}',
       '.td-orb-cap{font-size:12px;color:var(--td-sub);margin-top:9px}',
       '@keyframes tdOrbBreath{0%,100%{transform:scale(1)}50%{transform:scale(1.045)}}',
       '@keyframes tdOrbSwirl{to{transform:rotate(360deg)}}',
@@ -2795,7 +2872,7 @@
       '.td-podium-ava{width:56px;height:56px;border-radius:50%;object-fit:cover;object-position:50% 18%;border:2px solid var(--td-gold);display:block;margin:4px auto 0}',
       '.td-podium-fb{display:none;width:56px;height:56px;border-radius:50%;background:var(--td-chip);align-items:center;justify-content:center;font-size:22px;font-weight:700;margin:4px auto 0}',
       '.td-podium-name{font-weight:700;font-size:15px;margin-top:7px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}',
-      '.td-podium-dur{color:var(--td-sub);font-size:12px;line-height:1.45;margin-top:3px;white-space:normal;word-break:keep-all;overflow-wrap:break-word}',
+      '.td-podium-dur{color:var(--td-sub);font-size:11.5px;line-height:1.45;margin-top:3px;white-space:nowrap}',
       '.td-podium-floors{color:var(--td-sub);font-size:11.5px;line-height:1.4;white-space:nowrap}',
       '.td-sleep-head{display:flex;align-items:center;justify-content:space-between;margin-top:22px}',
       '.td-heat{border-radius:50%}',
@@ -2839,7 +2916,7 @@
 
   // ---------- 面板 ----------
   var ui = { range: 'day', page: 'overview', open: false, updateAvailable: '', updateChecked: false, debugThrowRender: false, year: new Date().getFullYear() };
-  var VALID_PAGES = ['overview', 'lines', 'hours', 'rank', 'settings'];
+  var VALID_PAGES = ['overview', 'lines', 'hours', 'rank', 'board', 'settings'];
   function validPage(p) { return VALID_PAGES.indexOf(p) >= 0 ? p : 'overview'; }
   var countUpRaf = 0, prevBodyOverflow = null;
   // 独立退出按钮：不依赖面板渲染，内联样式、最高层级，渲染崩/扫描卡都能点
@@ -3017,17 +3094,24 @@
       (scanState.lastRun > 0 && scanState.soloFound === 0 && scanState.total > 0);
   }
   // ---------- 段位与 PK 码（纯本地，零服务器） ----------
+  // 段位 = 累计陪伴的长期身份（称号看这段时间怎么聊，两回事）
   var RANK_TIERS = [
-    { min: 0, name: '初访客' },
-    { min: 60, name: '座上客' },
-    { min: 600, name: '知音客' },
-    { min: 3000, name: '雅间上宾' },
-    { min: 9000, name: '镇店之光' },
-    { min: 24000, name: '酒馆家人' },
-    { min: 60000, name: '酒馆传奇' }
+    { min: 0, name: '推门客' },
+    { min: 60, name: '吧台熟脸' },
+    { min: 600, name: '靠窗常客' },
+    { min: 3000, name: '雅间留座' },
+    { min: 9000, name: '掌柜的贵客' },
+    { min: 24000, name: '后院自己人' },
+    { min: 60000, name: '酒馆活招牌' },
+    { min: 120000, name: '半个掌柜' }
   ];
-  var TIER_NAME_MAP = { '初来乍到': '初访客', '酒馆常客': '座上客', '熟客': '知音客',
-    '包间贵客': '雅间上宾', '镇店之宝': '镇店之光', '老板娘的自己人': '酒馆家人', '酒馆传说': '酒馆传奇' };
+  var TIER_NAME_MAP = { '初来乍到': '推门客', '初访客': '推门客',
+    '酒馆常客': '吧台熟脸', '座上客': '吧台熟脸',
+    '熟客': '靠窗常客', '知音客': '靠窗常客',
+    '包间贵客': '雅间留座', '雅间上宾': '雅间留座',
+    '镇店之宝': '掌柜的贵客', '镇店之光': '掌柜的贵客',
+    '老板娘的自己人': '后院自己人', '酒馆家人': '后院自己人',
+    '酒馆传说': '酒馆活招牌', '酒馆传奇': '酒馆活招牌' };
   function mapTierName(name) { return TIER_NAME_MAP[String(name || '')] || String(name || ''); }
   function computeRankTier(totalMinutes) {
     var idx = 0;
@@ -3040,7 +3124,7 @@
       progress: next ? Math.min(1, Math.max(0, (totalMinutes - cur.min) / (next.min - cur.min))) : 1
     };
   }
-  var TIER_COLORS = ['#b8a88f', '#5da88c', '#e08a63', '#c99a3f', '#d97b9c', '#8b7bb8', '#b8860b'];
+  var TIER_COLORS = ['#b8a88f', '#5da88c', '#e08a63', '#c99a3f', '#d97b9c', '#8b7bb8', '#b8860b', '#7a4a2b'];
   function tierThresholdText(t) {
     return t.min <= 0 ? '刚进门' : '累计 ' + Math.round(t.min / 60) + ' 小时';
   }
@@ -3048,6 +3132,7 @@
     var curLevel = st.rankTier.level;
     return '<div class="td-tier-ladder" id="td-tier-ladder">' +
       '<div class="td-card-lab" style="margin-top:14px">全部段位（按累计陪伴时长）</div>' +
+      '<div class="td-concept">段位看累计陪了多久，是长期身份；称号看这段时间怎么聊，会变。</div>' +
       RANK_TIERS.map(function (t, i) {
         var state = i === curLevel ? '你在这里' : i < curLevel ? '已拿到' : '还没到';
         return '<div class="td-tier-row' + (i === curLevel ? ' on' : '') + (i < curLevel ? ' done' : '') + '">' +
@@ -3058,16 +3143,56 @@
       }).join('') + '</div>';
   }
   var PK_KEY = 'tavern_daily_pk_v1';
+  // 排行榜身份：随机匿名 playerId 存在设置里，昵称只是显示名。
+  // 改名不丢排名；换设备/清浏览器数据会当新人（id 没了认不出来）。
+  function newPlayerId() {
+    var rand = '';
+    try {
+      var buf = new Uint8Array(12);
+      (hostWin.crypto || crypto).getRandomValues(buf);
+      buf.forEach(function (b) { rand += ('0' + b.toString(16)).slice(-2); });
+    } catch (e) {
+      rand = Math.random().toString(36).slice(2) + Math.random().toString(36).slice(2) + Date.now().toString(36);
+    }
+    return 'p_' + rand.slice(0, 32);
+  }
+  function cleanAliases(list, currentName) {
+    var out = [], seen = {};
+    (Array.isArray(list) ? list : []).forEach(function (a) {
+      var name = String(a || '').trim().slice(0, 24);
+      var key = name.toLowerCase();
+      if (!name || seen[key] || name === String(currentName || '').trim()) return;
+      seen[key] = 1; out.push(name);
+    });
+    return out.slice(-8); // 只留最近 8 个曾用名
+  }
+  function playerFp(id) { return id ? hashStr(String(id)) : ''; } // 榜单只回传指纹，不回传原始 id，防冒充
   function loadPk() {
+    var stored = {};
     try {
       var raw = hostWin.localStorage.getItem(PK_KEY);
-      if (raw) { var d = JSON.parse(raw); if (d && typeof d === 'object') return { name: d.name || '酒馆常客', friends: Array.isArray(d.friends) ? d.friends : [] }; }
+      if (raw) { var d = JSON.parse(raw); if (d && typeof d === 'object') stored = d; }
     } catch (e) {}
-    var fresh = { name: '酒馆常客#' + (1000 + Math.floor(Math.random() * 9000)), friends: [] };
-    savePk(fresh);
-    return fresh;
+    var name = stored.name || '酒馆常客#' + (1000 + Math.floor(Math.random() * 9000));
+    var playerId = settings.pkPlayerId || stored.playerId || '';
+    if (!/^[A-Za-z0-9_-]{8,64}$/.test(playerId)) playerId = newPlayerId();
+    var aliases = cleanAliases(settings.pkAliases || stored.aliases || [], name);
+    var pk = { name: name, friends: Array.isArray(stored.friends) ? stored.friends : [],
+      playerId: playerId, aliases: aliases };
+    if (settings.pkPlayerId !== playerId || JSON.stringify(settings.pkAliases || []) !== JSON.stringify(aliases) || !stored.name) {
+      settings.pkPlayerId = playerId; settings.pkAliases = aliases; saveSettings();
+      savePk(pk);
+    }
+    return pk;
   }
-  function savePk(d) { try { hostWin.localStorage.setItem(PK_KEY, JSON.stringify(d)); } catch (e) {} }
+  function savePk(d) {
+    try {
+      hostWin.localStorage.setItem(PK_KEY, JSON.stringify({
+        name: d.name, friends: d.friends || [], playerId: d.playerId || '', aliases: d.aliases || []
+      }));
+    } catch (e) {}
+    if (d.playerId) { settings.pkPlayerId = d.playerId; settings.pkAliases = d.aliases || []; saveSettings(); }
+  }
   function b64Encode(str) {
     var bytes = unescape(encodeURIComponent(str));
     var b64 = typeof btoa !== 'undefined' ? btoa(bytes) : '';
@@ -3083,7 +3208,9 @@
       v: 1, name: String(data.name || '酒馆常客').slice(0, 20),
       today: Math.round(data.today || 0), week: Math.round(data.week || 0),
       total: Math.round(data.total || 0), tier: mapTierName(data.tier || ''),
-      top: String(data.top || '').slice(0, 30), at: data.at || Date.now()
+      // 只带身份指纹不带原始 id：朋友导入新码能认出是同一个人改了名，又不能拿去冒充上榜
+      fp: String(data.fp || (data.playerId ? playerFp(data.playerId) : '')).slice(0, 40),
+      at: data.at || Date.now()
     };
     var body = b64Encode(JSON.stringify(payload));
     return 'TD1.' + body + '.' + hashStr(body);
@@ -3096,13 +3223,15 @@
       var d = JSON.parse(b64Decode(m[1]));
       if (!d || d.v !== 1 || typeof d.today !== 'number') return null;
       d.tier = mapTierName(d.tier || ''); // 旧 PK 码段位映射新名
+      d.fp = String(d.fp || ''); // 旧码没有指纹，兼容导入
+      delete d.top; // 最长陪伴对象不进榜单数据
       return d;
     } catch (e) { return null; }
   }
   function pkLeaderboard(me, friends) {
-    var rows = [{ name: me.name, today: me.today, week: me.week, total: me.total, tier: me.tier, top: me.top, isMe: true }]
+    var rows = [{ name: me.name, today: me.today, week: me.week, total: me.total, tier: me.tier, fp: me.fp || '', isMe: true }]
       .concat((friends || []).map(function (f, i) {
-        return { name: f.name, today: f.today, week: f.week, total: f.total, tier: f.tier, top: f.top, isMe: false, idx: i };
+        return { name: f.name, today: f.today, week: f.week, total: f.total, tier: f.tier, fp: f.fp || '', isMe: false, idx: i };
       }));
     rows.sort(function (a, b) { return b.today - a.today || b.total - a.total; });
     return rows;
@@ -3128,7 +3257,8 @@
     var topName = derivedCache.topName;
     var pk = loadPk();
     var data = {
-      name: pk.name, today: Math.round(daily[dateKey(now)] || 0), week: Math.round(weekMinutes), month: Math.round(monthMinutes),
+      name: pk.name, playerId: pk.playerId, aliases: pk.aliases, fp: playerFp(pk.playerId),
+      today: Math.round(daily[dateKey(now)] || 0), week: Math.round(weekMinutes), month: Math.round(monthMinutes),
       total: Math.round(totalMinutes), tier: computeRankTier(totalMinutes).name,
       top: topName, at: now
     };
@@ -3140,10 +3270,13 @@
     return String(settings.pkServer || '').trim().replace(/\/+$/, '');
   }
   function pkReportPayload(me) {
+    var pk = loadPk();
     return {
-      name: me.name, today: me.today, week: me.week, month: me.month || 0, total: me.total,
+      id: me.playerId || pk.playerId, name: me.name,
+      aliases: cleanAliases(me.aliases || pk.aliases, me.name),
+      today: me.today, week: me.week, month: me.month || 0, total: me.total,
       tier: mapTierName(me.tier), date: dateKey(Date.now()), monthKey: dateKey(Date.now()).slice(0, 7)
-    }; // 不再上报最长陪伴对象，隐私彻底隐藏
+    }; // 只上报匿名 id/昵称/曾用名/时长/段位，不报最长陪伴对象和聊天内容
   }
   var pkAutoState = {
     lastReport: 0, lastReportToday: null, lastReportTotal: null, lastReportDate: '',
@@ -3229,7 +3362,7 @@
       var rows = (d && Array.isArray(d.rows)) ? d.rows : [];
       pkAutoState.boardRows = rows.filter(function (r) { return r && r.name; })
         .map(function (r) {
-          return { name: String(r.name), today: Number(r.today) || 0, week: Number(r.week) || 0,
+          return { name: String(r.name), fp: String(r.fp || ''), today: Number(r.today) || 0, week: Number(r.week) || 0,
             total: Number(r.total) || 0, month: Number(r.month) || 0, tier: mapTierName(r.tier || '') };
         })
         .sort(function (a, b) {
@@ -3239,7 +3372,8 @@
         });
       // 服务器未更新时没有 champion 字段：置空不显示、不报错
       var champ = d && d.champion && d.champion.name
-        ? { name: String(d.champion.name), streak: Math.max(1, Math.round(Number(d.champion.streak) || 1)) }
+        ? { name: String(d.champion.name), fp: String(d.champion.fp || ''),
+            streak: Math.max(1, Math.round(Number(d.champion.streak) || 1)) }
         : null;
       pkAutoState.boardChampion = champ;
       pkAutoState.boardCache[range] = pkAutoState.boardRows;
@@ -3263,18 +3397,46 @@
     if (name.length > 20) { toast('昵称最多 20 个字，短一点吧', 'error'); return false; }
     var pk = loadPk();
     if (pk.name === name) { toast('昵称没变，还是「' + name + '」'); return true; }
+    // 旧名字记进曾用名：上报时服务器据此清掉旧名字那行，改名不丢排名、不变新人
+    pk.aliases = cleanAliases((pk.aliases || []).concat([pk.name]), name);
     pk.name = name; savePk(pk);
     pkStatsCache.data = null;
     resetPkAutoThrottle(); // 改名后立即重新上报，不等节流
     renderBody();
-    toast('昵称已改成「' + name + '」' + (settings.pkAuto && pkServerBase() ? '，正在用新昵称上榜' : '，PK 码更新了'));
+    toast('昵称已改成「' + name + '」，排名还是你的，不会变新人');
     if (settings.pkAuto && pkServerBase()) {
-      reportPkAuto().then(function () { return fetchPkBoard(pkAutoState.boardRange, { force: true }); })
-        .then(function () { if (ui.open && ui.page === 'overview') renderBody(); });
+      reportPkAuto().then(function () {
+        if (ui.open && ui.page === 'board') {
+          return fetchPkBoard(pkAutoState.boardRange, { force: true })
+            .then(function () { if (ui.open && ui.page === 'board') renderBody(); });
+        }
+      });
     }
     return true;
   }
-  function renderPkBoardRows(rows, range, myName, champion) {
+  function addPkAlias(rawName) {
+    var name = String(rawName == null ? '' : rawName).trim();
+    if (!name) { toast('把以前用过的旧名字填进来', 'error'); return false; }
+    var pk = loadPk();
+    if (name.toLowerCase() === pk.name.toLowerCase()) { toast('这就是你现在的名字，不用清'); return false; }
+    pk.aliases = cleanAliases((pk.aliases || []).concat([name]), pk.name);
+    savePk(pk);
+    resetPkAutoThrottle();
+    renderBody();
+    toast('记下了，正在清掉榜上「' + name + '」那行旧的');
+    if (settings.pkAuto && pkServerBase()) {
+      reportPkAuto().then(function () {
+        if (ui.open && ui.page === 'board') {
+          return fetchPkBoard(pkAutoState.boardRange, { force: true })
+            .then(function () { if (ui.open && ui.page === 'board') renderBody(); });
+        }
+      });
+    } else {
+      toast('自动 PK 没开，打开后上报一次就会清掉旧行', 'warning');
+    }
+    return true;
+  }
+  function renderPkBoardRows(rows, range, myName, champion, myFp) {
     if (!rows || !rows.length) {
       return '<div class="td-board-empty">' + emptyArt() + '<div>榜上还没人，你来当第一个</div></div>';
     }
@@ -3288,43 +3450,41 @@
     var crown = '<svg class="td-crown" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">' +
       '<path d="M3 18h18M4 16l-1-8 5 4 4-7 4 7 5-4-1 8z"/></svg>';
     var html = sorted.map(function (r, i) {
-      var mine = r.name === myName;
-      var isChamp = range === 'today' && i === 0 && champion && champion.name === r.name;
+      // 「我」认身份指纹不认名字：同名不同人不会认错。服务器还没更新、行里没指纹时才退回按名字认。
+      var mine = (myFp && r.fp) ? r.fp === myFp : r.name === myName;
+      var isChamp = range === 'today' && i === 0 && champion &&
+        ((champion.fp && r.fp) ? champion.fp === r.fp : champion.name === r.name);
       var rank = i < 3
         ? '<span class="' + medals[i] + '">' + (i + 1) + '</span>'
         : '<span class="td-rank-num">' + (i + 1) + '</span>';
       var tierInfo = computeRankTier(Math.round(r.total || 0));
-      var tierName = tierInfo.name; // 所有榜都按累计时长算段位，谁是什么段位一眼看清，不用旧上报字段
-      var tierColors = TIER_COLORS;
-      var tierDot = '<span class="td-tier-dot" style="background:' + tierColors[Math.min(tierInfo.level,6)] + '"></span>';
+      var tierDot = '<span class="td-tier-dot" style="background:' + TIER_COLORS[Math.min(tierInfo.level, TIER_COLORS.length - 1)] + '"></span>';
+      // 行内只留一句差值；距下一段位只放在自己的段位卡里，不塞进榜单行
       var gap = '';
-      if (mine && tierInfo.next) gap += '<div class="td-board-gap">距下一段位「' + esc(tierInfo.next) + '」还差 ' + fmtDur(tierInfo.remainMin) + '</div>';
       if (mine && i === 0 && sorted.length > 1) {
-        gap += '<div class="td-board-gap">你就是冠军，领先第二名 ' + (val(r) - val(sorted[1])) + ' 分钟</div>';
-      } else if (mine && i === 1) {
-        gap += '<div class="td-board-gap">与上一名（冠军）差 ' + (val(sorted[0]) - val(r)) + ' 分钟</div>';
-      } else if (mine && i > 1) {
-        gap += '<div class="td-board-gap">与上一名差 ' + (val(sorted[i - 1]) - val(r)) +
-          ' 分钟 · 距冠军差 ' + (val(sorted[0]) - val(r)) + ' 分钟</div>';
+        gap = '<div class="td-board-gaps"><div class="td-board-gap">你就是冠军，领先第二名 ' + (val(r) - val(sorted[1])) + ' 分钟</div></div>';
+      } else if (mine && i > 0) {
+        gap = '<div class="td-board-gaps"><div class="td-board-gap">与上一名差 ' + (val(sorted[i - 1]) - val(r)) + ' 分钟</div></div>';
       }
       var nameCls = 'td-board-name' + (String(r.name).length > 14 ? ' td-board-name-xlong' : String(r.name).length > 8 ? ' td-board-name-long' : '');
+      var durText = fmtDur(val(r));
       return '<div class="td-board-row' + (mine ? ' td-board-me' : '') + '" style="animation-delay:' + Math.min(i, 10) * 35 + 'ms">' + rank +
         '<div class="td-board-main"><div class="' + nameCls + '">' + (isChamp ? crown : '') +
         '<span class="td-board-name-txt">' + esc(r.name) + '</span>' +
         (mine ? '<span class="td-me-badge">我</span>' : '') + '</div>' +
         '<div class="td-board-meta">' +
         (isChamp ? '<span class="td-streak-pill">蝉联 ' + Math.max(1, Math.round(champion.streak || 1)) + ' 天</span>' : '') +
-        '<span class="td-tier-pill" title="段位按累计陪伴时长算">' + tierDot + '段位 · ' + esc(tierName) + '</span></div></div>' +
-        '<div class="td-board-dur">' + fmtDur(val(r)) +
+        '<span class="td-tier-pill" title="段位按累计陪伴时长算">' + tierDot + esc(tierInfo.name) + '</span></div></div>' +
+        '<div class="td-board-dur' + (durText.length > 8 ? ' td-board-dur-long' : '') + '"><span class="td-dur-nowrap">' + durText + '</span>' +
         '<small>' + (range === 'total' ? '综合累计' : range === 'month' ? '本月陪伴' : '今日陪伴') + '</small></div>' +
-        (gap ? '<div class="td-board-gaps">' + gap + '</div>' : '') + '</div>';
+        gap + '</div>';
     }).join('');
-    return html + '<div class="td-board-rule">蝉联规则：每天结算今日榜第一名，同一人连续夺冠天数 +1，换人或断档重新从 1 天算。</div>';
+    return html + '<div class="td-board-rule">蝉联规则：每天结算今日榜第一名，同一个人连续夺冠天数 +1，改名不断蝉联；换人或断档重新从 1 天算。</div>';
   }
   function renderPkAuto(me) {
-    var head = '<div class="td-card-lab" style="margin-top:18px">自动排行榜</div>';
+    var head = '<div class="td-card-lab">自动排行榜</div>';
     if (!settings.pkAuto) {
-      return head + '<p class="td-sub">官方榜地址已经预填好了。打开自动 PK 就能上榜，和朋友比谁呆得久；不报聊天内容。</p>' +
+      return head + '<p class="td-sub">官方榜地址已经预填好了。打开自动 PK 就能上榜，和朋友比谁呆得久；只报昵称和时长，不报聊天内容。改名不丢排名。</p>' +
         '<button class="td-btn td-btn-primary" data-td-action="pk-auto-toggle" style="margin-top:8px">打开自动 PK 上榜</button>';
     }
     if (!pkServerBase()) {
@@ -3337,28 +3497,73 @@
       '<button class="' + (range === 'total' ? 'on' : '') + '" data-td-action="pk-board" data-td-value="total">综合榜</button></span>' +
       '<button class="td-btn td-board-refresh" data-td-action="pk-refresh"><svg class="td-refresh-ico' + (pkAutoState.refreshing ? ' spin' : '') + '" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.3-5.6M20 3v4h-4" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>刷新</button></div>';
     var body = pkAutoState.boardRows
-      ? '<div class="td-board-wrap">' + renderPkBoardRows(pkAutoState.boardRows, range, me.name, pkAutoState.boardChampion) + '</div>'
+      ? '<div class="td-board-wrap">' + renderPkBoardRows(pkAutoState.boardRows, range, me.name, pkAutoState.boardChampion, me.fp) + '</div>'
       : '<p class="td-sub" id="td-pk-board-note">' + (pkAutoState.boardError
           ? '榜单没拉下来：' + esc(pkAutoState.boardError) + '。地址是 ' + esc(pkServerBase()) +
             ' <button class="td-btn" data-td-action="pk-retry" style="padding:3px 12px;margin-left:6px">重试</button>' +
             ' <a href="' + esc(pkServerBase()) + '/" target="_blank" rel="noopener" style="color:var(--td-accent);font-weight:600;margin-left:6px">在浏览器打开榜单</a>'
           : '正在拉榜单…（不用等扫描，看榜和扫描互不影响）') + '</p>';
     return head + tabs + body +
-      '<p class="td-sub">2 分钟同步一次（今日时长变化至少 2 分钟才报，没变化不报），榜单缓存 30 秒。按约 20 人、每人每天同步约 30 次估算，每天约 600 次写入，免费额度每天 1000 次够用；超了榜单当天暂停更新、不收费，次日恢复。面板里看不见时，' +
+      '<p class="td-sub" style="margin-top:8px">改名不丢排名，榜上只显示昵称、时长和段位。面板里看不见时，' +
       '<a href="' + esc(pkServerBase()) + '/" target="_blank" rel="noopener" style="color:var(--td-accent);font-weight:600">在浏览器打开榜单</a>。</p>';
   }
-  function renderPkBoardCard() {
-    var me = Object.assign({}, myPkData(), { name: loadPk().name }); // 昵称以最新保存为准，自己行才高亮得对
-    return '<div class="td-card" id="td-pk-board-card">' + renderPkAuto(me).replace(' style="margin-top:18px"', '') + '</div>';
+  // 总览只留紧凑入口卡，完整榜单在「榜单」页；总览不拉榜，保流畅
+  function renderBoardEntry() {
+    var pk = loadPk();
+    var me = myPkData();
+    var main;
+    if (!settings.pkAuto) {
+      main = '<div class="td-card-lab">榜单</div>' +
+        '<div class="td-board-entry-rank">还没上榜</div>' +
+        '<div class="td-sub">打开自动 PK，和朋友比谁在酒馆呆得久。改名不丢排名。</div>';
+      return '<div class="td-card" id="td-board-entry"><div class="td-board-entry">' +
+        '<div class="td-board-entry-main">' + main + '</div>' +
+        '<button class="td-btn td-btn-primary" data-td-action="goto-board" style="flex:none">去榜单</button></div></div>';
+    }
+    var rows = pkAutoState.boardCache.today || (pkAutoState.boardRange === 'today' ? pkAutoState.boardRows : null);
+    var rankText = '今日陪伴 ' + fmtDur(me.today);
+    if (rows && rows.length) {
+      var sorted = rows.slice().sort(function (a, b) { return (b.today || 0) - (a.today || 0) || (b.total || 0) - (a.total || 0); });
+      var idx = -1;
+      sorted.forEach(function (r, i) {
+        if (idx < 0 && ((me.fp && r.fp) ? r.fp === me.fp : r.name === pk.name)) idx = i;
+      });
+      rankText = idx >= 0 ? '今日第 ' + (idx + 1) + ' 名 · ' + fmtDur(me.today)
+        : '今日陪伴 ' + fmtDur(me.today) + ' · 还没同步上榜';
+    }
+    return '<div class="td-card" id="td-board-entry"><div class="td-board-entry">' +
+      '<div class="td-board-entry-main"><div class="td-card-lab">榜单 · ' + esc(pk.name) + '</div>' +
+      '<div class="td-board-entry-rank">' + esc(rankText) + '</div>' +
+      '<div class="td-sub">点开看日榜 / 月榜 / 综合榜，改名不丢排名。</div></div>' +
+      '<button class="td-btn td-btn-primary" data-td-action="goto-board" style="flex:none">看榜单 ›</button></div></div>';
+  }
+  function renderBoardPage() {
+    var pk = loadPk();
+    var me = Object.assign({}, myPkData(), { name: pk.name, fp: playerFp(pk.playerId) });
+    return '<div class="td-date">榜单</div><div class="td-h1">和朋友比谁呆得久</div><div class="td-rule"></div>' +
+      '<p class="td-sub">这里是人和人的榜；「角色」页看的是你陪了哪张卡，别弄混。榜单认人不认名字：改名不丢排名，大小写也不会变新人。换手机或清掉浏览器数据会当新人，因为认你的记号没了。</p>' +
+      '<div class="td-card" id="td-pk-board-card">' + renderPkAuto(me) + '</div>' +
+      '<div class="td-card"><div class="td-card-lab">上榜昵称</div>' +
+      '<div style="display:flex;gap:8px;margin-top:10px;align-items:center"><input id="td-pk-name" class="td-pk-input" maxlength="24" value="' + esc(pk.name) + '" placeholder="上榜昵称，自己起一个">' +
+      '<button class="td-btn" style="flex:none" data-td-action="pk-name" data-td-value="board">保存昵称</button></div>' +
+      '<p class="td-sub" style="margin-top:6px">最多 20 个字。改名只是换显示的名字，排名和蝉联都还是你的，旧名字那行会自动清掉。</p>' +
+      '<details class="td-pk-details"><summary>以前用过别的名字，榜上还有旧的那行？</summary>' +
+      '<p class="td-sub">把旧名字填进来（比如以前的默认名），点清理，榜上那行旧的就会删掉，只留你现在这一行。</p>' +
+      '<div style="display:flex;gap:8px;margin-top:8px;align-items:center"><input id="td-pk-alias" class="td-pk-input" maxlength="24" placeholder="以前用过的旧名字">' +
+      '<button class="td-btn" style="flex:none" data-td-action="pk-alias-add">清理旧行</button></div>' +
+      (pk.aliases && pk.aliases.length
+        ? '<p class="td-sub" style="margin-top:6px">已记下的曾用名：' + esc(pk.aliases.join('、')) + '</p>' : '') +
+      '</details></div>' +
+      renderPk();
   }
   function loadPkBoardUi() {
-    if (!settings.pkAuto || !pkServerBase() || pkAutoState.boardLoading) return;
-    // 看榜独立于扫描：先拉榜，上报等扫描完成（reportPkAuto 内部会挡）
+    // 榜单只在打开「榜单」页时拉取，不加后台定时器/巡逻，保流畅
+    if (ui.page !== 'board' || !settings.pkAuto || !pkServerBase() || pkAutoState.boardLoading) return;
     fetchPkBoard(pkAutoState.boardRange)
-      .then(function () { if (ui.open && ui.page === 'overview') renderBody(); });
+      .then(function () { if (ui.open && ui.page === 'board') renderBody(); });
     reportPkAuto().then(function (did) {
       if (did) return fetchPkBoard(pkAutoState.boardRange, { force: true })
-        .then(function () { if (ui.open && ui.page === 'overview') renderBody(); });
+        .then(function () { if (ui.open && ui.page === 'board') renderBody(); });
     });
   }
   function renderPk() {
@@ -3370,15 +3575,12 @@
       return '<div class="td-pk-mini-row"><span class="td-rank-num" style="width:26px">' + (i + 1) + '</span>' +
         '<span class="td-pk-mini-name">' + esc(r.name) + (r.isMe ? '<span class="td-me-badge">我</span>' : '') + '</span>' +
         '<span class="td-pk-mini-today">今日 ' + fmtDur(r.today) + '</span>' +
-        '<span class="td-pk-mini-meta">累计 ' + fmtDur(r.total) + ' · 段位 · ' + esc(tierName) + '</span>' +
+        '<span class="td-pk-mini-meta">累计 ' + fmtDur(r.total) + ' · ' + esc(tierName) + '</span>' +
         (r.isMe ? '' : '<button class="td-btn" style="padding:2px 10px;flex:none" data-td-action="pk-delete" data-td-value="' + r.idx + '">删除</button>') +
         '</div>';
     }).join('');
     return '<div class="td-card" id="td-pk-card"><div class="td-card-lab">和朋友 PK（纯本地，不用服务器）</div>' +
-      '<p class="td-sub">把你的 PK 码复制发给朋友，朋友在日报里粘贴就能和你比今日谁呆得久。下面的自动排行榜地址已预填官方榜，设置里打开开关就能上榜；PK 码不用服务器，数据由对方自愿分享。</p>' +
-      '<div style="display:flex;gap:8px;margin-top:10px;align-items:center"><input id="td-pk-name" class="td-pk-input" maxlength="24" value="' + esc(pk.name) + '" placeholder="上榜昵称，自己起一个">' +
-      '<button class="td-btn" style="flex:none" data-td-action="pk-name" data-td-value="overview">保存昵称</button></div>' +
-      '<p class="td-sub" style="margin-top:4px">昵称最多 20 个字，改名立刻用新昵称上榜。</p>' +
+      '<p class="td-sub">把你的 PK 码复制发给朋友，朋友在日报里粘贴就能和你比今日谁呆得久。PK 码不用服务器，数据由对方自愿分享；朋友改名后发新码，导入会更新他原来那行，不会多出一行。</p>' +
       '<div style="display:flex;gap:8px;align-items:center;margin-top:10px">' +
       '<button class="td-btn td-btn-primary" data-td-action="pk-copy">复制我的 PK 码</button>' +
       '<span class="td-sub" id="td-pk-copy-note">码不展示，点复制发给朋友就行</span></div>' +
@@ -3392,7 +3594,8 @@
   }
   var ORB_COLORS = [
     ['#a9c6bb', '#6eaf9a'], ['#7fc8ae', '#4f9278'], ['#f2b183', '#e07f5f'],
-    ['#e8c07a', '#c99a3f'], ['#e59bb4', '#c96f92'], ['#b39ddb', '#7e6bb8'], ['#f0d48a', '#b8860b']
+    ['#e8c07a', '#c99a3f'], ['#e59bb4', '#c96f92'], ['#b39ddb', '#7e6bb8'],
+    ['#f0d48a', '#b8860b'], ['#c98a5e', '#7a4a2b']
   ];
   function orbHtml(st) {
     var lv = Math.max(0, Math.min(ORB_COLORS.length - 1, st.rankTier.level || 0));
@@ -3404,16 +3607,15 @@
       '<div class="td-orb-cap">酒馆段位</div></div>';
   }
   function titleCardHtml(st) {
-    var name = pickTitle(st);
-    var sub = (st.floors
-      ? '连续来酒馆 ' + st.streak + ' 天 · 新认识 ' + st.newCards + ' 张卡'
-      : '聊起来之后称号会按你的习惯变') +
-      (scanState.running ? ' · 扫描中，先用已有数据算的' : '');
+    var info = pickTitleInfo(st);
+    var sub = info.reason +
+      (scanState.running ? '（扫描中，先用已有数据算的）' : '');
     var topAva = st.ranking && st.ranking[0]
       ? avatarImg(st.ranking[0].avatar, st.ranking[0].name, 'td-title-ava', 'td-title-avfb') : '';
     return '<div class="td-titlecard" id="td-title-card">' + '<div class="td-card-lab">' + rangeLabel() + '称号</div>' +
-      '<div class="td-titlecard-name">' + topAva + esc(name) + '</div>' +
-      '<div class="td-titlecard-sub">' + esc(sub) + '</div></div>';
+      '<div class="td-titlecard-name">' + topAva + esc(info.name) + '</div>' +
+      '<div class="td-titlecard-sub">' + esc(sub) + '</div>' +
+      '<div class="td-concept">称号看' + rangeLabel() + '怎么聊，会变；段位看累计陪了多久，是长期身份。</div></div>';
   }
   function tierCardHtml(st) {
     return '<div class="td-card" id="td-tier-card"><div class="td-tier-flex">' + orbHtml(st) +
@@ -3448,7 +3650,7 @@
       }
       return '<div class="td-empty">' + emptyArt() + '<div class="td-h1">这段时间还没聊过</div>' +
         '<p>去抽一张卡开聊，回来这里就会有你的日报了。</p></div>' +
-        tierCardHtml(st) + titleCardHtml(st) + renderPkBoardCard();
+        tierCardHtml(st) + titleCardHtml(st) + renderBoardEntry();
     }
     var L = rangeLabel();
     var stack = st.ranking.slice(0, 5).map(function (c) { return avatarImg(c.avatar, c.name, 'td-ava', 'td-ava-fb'); }).join('');
@@ -3469,7 +3671,7 @@
         : (st.pendingLines ? ' · 还有 ' + st.pendingLines + ' 条线待补全，估算未计入本档，补完合并' : '')) + '</div>' +
       '<div class="td-stack">' + stack + '<span class="td-sub">' + st.ranking.length + ' 位角色陪你' +
       (top ? ' · 今日最常陪你的是 ' + esc(top.name) : '') + '</span></div>' +
-      renderPkBoardCard() + tierCardHtml(st) + titleCardHtml(st) +
+      renderBoardEntry() + tierCardHtml(st) + titleCardHtml(st) +
       '<div class="td-rows">' +
       '<div class="td-row"><span class="lab">对话楼层</span><span class="val">' + st.floors + ' 楼</span></div>' +
       '<div class="td-row"><span class="lab">推进剧情线</span><span class="val">' + st.lines.length + ' 条</span></div>' +
@@ -3482,8 +3684,7 @@
       (top ? '<div class="td-card td-topcard">' + avatarImg(top.avatar, top.name, 'td-topimg', 'td-topfb') +
         '<div><div class="td-card-lab">最长陪伴</div><div class="td-topname">' + esc(top.name) + '</div>' +
         '<div class="td-sub">' + fmtDur(top.minutes) + ' · ' + top.floors + ' 楼</div></div></div>' : '') +
-      '<div class="td-quote">“' + esc(summarySentence(st)) + '”</div>' +
-      renderPk();
+      '<div class="td-quote">“' + esc(summarySentence(st)) + '”</div>';
   }
   function memorySummaries() {
     ensureCacheShape();
@@ -3800,7 +4001,7 @@
           '<div class="td-podium-dur">' + fmtDur(c.minutes) + '</div><div class="td-podium-floors">' + c.floors + ' 楼</div></div>';
       }).join('') + '</div>';
     }
-    return '<div class="td-date">排行与关键词</div>' +
+    return '<div class="td-date">角色排行与关键词</div>' +
       '<div class="td-h1">' + rangeLabel() + '最常陪你的人</div><div class="td-rule"></div>' + podium +
       (scanState.running
         ? '<p class="td-sub" id="td-rank-scanning">扫描中，数据还不全，排行先按已扫到的算，扫完会自动更新。</p>'
@@ -3816,9 +4017,7 @@
         : '<p class="td-sub">这段时间还没有题材数据。</p>') +
       renderModels(st) +
       howHtml() +
-      '<div class="td-titlecard"><div class="td-card-lab">' + rangeLabel() + '称号</div>' +
-      '<div class="td-titlecard-name">' + esc(pickTitle(st)) + '</div>' +
-      '<div class="td-titlecard-sub">连续来酒馆 ' + st.streak + ' 天 · 新认识 ' + st.newCards + ' 张卡</div></div>';
+      titleCardHtml(st);
   }
   function renderSettings() {
     // 设置真单列一条条：分组小标题 + 白卡列表，每项一行（左标题说明、右开关/按钮），
@@ -3877,14 +4076,15 @@
         row('重新扫描聊天记录', '只扫有变化的，旧结果保留',
           '<button class="td-btn" data-td-action="rescan">重新扫描</button>')) +
       group('排行榜',
-        row('自动 PK 排行榜', '默认关，自愿参加。打开后自动上报昵称和陪伴时长，不报聊天内容',
+        row('自动 PK 排行榜', '默认关，自愿参加。打开后上报匿名记号、昵称和陪伴时长，不报聊天内容；改名不丢排名，换设备/清浏览器数据会当新人',
           switchBtn('pk-auto-toggle', settings.pkAuto, '自动PK开关')) +
+        row('榜单同步与额度', '2 分钟同步一次（今日时长变化不到 2 分钟不报，没变化不报），榜单缓存 30 秒，手动刷新间隔 10 秒。按约 20 人、每人每天同步约 30 次估算，每天约 600 次写入，免费额度每天 1000 次够用；超了榜单当天暂停更新、不收费，次日恢复。榜单只在打开「榜单」页时拉取。', '') +
         '<div class="td-set-row td-set-col"><div class="td-set-main"><div class="td-set-lab">排行榜服务器地址</div>' +
         '<div class="td-set-desc">已预填官方榜地址。想自己开榜可换成自己的服务器地址，清空就是未启用</div>' +
         '<div class="td-set-input-row"><input id="td-pk-server" class="td-pk-input" value="' + esc(settings.pkServer || '') + '" placeholder="https://tavern-pk.xxx.workers.dev">' +
         '<button class="td-btn" data-td-action="pk-server-save">保存</button></div></div></div>' +
         '<div class="td-set-row td-set-col"><div class="td-set-main"><div class="td-set-lab">上榜昵称</div>' +
-        '<div class="td-set-desc">排行榜和 PK 码上显示的名字，最多 20 个字；改名后立刻用新昵称上榜</div>' +
+        '<div class="td-set-desc">排行榜和 PK 码上显示的名字，最多 20 个字；改名不丢排名，旧名字那行会自动清掉</div>' +
         '<div class="td-set-input-row"><input id="td-pk-name-settings" class="td-pk-input" maxlength="24" value="' + esc(loadPk().name) + '" placeholder="自己起一个昵称">' +
         '<button class="td-btn" data-td-action="pk-name" data-td-value="settings">保存昵称</button></div></div></div>') +
       group('数据与更新',
@@ -3944,7 +4144,7 @@
     var nind = doc.getElementById('td-nav-ind');
     if (nind && pageBtn) {
       nind.style.width = pageBtn.offsetWidth + 'px';
-      nind.style.transform = 'translateX(' + (pageBtn.offsetLeft - 20) + 'px)';
+      nind.style.transform = 'translateX(' + (pageBtn.offsetLeft - 14) + 'px)';
     }
   }
   function renderBody() {
@@ -3975,6 +4175,7 @@
           if (ui.page === 'lines') html = renderMemory(st); // 旧剧情线 tab 兼容迁移到回忆页
           else if (ui.page === 'hours') html = renderHours(st);
           else if (ui.page === 'rank') html = renderRank(st);
+          else if (ui.page === 'board') html = renderBoardPage();
           else html = renderOverview(st);
         } catch (pageErr) {
           log('这一页渲染出错：' + pageErr.message);
@@ -3985,9 +4186,9 @@
       }
       body.innerHTML = scanProgressHtml() + '<div class="td-page-anim">' + html + '</div>';
       startCountUp();
-      if (ui.page === 'overview' && settings.pkAuto && pkServerBase() &&
+      if (ui.page === 'board' && settings.pkAuto && pkServerBase() &&
           pkAutoState.boardRows === null && !pkAutoState.boardError && !pkAutoState.boardLoading) {
-        loadPkBoardUi(); // 看榜独立于扫描，扫描中也能拉榜
+        loadPkBoardUi(); // 只在打开榜单页时拉榜，扫描中也能拉
       }
     } catch (e) {
       log('页面渲染出错：' + e.message);
@@ -4019,6 +4220,11 @@
     var bp = backfillProgress();
     return bp.total ? Math.round(bp.done / bp.total * 100) : 0;
   }
+  // 还没数清要扫多少时不显示 0/0、0%（看着像卡死）；数清了才给真实计数
+  function scanCountText() {
+    if (!scanState.total) return '正在找最近聊过的卡，找到就显示扫到第几条';
+    return '已处理 ' + scanState.done + '/' + scanState.total + ' · ' + scanPct() + '%';
+  }
   function topProgressHtml() {
     if (!scanState.running && !backfillProgress().pending) return '';
     var pct = scanPct();
@@ -4039,7 +4245,7 @@
     var countsEl = doc.getElementById('td-scan-counts');
     if (countsEl) countsEl.textContent = '发现 ' + scanState.found + ' 条 · 没变跳过 ' + scanState.unchanged + ' 条 · 已读取 ' + scanState.readOk + ' 条';
     var cntEl = doc.getElementById('td-scan-count');
-    if (cntEl) cntEl.textContent = '已处理 ' + scanState.done + '/' + (scanState.total || '…') + ' · ' + pct + '%';
+    if (cntEl) cntEl.textContent = scanCountText();
     var fg = doc.getElementById('td-scan-ring');
     if (fg) fg.setAttribute('stroke-dashoffset', (2 * Math.PI * 26 * (1 - pct / 100)).toFixed(1));
     var bp = backfillProgress();
@@ -4075,8 +4281,8 @@
       '<span class="td-progress-track td-scan-track" style="flex:1;min-width:60px"><span class="td-progress-fill" id="td-backfill-top-bar" style="display:block;width:' + (bp.total ? Math.round(bp.done / bp.total * 100) : 100) + '%"></span></span></div>' : '';
     if (scanState.silent || !scanState.showCard) {
       return topProgressHtml() + '<div class="td-scan-mini" id="td-scan-mini"><span id="td-scan-text">' + esc(scanText()) + '</span>' +
-        '<span class="td-progress-track td-scan-track" style="flex:1;min-width:60px"><span class="td-progress-fill" id="td-scan-bar" style="display:block;width:' + scanPct() + '%"></span></span>' +
-        '<span id="td-scan-count">' + scanState.done + '/' + (scanState.total || '…') + ' · ' + scanPct() + '%</span>' +
+        '<span class="td-progress-track td-scan-track' + (scanState.total ? '' : ' td-scan-indeterminate') + '" style="flex:1;min-width:60px"><span class="td-progress-fill" id="td-scan-bar" style="display:block;width:' + scanPct() + '%"></span></span>' +
+        '<span id="td-scan-count">' + esc(scanCountText()) + '</span>' +
         (bp.pending ? '<span id="td-backfill-progress">补全 ' + bp.done + '/' + bp.total + ' · ' + (bp.total ? Math.round(bp.done / bp.total * 100) : 100) + '%</span>' : '') + '</div>';
     }
     var pct = scanState.total ? Math.round(scanState.done / scanState.total * 100) : 0;
@@ -4089,8 +4295,8 @@
       '<circle class="td-ring-fg" id="td-scan-ring" cx="32" cy="32" r="26" stroke-dasharray="' + circ.toFixed(1) + '" stroke-dashoffset="' + off.toFixed(1) + '"></circle></svg>' +
       '<span id="td-scan-pct" style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-weight:700;font-size:15px">' + (scanState.total ? pct + '%' : '…') + '</span></span>' +
       '<span style="flex:1;min-width:0"><div id="td-scan-text">' + esc(scanText()) + '</div>' +
-      '<div class="td-progress-track td-scan-track"><div class="td-progress-fill" id="td-scan-bar" style="width:' + pct + '%"></div></div>' +
-      '<div class="td-sub" id="td-scan-count">已处理 ' + scanState.done + '/' + (scanState.total || '…') + ' · ' + pct + '%</div>' +
+      '<div class="td-progress-track td-scan-track' + (scanState.total ? '' : ' td-scan-indeterminate') + '"><div class="td-progress-fill" id="td-scan-bar" style="width:' + pct + '%"></div></div>' +
+      '<div class="td-sub" id="td-scan-count">' + esc(scanCountText()) + '</div>' +
       '<div class="td-sub" id="td-scan-counts">发现 ' + scanState.found + ' 条 · 没变跳过 ' + scanState.unchanged + ' 条 · 已读取 ' + scanState.readOk + ' 条</div>' +
       '<div class="td-sub">已更新 ' + scanState.lines + ' 条线，扫过的都存好了，中途停下也没事。' +
       (scanState.firstScan ? '第一次扫会慢一点，扫完存好以后秒开。' : '') + '</div>' +
@@ -4161,7 +4367,7 @@
       }).join('') + '</div>' +
       '<div class="td-years" id="td-years" style="display:none"></div>' +
       '<div class="td-nav"><span class="td-nav-ind" id="td-nav-ind"></span>' +
-      [['overview', '总览'], ['lines', '回忆'], ['hours', '时段'], ['rank', '排行'], ['settings', '设置']].map(function (p) {
+      [['overview', '总览'], ['lines', '回忆'], ['hours', '时段'], ['rank', '角色'], ['board', '榜单'], ['settings', '设置']].map(function (p) {
         return '<button data-td-page="' + p[0] + '">' + p[1] + '</button>';
       }).join('') + '</div>' +
       '<div class="td-body" id="td-body"></div></div>';
@@ -4175,8 +4381,7 @@
     maybeScan({ force: true, silent: false, showCard: true }); // 一进去先扫描聊天记录，卡片可见，扫完自动收起
     maybeBackfillPending(); // 待补线后台补全（扫描中会排队）
     renderBody();
-    loadPkBoardUi(); // 打开即拉榜，不等扫描
-    checkUpdate(false);
+    checkUpdate(false); // 榜单只在打开「榜单」页时拉，不在打开面板时拉
   }
   function closePanel() { forceClosePanel(); }
   function maybeScan(opts) {
@@ -4213,7 +4418,7 @@
     if (pageBtn) {
       ui.page = validPage(pageBtn.getAttribute('data-td-page'));
       renderBody();
-      if (ui.page === 'overview') loadPkBoardUi(); // 切回总览刷新榜单
+      if (ui.page === 'board') loadPkBoardUi(); // 切到榜单页才拉榜
       return;
     }
     var btn = t.closest ? t.closest('[data-td-action]') : null;
@@ -4237,6 +4442,8 @@
         toast(settings.motion ? '动效已打开' : '动效已关，页面静止了');
       } else if (action === 'goto-settings') {
         ui.page = 'settings'; renderBody();
+      } else if (action === 'goto-board') {
+        ui.page = 'board'; renderBody(); loadPkBoardUi();
       } else if (action === 'rescan') {
         ensureCacheShape();
         cache.chars = {};
@@ -4267,6 +4474,9 @@
       } else if (action === 'pk-name') {
         var nameEl = doc.getElementById(btn.getAttribute('data-td-value') === 'settings' ? 'td-pk-name-settings' : 'td-pk-name');
         renamePk(nameEl ? nameEl.value : '');
+      } else if (action === 'pk-alias-add') {
+        var aliasEl = doc.getElementById('td-pk-alias');
+        addPkAlias(aliasEl ? aliasEl.value : '');
       } else if (action === 'pk-copy') {
         var codeEl = doc.getElementById('td-pk-code');
         var codeText = codeEl ? codeEl.value : '';
@@ -4282,8 +4492,16 @@
         if (!friend) { toast('这个 PK 码认不出来，检查一下有没有复制完整', 'error'); }
         else {
           var pk2 = loadPk();
-          pk2.friends.push(friend); savePk(pk2); renderBody();
-          toast('已导入「' + friend.name + '」，看小榜单');
+          // 同一个人改名发新码：按指纹更新原来那行，不多出一行；旧码没指纹时按名字认
+          var existIdx = -1;
+          pk2.friends.forEach(function (f, i) {
+            if (existIdx >= 0) return;
+            if (friend.fp && f.fp && f.fp === friend.fp) existIdx = i;
+            else if (!friend.fp && !f.fp && String(f.name).toLowerCase() === String(friend.name).toLowerCase()) existIdx = i;
+          });
+          if (existIdx >= 0) pk2.friends[existIdx] = friend; else pk2.friends.push(friend);
+          savePk(pk2); renderBody();
+          toast(existIdx >= 0 ? '已更新「' + friend.name + '」那行，不会重复' : '已导入「' + friend.name + '」，看小榜单');
         }
       } else if (action === 'pk-delete') {
         var pk3 = loadPk();
@@ -4315,7 +4533,7 @@
           pkAutoState.lastManualRefresh = Date.now();
           pkAutoState.refreshing = true; renderBody();
           fetchPkBoard(pkAutoState.boardRange, { force: true })
-            .then(function () { pkAutoState.refreshing = false; if (ui.open && ui.page === 'overview') renderBody(); });
+            .then(function () { pkAutoState.refreshing = false; if (ui.open && ui.page === 'board') renderBody(); });
         }
       } else if (action === 'memory-random') {
         ui.memorySeenKeys = ui.memorySeenKeys || [];
@@ -4494,7 +4712,7 @@
     _test: {
       verCmp: verCmp, computeStats: computeStats, summarizeChat: summarizeChat,
       extractKeywords: extractKeywords, classifyLine: classifyLine,
-      mergeSessions: mergeSessions, scanAll: scanAll, pickTitle: pickTitle,
+      mergeSessions: mergeSessions, scanAll: scanAll, pickTitle: pickTitle, pickTitleInfo: pickTitleInfo,
       setCache: function (c) { cache = c; invalidateStats(); }, getCache: function () { return cache; },
       getSettings: function () { return settings; },
       setRenderError: function (v) { ui.debugThrowRender = !!v; },
@@ -4505,7 +4723,7 @@
       getLog: function () { return logLines.slice(); },
       estimateGenres: estimateGenres, gachaTagsFor: gachaTagsFor, gachaInfoFor: gachaInfoFor,
       normalizeModel: normalizeModel, extractModel: extractModel, extractModelDetail: extractModelDetail, cleanModelName: cleanModelName, computeSleep: computeSleep, computeModels: computeModels,
-      parseListResponse2: parseListResponse, computeRankTier: computeRankTier, encodePk: encodePk, decodePk: decodePk, pkLeaderboard: pkLeaderboard, pkReportPayload: pkReportPayload, renderPkBoardRows: renderPkBoardRows, renderMemory: renderMemory, tierLadderHtml: tierLadderHtml, renderPk: renderPk, recalculateAllTimes: recalculateAllTimes, getRecalcState: function () { return recalcState; }, kwWeight: kwWeight, renamePk: renamePk, DEFAULT_PK_SERVER: DEFAULT_PK_SERVER, loadPk: loadPk, reportPkAuto: reportPkAuto, fetchPkBoard: fetchPkBoard, getPkAutoState: function () { return pkAutoState; }, resetPkAutoThrottle: resetPkAutoThrottle, shapeFingerprint: shapeFingerprint, availableYears: availableYears, rangeBounds: rangeBounds,
+      parseListResponse2: parseListResponse, computeRankTier: computeRankTier, encodePk: encodePk, decodePk: decodePk, pkLeaderboard: pkLeaderboard, pkReportPayload: pkReportPayload, renderPkBoardRows: renderPkBoardRows, renderMemory: renderMemory, tierLadderHtml: tierLadderHtml, renderPk: renderPk, recalculateAllTimes: recalculateAllTimes, getRecalcState: function () { return recalcState; }, kwWeight: kwWeight, renamePk: renamePk, addPkAlias: addPkAlias, playerFp: playerFp, renderBoardPage: renderBoardPage, renderBoardEntry: renderBoardEntry, scanCountText: scanCountText, DEFAULT_PK_SERVER: DEFAULT_PK_SERVER, loadPk: loadPk, reportPkAuto: reportPkAuto, fetchPkBoard: fetchPkBoard, getPkAutoState: function () { return pkAutoState; }, resetPkAutoThrottle: resetPkAutoThrottle, shapeFingerprint: shapeFingerprint, availableYears: availableYears, rangeBounds: rangeBounds,
       readGachaSummaries: readGachaSummaries, nameFragments: nameFragments, isBadKeyword: isBadKeyword,
       gachaDiagText: gachaDiagText, getGachaDiag: function () { return gachaCache.diag; },
       cacheReady: cacheReady, getCacheStore: function () { return cacheStore; },
