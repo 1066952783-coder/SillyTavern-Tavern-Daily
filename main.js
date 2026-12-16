@@ -1,4 +1,4 @@
-/* 酒馆日报 v0.4.6
+/* 酒馆日报 v0.4.7
  * 像年度总结一样看自己在酒馆的日子：几点在聊、和哪张卡聊、聊了多久、
  * 推进了几条剧情线、关键词、题材占比、称号。
  * 日/周/月/年四档，八套美化主题。
@@ -8,14 +8,14 @@
  */
 (function () {
   'use strict';
-  var VERSION = '0.4.6';
+  var VERSION = '0.4.7';
   var DEFAULT_PK_SERVER = 'https://tavern-pk.mary123456abcat.workers.dev'; // 官方榜（公开地址）
   var SUMMARY_SCHEMA = 4; // 摘要结构版本：升级不触发全量补扫，缺字段用默认值
   var SCAN_FETCH_LIMIT = 300; // 首次/补扫单次最多拉全文条数，防 1643 条线卡死
   var SCAN_RECENT_DAYS = 90; // 常规扫描只拉近 90 天有活动的线全文
   var BACKFILL_BATCH = 150; // 待补线后台每批上限，空闲分批补完不卡
   var BACKFILL_FAIL_MAX = 2; // 同一条线连续读失败这么多次就先跳过，不堵后面的线
-  var CHANGELOG = 'v0.4.6：榜单点刷新立刻变刷新中并禁用，真拉最新榜（绕过缓存节流），成功显示已刷新时间、失败大白话提示保留旧榜，10秒超时自动恢复；流畅大修：删吸顶头页签和吸底按钮、按钮过渡和大阴影，滑动切页不再整层重绘。';
+  var CHANGELOG = 'v0.4.7：滑动流畅大修：单滚动容器、删残留吸顶进度条、滚动中暂停重渲染和高清换图、封面图封顶减重绘；点设置不再乱跳：切页明确回顶一次、关滚动锚定、抽屉展开保持标题位置。';
   var REPO = '1066952783-coder/SillyTavern-Tavern-Daily';
   var SETTINGS_KEY = 'tavern_daily_settings_v1';
   var CACHE_KEY = 'tavern_daily_cache_v2';
@@ -3569,6 +3569,32 @@
       '.td-board-refresh-status[data-kind="ok"]{color:var(--td-accent);font-weight:650}',
       '.td-board-refresh-status[data-kind="err"]{color:var(--td-accent2);font-weight:650}',
       '.td-board-refresh[disabled]{opacity:.65}',
+      /* v0.4.7 滚动流畅：单滚动容器、删残留sticky、关滚动锚定防乱跳、封面减重绘 */
+      '#td-overlay{overflow:hidden!important}',
+      '#td-modal{overflow-anchor:none;scroll-behavior:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;touch-action:pan-y}',
+      '.td-body,#td-scan-slot,#td-modal *{overflow-anchor:none}',
+      '.td-top-progress{position:static}',
+      '.td-log{overflow-y:visible;max-height:none}',
+      '.td-sheet-card{overflow-y:visible;max-height:none}',
+      '#td-modal .td-ava,#td-modal .td-bava,#td-modal .td-line-ava,#td-modal .td-title-ava,#td-modal .td-tier-recent .td-ava,#td-modal .td-orb{box-shadow:none}',
+      '.td-cover{max-height:54vh;min-height:300px;contain:paint}',
+      '.td-cover-shade{top:auto;height:46%}',
+      '.td-cover-bg{display:none}',
+      '.td-sheet-hero{max-height:50vh;contain:paint}',
+      /* 横线固定：删漂移的页签指示线，选中态用按钮下边框（不随滚动跑） */
+      '.td-nav-ind{display:none!important}',
+      '.td-nav button{border-bottom:2px solid transparent}',
+      '.td-nav button.on{border-bottom:2px solid var(--td-accent)}',
+      /* 纪念日行：头像+完整名字+天数徽章，整行可点进详情，不挤不竖排 */
+      '.td-anniv-row{display:flex;align-items:center;gap:12px;min-height:56px;padding:10px 0;border-bottom:1px solid var(--td-line)}',
+      '.td-anniv-row:last-child{border-bottom:none}',
+      '.td-anniv-ava{width:44px;height:44px;border-radius:50%;object-fit:cover;flex:none;border:2.5px solid var(--td-surface);outline:1.5px solid var(--td-line)}',
+      '.td-anniv-ava-fb{width:44px;height:44px;border-radius:50%;flex:none;display:none;align-items:center;justify-content:center;background:var(--td-chip);color:var(--td-accent)}',
+      '.td-anniv-main{flex:1;min-width:0}',
+      '.td-anniv-name{display:block;font-weight:700;font-size:15px;line-height:1.4;overflow-wrap:anywhere;white-space:normal}',
+      '.td-anniv-sub{display:block;color:var(--td-sub);font-size:13px;line-height:1.5;overflow-wrap:anywhere}',
+      '.td-anniv-badge{flex:none;background:var(--td-chip);color:var(--td-accent);border:1px solid var(--td-line);border-radius:999px;padding:4px 10px;font-size:13px;font-weight:700;white-space:nowrap}',
+      '.td-anniv-chev{flex:none;color:var(--td-sub);font-size:18px}',
     ].join('\n');
     return themeCssCache;
   }
@@ -3762,7 +3788,7 @@
       ? ' onload="if(this.naturalWidth&&this.naturalWidth<420)this.classList.add(\'td-img-lowres\')"'
       : '';
     return '<img class="' + cls + '" src="' + src + '" alt="" loading="lazy" ' +
-      (cls === 'td-line-ava' ? 'width="52" height="64" ' : '') +
+      (cls === 'td-line-ava' ? 'width="52" height="64" ' : cls === 'td-anniv-ava' ? 'width="44" height="44" ' : '') +
       'decoding="async"' + onload + ' onerror="' + onerr + '">' +
       '<span class="' + fbCls + '" aria-hidden="true">' + fb + '</span>';
   }
@@ -5201,14 +5227,22 @@
       .map(function (c) { c.days = Math.floor((now - c.ts) / 86400000); return c; })
       .filter(function (c) { return c.days >= 100; })
       .sort(function (a, b) { return b.days - a.days; }).slice(0, 5);
+    function annivRow(avatar, name, sub, badge) {
+      return '<div class="td-anniv-row td-clickable"' + charAttrs(avatar, name) + '>' +
+        avatarImg(avatar, name, 'td-anniv-ava', 'td-anniv-ava-fb') +
+        '<span class="td-anniv-main"><span class="td-anniv-name">' + esc(name) + '</span>' +
+        '<span class="td-anniv-sub">' + sub + '</span></span>' +
+        (badge ? '<span class="td-anniv-badge">' + badge + '</span>' : '') +
+        '<span class="td-anniv-chev">›</span></div>';
+    }
     var annivHtml = (anniv.length ? anniv.map(function (c) {
-        return '<div class="td-sleep-row td-anniv-row"><span class="td-anniv-name">' + esc(c.name) + '</span><span class="td-sleep-time">认识 ' + c.days + ' 天' +
-          (c.days >= 365 ? ' · 满一年' : c.days >= 100 ? ' · 满百天' : '') + '</span>' +
-          '<span class="td-sleep-char">第一次聊天 ' + fmtDate(c.ts) + '</span></div>';
+        return annivRow(c.avatar, c.name, '第一次聊天 ' + fmtDate(c.ts),
+          '认识 ' + c.days + ' 天' + (c.days >= 365 ? ' · 满一年' : c.days >= 100 ? ' · 满百天' : ''));
       }).join('') : '<p class="td-sub">还没有满 100 天的角色，慢慢陪就有了。</p>') +
-      (longest ? '<div class="td-sleep-row"><span>陪伴最久的线</span><span class="td-sleep-time">' + esc(longest.charName) + ' · ' + (longest.totalFloors || 0) + ' 楼</span></div>' : '') +
-      (sleepiest ? '<div class="td-sleep-row"><span>沉睡最久的线</span><span class="td-sleep-time">' + esc(sleepiest.charName) + ' · ' +
-        Math.floor((now - sleepiest.lastTs) / 86400000) + ' 天没聊</span><span class="td-sleep-char">最后 ' + fmtDate(sleepiest.lastTs) + '</span></div>' : '');
+      (longest ? annivRow(longest.avatar, longest.charName, '陪伴最久的线', (longest.totalFloors || 0) + ' 楼') : '') +
+      (sleepiest ? annivRow(sleepiest.avatar, sleepiest.charName,
+        '沉睡最久的线 · 最后 ' + fmtDate(sleepiest.lastTs),
+        Math.floor((now - sleepiest.lastTs) / 86400000) + ' 天没聊') : '');
     // 年度热力图：近 365 天 div 网格一次生成
     var daily = st.dailyMinutes || {};
     var cells = '', maxMin = 1;
@@ -5680,7 +5714,19 @@
       });
     } catch (e) {}
   }
+  var scrollDeferTimer = 0;
+  function panelScrolling() { return Date.now() < (ui._scrollingUntil || 0); }
   function renderBody() {
+    // 滚动中不重渲染（用户点击的强制渲染除外）：后台更新等停稳180ms再一次画完，下滑不卡不跳
+    if (ui.open && panelScrolling() && !ui._forceRender) {
+      if (!scrollDeferTimer) {
+        scrollDeferTimer = setTimeout(function () {
+          scrollDeferTimer = 0;
+          if (ui.open && !destroyed) renderBody();
+        }, 200);
+      }
+      return;
+    }
     var renderT0 = perfNow();
     var modal0 = doc.getElementById('td-modal');
     var keepScroll = modal0 ? modal0.scrollTop : 0;
@@ -5688,6 +5734,8 @@
     var bodyBefore = doc.getElementById('td-body');
     var htmlBefore = bodyBefore ? bodyBefore._lastPageHtml : null;
     renderBodyInner();
+    var modalR = doc.getElementById('td-modal');
+    if (modalR && keepScroll && renderBody._key === keepKey && modalR.scrollTop !== keepScroll) modalR.scrollTop = keepScroll;
     var bodyAfter = doc.getElementById('td-body');
     if (bodyAfter && bodyAfter._lastPageHtml === htmlBefore && htmlBefore != null) {
       var renderMs0 = perfNow() - renderT0;
@@ -5702,6 +5750,19 @@
         d.addEventListener('toggle', function () {
           ui.setOpen = ui.setOpen || { data: true };
           ui.setOpen[d.getAttribute('data-td-drawer')] = d.open;
+        });
+        var headEl = d.querySelector('.td-set-drawer-head');
+        if (headEl) headEl.addEventListener('click', function () {
+          var m0 = doc.getElementById('td-modal');
+          if (!m0 || !headEl.getBoundingClientRect) return;
+          var topBefore = headEl.getBoundingClientRect().top;
+          var scrollBefore = m0.scrollTop;
+          setTimeout(function () {
+            try {
+              var delta = headEl.getBoundingClientRect().top - topBefore;
+              if (delta) m0.scrollTop = scrollBefore + delta; // 抽屉展开标题不跳走
+            } catch (e) {}
+          }, 0);
         });
       });
     } catch (e) {}
@@ -5827,6 +5888,7 @@
   }
   var lastScanUiAt = 0;
   function updateScanUi(force) {
+    if (!force && panelScrolling()) return; // 滚动中不刷进度DOM
     var nowUi = Date.now();
     if (!force && scanState.running && nowUi - lastScanUiAt < 1000) return; // 最多1秒刷一次
     lastScanUiAt = nowUi;
@@ -5910,7 +5972,8 @@
       b.className = b.getAttribute('data-td-page') === ui.page ? 'on' : '';
     });
     positionIndicators(modal);
-    if (hostWin.requestAnimationFrame) {
+    if (hostWin.requestAnimationFrame && syncNav._page !== ui.page) {
+      syncNav._page = ui.page;
       hostWin.requestAnimationFrame(function () {
         var m2 = doc.getElementById('td-modal');
         if (m2 && ui.open) positionIndicators(m2);
@@ -5955,6 +6018,12 @@
       '<div id="td-scan-slot"></div><div class="td-body" id="td-body"></div></div>';
     doc.body.appendChild(overlay);
     ui.open = true;
+    try {
+      var modalS = doc.getElementById('td-modal');
+      if (modalS) modalS.addEventListener('scroll', function () {
+        ui._scrollingUntil = Date.now() + 160;
+      }, { passive: true });
+    } catch (e) {}
     try { installTapGuard(); } catch (e) {}
     overlay.setAttribute('data-no-capture', '1');
     // 退出最先绑，渲染崩了也能关；面板内点击走 document 级双保险委托
@@ -6028,6 +6097,8 @@
       if (ui.detail) { recordClick('char-detail', '切页签清掉详情页', '页签'); ui.detail = null; }
       ui.page = validPage(pageBtn.getAttribute('data-td-page'));
       renderBody();
+      var modalP = doc.getElementById('td-modal');
+      if (modalP) modalP.scrollTop = 0; // 切页明确回顶一次，不二次跳
       if (ui.page === 'board') loadPkBoardUi(); // 切到榜单页才拉榜
       return;
     }
@@ -6058,11 +6129,11 @@
         settings.motion = !settings.motion; saveSettings(); renderBody();
         toast(settings.motion ? '动效已打开' : '动效已关，页面静止了');
       } else if (action === 'goto-settings') {
-        ui.detail = null; ui.page = 'settings'; renderBody();
+        ui.detail = null; ui.page = 'settings'; renderBody(); var mGs = doc.getElementById('td-modal'); if (mGs) mGs.scrollTop = 0;
       } else if (action === 'goto-review') {
-        ui.detail = null; ui.page = 'review'; renderBody();
+        ui.detail = null; ui.page = 'review'; renderBody(); var mGr = doc.getElementById('td-modal'); if (mGr) mGr.scrollTop = 0;
       } else if (action === 'goto-board') {
-        ui.detail = null; ui.page = 'board'; renderBody(); loadPkBoardUi();
+        ui.detail = null; ui.page = 'board'; renderBody(); var mGb = doc.getElementById('td-modal'); if (mGb) mGb.scrollTop = 0; loadPkBoardUi();
       } else if (action === 'rescan') {
         ensureCacheShape();
         cache.chars = {};
@@ -6551,6 +6622,7 @@
     catch (e) { return false; }
   }
   function hdProcessBatch() {
+    if (ui.open && panelScrolling()) { hdScheduled = false; setTimeout(hdSchedule, 200); return; }
     hdScheduled = false;
     if (destroyed || settings.hdImages === false) { hdQueue = []; return; }
     if (ui.open) { setTimeout(hdSchedule, 800); return; } // 面板开着时酒馆在后面，先不换图抢主线程
@@ -6726,7 +6798,7 @@
       fpMatches: fpMatches, summaryNeedsUpgrade: summaryNeedsUpgrade, normalizeSummaryDefaults: normalizeSummaryDefaults,
       selectFetchJobs: selectFetchJobs, scanPendingBackfill: scanPendingBackfill, maybeBackfillPending: maybeBackfillPending, itemLastTs: itemLastTs,
       SCAN_FETCH_LIMIT: SCAN_FETCH_LIMIT, BACKFILL_BATCH: BACKFILL_BATCH, floorMinutes: floorMinutes, tupleFloor: tupleFloor, backfillProgress: backfillProgress, scheduleIdleBackfill: scheduleIdleBackfill, resetPendingFails: resetPendingFails, fmtEta: fmtEta, myPkData: myPkData, PK_REPORT_GAP: PK_REPORT_GAP, PK_BOARD_CACHE: PK_BOARD_CACHE, PK_MANUAL_REFRESH_GAP: PK_MANUAL_REFRESH_GAP, parseTs: parseTs,
-      getPerfState: function () { return perfState; }, getAutoBackfillStarted: function () { return autoBackfillStarted; },
+      getPerfState: function () { return perfState; }, panelScrolling: panelScrolling, renderBody: renderBody, getAutoBackfillStarted: function () { return autoBackfillStarted; },
       resetPerfState: function () {
         perfState = { maxSliceMs: 0, maxRenderMs: 0, maxOpenMs: 0, maxComputeMs: 0, maxDetailMs: 0, yields: 0, deferredChunks: 0 };
       }
