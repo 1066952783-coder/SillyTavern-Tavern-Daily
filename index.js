@@ -1,7 +1,8 @@
-/* 酒馆日报加载头：优先用「单独更新」缓存下来的更新版本，
- * 缓存比本体旧就丢弃；本体代码在下面，缓存版更新时本体会自停让位。 */
+/* 酒馆日报加载头 v0.4.3：单独更新的新代码主存 IndexedDB、localStorage 镜像。
+ * 加载时先读缓存（IDB+本地取最新），比本体新才跑缓存、本体不抢跑覆盖；
+ * 缓存不比本体新就丢弃跑本体。旧副本自停在 main.js 头部处理。 */
 (function () {
-  var EMBEDDED = '0.4.2';
+  var EMBEDDED = '0.4.3';
   function verCmp(a, b) {
     var x = String(a).split('.').map(Number), y = String(b).split('.').map(Number);
     for (var i = 0; i < 3; i++) { if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) - (y[i] || 0); }
@@ -9,23 +10,62 @@
   }
   var hostWin = window;
   try { if (window.parent && window.parent !== window && window.parent.document) hostWin = window.parent; } catch (e) {}
-  try {
-    var raw = hostWin.localStorage.getItem('tavern_daily_main_cache');
-    if (raw) {
-      var cache = JSON.parse(raw);
-      if (cache && cache.code && cache.version && verCmp(cache.version, EMBEDDED) > 0) {
-        if (hostWin.__tavernDailyCacheEval !== cache.version) {
-          hostWin.__tavernDailyCacheEval = cache.version;
-          hostWin.eval(cache.code);
-        }
-      } else {
-        hostWin.localStorage.removeItem('tavern_daily_main_cache');
+  var booted = false;
+  function bootEmbedded() {
+    if (booted) return; booted = true;
+    try { var fn = hostWin.__tdEmbeddedMain || window.__tdEmbeddedMain; fn && fn(); } catch (e) {}
+  }
+  function bootCache(cache) {
+    if (booted) return; booted = true;
+    try {
+      if (hostWin.__tavernDailyCacheEval !== cache.version) {
+        hostWin.__tavernDailyCacheEval = cache.version;
+        hostWin.eval(cache.code);
       }
+    } catch (e) { booted = false; bootEmbedded(); }
+  }
+  function localCache() {
+    try {
+      var raw = hostWin.localStorage.getItem('tavern_daily_main_cache');
+      if (raw) { var c = JSON.parse(raw); if (c && c.code && c.version) return c; }
+    } catch (e) {}
+    return null;
+  }
+  function idbCache(done) {
+    var finished = false;
+    function finish(v) { if (!finished) { finished = true; done(v); } }
+    try {
+      if (!hostWin.indexedDB) return finish(null);
+      var req = hostWin.indexedDB.open('tavern-daily', 1);
+      req.onupgradeneeded = function () { try { req.result.createObjectStore('kv'); } catch (e) {} };
+      req.onerror = function () { finish(null); };
+      req.onblocked = function () { finish(null); };
+      req.onsuccess = function () {
+        try {
+          var db = req.result;
+          var tx = db.transaction('kv', 'readonly');
+          var get = tx.objectStore('kv').get('main_cache');
+          tx.oncomplete = function () { try { db.close(); } catch (e) {} finish(get.result || null); };
+          tx.onerror = function () { finish(null); };
+        } catch (e) { finish(null); }
+      };
+      setTimeout(function () { finish(null); }, 1200); // IDB 读太久先跑本体，本体自愈会再切新版
+    } catch (e) { finish(null); }
+  }
+  idbCache(function (fromIdb) {
+    var cand = [fromIdb, localCache()].filter(function (c) { return c && c.code && c.version; });
+    cand.sort(function (a, b) { return verCmp(b.version, a.version); });
+    var best = cand[0];
+    if (best && verCmp(best.version, EMBEDDED) > 0) { bootCache(best); return; }
+    if (best && verCmp(best.version, EMBEDDED) < 0) {
+      try { hostWin.localStorage.removeItem('tavern_daily_main_cache'); } catch (e) {}
     }
-  } catch (e) {}
+    bootEmbedded();
+  });
 })();
 
-/* 酒馆日报 v0.4.2
+window.__tdEmbeddedMain = function () {
+/* 酒馆日报 v0.4.3
  * 像年度总结一样看自己在酒馆的日子：几点在聊、和哪张卡聊、聊了多久、
  * 推进了几条剧情线、关键词、题材占比、称号。
  * 日/周/月/年四档，八套美化主题。
@@ -35,14 +75,14 @@
  */
 (function () {
   'use strict';
-  var VERSION = '0.4.2';
+  var VERSION = '0.4.3';
   var DEFAULT_PK_SERVER = 'https://tavern-pk.mary123456abcat.workers.dev'; // 官方榜（公开地址）
   var SUMMARY_SCHEMA = 4; // 摘要结构版本：升级不触发全量补扫，缺字段用默认值
   var SCAN_FETCH_LIMIT = 300; // 首次/补扫单次最多拉全文条数，防 1643 条线卡死
   var SCAN_RECENT_DAYS = 90; // 常规扫描只拉近 90 天有活动的线全文
   var BACKFILL_BATCH = 150; // 待补线后台每批上限，空闲分批补完不卡
   var BACKFILL_FAIL_MAX = 2; // 同一条线连续读失败这么多次就先跳过，不堵后面的线
-  var CHANGELOG = 'v0.4.2：人物详情放弃浮层，改成面板内页面——点封面直接在面板里翻到详情页（大图/关键词/上次聊到哪里），顶部返回键回原来的页和周期，不再有层级被压住的问题。';
+  var CHANGELOG = 'v0.4.3：头像奖牌更萌、称号卡改清透奶油、详情打开更快、滑动不再误触进详情、节选剥掉状态栏、设置改抽屉、榜单先引导起昵称、单独更新存进 IndexedDB 刷新不回退旧版。';
   var REPO = '1066952783-coder/SillyTavern-Tavern-Daily';
   var SETTINGS_KEY = 'tavern_daily_settings_v1';
   var CACHE_KEY = 'tavern_daily_cache_v2';
@@ -368,8 +408,22 @@
     var d = new Date(ts);
     return String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0');
   }
-  function cleanText(s) {
+  // 状态栏剥离：[Info ...][Quote ...][Outfit ...]、【状态栏】…、<status>…</status>
+  // 这类是给模型看的场景标记，不是正文；节选和关键词都只留正文
+  function stripStatusBlocks(s) {
     s = String(s || '');
+    if (s.indexOf('[') < 0 && s.indexOf('【') < 0 && s.indexOf('<') < 0 && s.indexOf('状态') < 0) return s;
+    return s
+      .replace(/<(status|state|info|scene)[\s\S]*?<\/\1>/gi, ' ')
+      .replace(/【\s*(状态栏|状态|场景|信息)\s*】[\s\S]*?【\s*\/\s*(状态栏|状态|场景|信息)\s*】/g, ' ')
+      .replace(/\[\s*(Info|Quote|Outfit|Status|State|Scene|Time|Date|Location|Weather|状态栏|状态|时间|日期|地点|场景|天气|衣着|服装|心情|好感度?|关系)\b[^\]]*\]/gi, ' ')
+      .replace(/\[[^\]\n]{0,400}\]/g, function (blk) {
+        return /(星期[一二三四五六日天]|\d+\s*°C|状态栏|Info\b|Quote\b|Outfit\b)/.test(blk) ? ' ' : blk;
+      })
+      .replace(/^\s*(状态栏|【状态[^】]*】)\s*[:：][^\n]*$/gm, ' ');
+  }
+  function cleanText(s) {
+    s = stripStatusBlocks(String(s || ''));
     if (!/[<`#>*~|\\{]/.test(s)) return s; // 无标记快路，少跑五遍正则
     return s
       .replace(/<(thinking|think|reasoning|thought)[\s\S]*?<\/\1>/gi, ' ')
@@ -3437,6 +3491,52 @@
       '.td-tier-recent .td-ava,.td-tier-recent .td-ava-fb{margin:0}',
       '.td-tier-recent-name{font-size:12.5px;color:var(--td-ink);line-height:1.35;overflow-wrap:anywhere}',
       '.td-pressed{outline:3px solid var(--td-accent);outline-offset:-3px}',
+      /* v0.4.3 萌头像/奶油称号卡/柔和按下/设置抽屉/榜单引导/整体收边 */
+      '.td-bava{border:2px solid var(--td-surface);box-shadow:0 0 0 1.5px var(--td-line)}',
+      '.td-bava-spark{position:absolute;top:-4px;right:-3px;font-style:normal;font-size:10px;line-height:1;color:var(--td-gold)}',
+      '.td-orb{position:relative;border:2.5px solid var(--td-surface);box-shadow:0 0 0 1.5px var(--td-line);background:var(--td-chip)}',
+      '.td-orb-spark{position:absolute;font-style:normal;line-height:1;color:var(--td-gold)}',
+      '.td-orb-spark-a{top:9px;right:13px;font-size:12px}',
+      '.td-orb-spark-b{bottom:11px;left:12px;font-size:10px;color:var(--td-accent2)}',
+      '.td-tier-recent .td-ava,.td-tier-recent .td-ava-fb{width:54px;height:54px;border:2.5px solid var(--td-surface);box-shadow:0 0 0 1.5px var(--td-line)}',
+      '.td-ava{border:2px solid var(--td-surface);box-shadow:0 0 0 1px var(--td-line)}',
+      '.td-ava-fb,.td-line-fb,.td-topfb,.td-mem-fb{background:var(--td-chip);color:var(--td-gold)}',
+      '.td-line-ava{border-radius:16px;border:2px solid var(--td-surface);box-shadow:0 0 0 1px var(--td-line)}',
+      '#td-modal[data-td-theme] .td-titlecard{background:var(--td-surface)!important;color:var(--td-ink)!important;border:1px solid var(--td-line);border-radius:var(--td-radius);padding:18px;box-shadow:none}',
+      '#td-modal[data-td-theme] .td-titlecard .td-card-lab{color:var(--td-accent)!important}',
+      '#td-modal[data-td-theme] .td-titlecard-sub{color:var(--td-sub)!important}',
+      '#td-modal[data-td-theme] .td-titlecard .td-concept{color:var(--td-sub)!important;border-top:1px solid var(--td-line);padding-top:9px;margin-top:11px;font-size:12.5px;line-height:1.65}',
+      '.td-title-lab{display:flex;align-items:center;gap:6px}',
+      '.td-title-ico{width:15px;height:15px;color:var(--td-gold);flex:none}',
+      '.td-titlecard-name{display:flex;align-items:center;gap:10px;font-size:25px;letter-spacing:.02em}',
+      '.td-title-ava{width:38px;height:38px;border-radius:50%;object-fit:cover;border:2px solid var(--td-surface);box-shadow:0 0 0 1.5px var(--td-line);flex:none}',
+      '.td-pressed{outline:none!important;background:var(--td-chip)!important;transform:scale(.99)}',
+      '.td-clickable{transition:transform .12s ease,background-color .12s ease}',
+      '.td-rank-go{flex:none;border:1px solid var(--td-line);background:var(--td-chip);color:var(--td-accent);border-radius:999px;padding:7px 13px;font-size:13px;font-weight:700;cursor:pointer;font-family:inherit;touch-action:manipulation}',
+      '.td-rank-go:active{transform:scale(.96)}',
+      '.td-card{padding:18px}',
+      '.td-body{padding:10px 18px 34px}',
+      '.td-h1{letter-spacing:.02em}',
+      '.td-card-lab{letter-spacing:.16em}',
+      '.td-sub{line-height:1.7}',
+      '.td-row{padding:12px 0}',
+      '.td-btn-primary{background:var(--td-accent);border-color:var(--td-accent);color:#fff;box-shadow:none}',
+      '.td-switch.on{background:var(--td-accent);box-shadow:none}',
+      '.td-set-drawer{margin-top:12px;background:var(--td-surface);border:1px solid var(--td-line);border-radius:var(--td-radius);overflow:hidden}',
+      '.td-set-drawer-head{display:flex;align-items:center;gap:10px;padding:16px 18px;cursor:pointer;list-style:none;touch-action:manipulation}',
+      '.td-set-drawer-head::-webkit-details-marker{display:none}',
+      '.td-set-drawer-head .td-set-group-title{margin:0;font-size:15px;letter-spacing:.1em;color:var(--td-ink)}',
+      '.td-set-drawer-sub{flex:1;min-width:0;color:var(--td-sub);font-size:12.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-align:right}',
+      '.td-set-drawer-chev{flex:none;color:var(--td-sub);font-size:18px;line-height:1;transition:transform .15s ease}',
+      '.td-set-drawer[open] .td-set-drawer-chev{transform:rotate(90deg)}',
+      '.td-set-drawer .td-set-list{border:none;border-radius:0;border-top:1px solid var(--td-line);padding:2px 18px 8px;box-shadow:none}',
+      '.td-guide-step{display:flex;gap:11px;margin-top:14px;align-items:flex-start}',
+      '.td-guide-no{flex:none;width:24px;height:24px;border-radius:50%;background:var(--td-chip);border:1.5px solid var(--td-line);color:var(--td-accent);font-size:13px;font-weight:700;display:flex;align-items:center;justify-content:center;margin-top:1px}',
+      '.td-guide-main{flex:1;min-width:0}',
+      '.td-guide-lab{font-weight:700;font-size:14.5px;margin-bottom:7px}',
+      '.td-guide-main p{margin:0}',
+      '.td-consent .td-pk-input{width:100%;box-sizing:border-box}',
+      '.td-consent{border:1px solid var(--td-line);background:var(--td-surface)}',
       '.td-detail-page .td-sheet-btns .td-btn{touch-action:manipulation}',
     ].join('\n');
     return themeCssCache;
@@ -3644,8 +3744,10 @@
     var thumb = '/thumbnail?type=avatar&file=' + encodeURIComponent(avatar);
     var src = '/characters/' + encodeURIComponent(avatar);
     var fgErr = "if(!this.dataset.tdFb){this.dataset.tdFb=1;this.src='" + thumb + "';}else{this.style.display='none';var f=this.parentNode.querySelector('.td-cover-fb');if(f)f.style.display='flex';}";
+    // 先出缩略图（小、解码快）再换原图：打开详情/封面不被大图原图解码卡住
+    var fgLoad = "if(!this.dataset.tdOrig){this.dataset.tdOrig=1;var o=new Image();var im=this;o.onload=function(){im.src=o.src;};o.src='" + src + "';}";
     return '<div class="td-cover-bg" aria-hidden="true"></div>' +
-      '<img class="td-cover-img" src="' + src + '" alt="" loading="eager" decoding="async" fetchpriority="high" draggable="false" onerror="' + fgErr + '">' +
+      '<img class="td-cover-img" src="' + thumb + '" alt="" loading="eager" decoding="async" fetchpriority="high" draggable="false" onload="' + fgLoad + '" onerror="' + fgErr + '">' +
       '<span class="td-cover-fb" aria-hidden="true">' + fb + '</span>';
   }
   function charAttrs(avatar, name) {
@@ -4154,33 +4256,53 @@
     var kind = rank === 0 ? 'crown' : rank === 1 ? 'moon' : rank === 2 ? 'star'
       : ['cup', 'leaf', 'moon', 'star'][h % 4];
     return '<span class="td-bava ' + cls + '" style="background:' + c[0] + ';color:' + c[1] + (style ? ';' + style : '') + '" aria-hidden="true">' +
-      badgeIcon(kind) + (extra || '') + '</span>';
+      badgeIcon(kind) + '<i class="td-bava-spark">✦</i>' + (extra || '') + '</span>';
   }
   function pkJoined() { return settings.pkConsent === 'yes' && !!settings.pkAuto; }
   function consentCardHtml() {
-    if (settings.pkConsent === 'yes') return '';
-    if (settings.pkConsent === 'no') {
-      return '<div class="td-join-strip"><span>你还没加入时长 PK，榜单可以随便看。想比一比随时加入，只公开昵称、时长和段位。</span>' +
-        '<button class="td-btn td-btn-primary" data-td-action="pk-consent-yes" style="flex:none">愿意，加入 PK</button></div>';
+    var pk = loadPk();
+    if (settings.pkConsent === 'yes') {
+      return '<div class="td-join-strip"><span>你已加入时长 PK，榜上昵称是「' + esc(pk.name) + '」。改名不丢排名。</span>' +
+        '<button class="td-btn" data-td-action="pk-rename-focus" style="flex:none">改昵称</button></div>';
     }
     var oldUser = !!settings.pkAuto;
+    var isDefaultName = /^酒馆常客#\d+$/.test(pk.name || '');
+    // 引导顺序：先起昵称 -> 看清只公开什么 -> 点愿意加入
     return '<div class="td-consent" id="td-consent-card">' +
-      '<div class="td-card-lab">先问你一句</div>' +
+      '<div class="td-card-lab">加入时长 PK，先花十秒</div>' +
       '<div class="td-consent-title">' + (oldUser
         ? '还愿意公开你的陪伴时长吗？'
-        : '愿意公开你的陪伴时长，加入时长 PK 吗？') + '</div>' +
-      '<p>加入后，榜上只显示你的<b>昵称、陪伴时长和段位</b>，和朋友比谁在酒馆待得久。</p>' +
-      '<p><b>不会公开</b>你和谁聊、聊了什么，聊天内容永远只在你自己手机里。改名不丢排名，随时能退出，退出会把榜上你那行删掉。</p>' +
+        : '起个昵称，就能和朋友比谁在酒馆待得久') + '</div>' +
+      '<div class="td-guide-step"><span class="td-guide-no">1</span><div class="td-guide-main">' +
+      '<div class="td-guide-lab">榜上显示什么名字？</div>' +
+      '<input id="td-pk-guide-name" class="td-pk-input" maxlength="24" value="' + (isDefaultName ? '' : esc(pk.name)) + '" placeholder="比如：小月亮（最多20个字）">' +
+      '</div></div>' +
+      '<div class="td-guide-step"><span class="td-guide-no">2</span><div class="td-guide-main">' +
+      '<div class="td-guide-lab">只公开这三样</div>' +
+      '<p>榜上只显示你的<b>昵称、陪伴时长和段位</b>。<b>不会公开</b>你和谁聊、聊了什么，聊天内容永远只在你自己手机里。改名不丢排名，随时能退出，退出会把榜上你那行删掉。</p>' +
+      '</div></div>' +
       '<div class="td-consent-btns">' +
       '<button class="td-btn td-btn-primary" data-td-action="pk-consent-yes">' + (oldUser ? '愿意，继续公开' : '愿意，加入 PK') + '</button>' +
       '<button class="td-btn" data-td-action="pk-consent-no">' + (oldUser ? '不愿意，退出 PK' : '先不加入，只看看') + '</button>' +
-      '</div><p>打开开关，就能上榜；不点愿意，绝不会把你的时长报上去。</p></div>';
+      '</div><p>不点愿意，绝不会把你的时长报上去；榜单可以随便看。</p></div>';
   }
   function joinPk() {
+    var nameEl = doc.getElementById('td-pk-guide-name');
+    if (nameEl) {
+      var name = String(nameEl.value || '').trim();
+      if (!name) { toast('先起个昵称，榜上就显示这个名字', 'warning'); try { nameEl.focus(); } catch (e) {} return false; }
+      if (name.length > 20) { toast('昵称最多 20 个字，短一点吧', 'error'); return false; }
+      var pk = loadPk();
+      if (pk.name !== name) {
+        pk.aliases = cleanAliases((pk.aliases || []).concat([pk.name]), name);
+        pk.name = name; savePk(pk); pkStatsCache.data = null;
+      }
+    }
     settings.pkConsent = 'yes'; settings.pkAuto = true; saveSettings();
     resetPkAutoThrottle(); renderBody();
     toast(pkServerBase() ? '已加入时长 PK，正在上榜' : '已加入，但榜单地址是空的，填上官方榜地址就能上榜');
     loadPkBoardUi();
+    return true;
   }
   function removePkRow() {
     if (!pkServerBase()) return Promise.resolve('noserver');
@@ -4218,6 +4340,7 @@
     try {
       if (ev) { try { ev.preventDefault(); ev.stopPropagation(); } catch (e) {} }
       if (destroyed) return false;
+      if (typeof suppressCharClickUntil !== 'undefined' && Date.now() < suppressCharClickUntil) return false; // 滑动松手补的 click 不误触
       var avatar = el && el.getAttribute ? (el.getAttribute('data-td-avatar') || '') : '';
       var name = el && el.getAttribute ? (el.getAttribute('data-td-name') || '') : '';
       recordClick('char-detail', '封面内联点击已收到', describeTapTarget(ev && ev.target));
@@ -4303,9 +4426,10 @@
       });
     });
     var fragSet = nameFragments([name]);
+    var STATUS_KW = { '状态栏': 1, '星期': 1, '江雾': 1, '大平层': 1, '主卧': 1, '书房': 1, '餐厅': 1, '阴天': 1, '雨歇': 1, '定制': 1, '西装': 1, '马甲': 1, '衬衫': 1, '袖口': 1, '领口': 1, '纽扣': 1 };
     return Object.keys(counts)
-      .filter(function (w) { return counts[w] >= 2 && !isBadKeyword(w, fragSet) && w !== name; })
-      .map(function (w) { return { word: w, count: Math.round(counts[w]), score: Math.sqrt(counts[w]) * kwWeight(w), ctx: ctxs[w] || '' }; })
+      .filter(function (w) { return counts[w] >= 2 && !isBadKeyword(w, fragSet) && w !== name && !STATUS_KW[w]; })
+      .map(function (w) { return { word: w, count: Math.round(counts[w]), score: Math.sqrt(counts[w]) * kwWeight(w), ctx: stripStatusBlocks(ctxs[w] || '').replace(/\s+/g, ' ').trim() }; })
       .sort(function (a, b) { return b.score - a.score; })
       .slice(0, 12);
   }
@@ -4329,6 +4453,7 @@
     if (ui.detail && ui.detail.key === sheetKey) return; // 内联+直绑+委托双发只开一次
     lastSheetKey = sheetKey; lastSheetOpenAt = Date.now();
     var t0 = perfNow();
+    try { cancelIdleBackfill(); } catch (e) {} // 打开详情时后台补全让路，先保证点开不卡
     try { ensureStyle(); } catch (e) {}
     try { cleanupResidualLayers(); } catch (e) {}
     if (!doc.getElementById('td-body')) openPanel(); // 面板没开先开面板，详情页在面板里
@@ -4351,14 +4476,18 @@
     if (modal) modal.scrollTop = 0;
     perfState.maxDetailMs = Math.max(perfState.maxDetailMs || 0, perfNow() - t0);
     recordClick('char-detail', '详情页已打开：' + (name || avatar || '') + '（面板内页面）', '封面');
-    setTimeout(function () {
+    // 分帧填：骨架先同步出，下一帧再算关键词/拉节选，不堵点开那一下
+    var nextFrame = hostWin.requestAnimationFrame
+      ? function (fn) { hostWin.requestAnimationFrame(function () { setTimeout(fn, 0); }); }
+      : function (fn) { setTimeout(fn, 16); };
+    nextFrame(function () {
       if (!ui.detail || ui.detail.key !== sheetKey) return;
       try { fillCharDetail(avatar, name); }
       catch (err) {
         var body = doc.getElementById('td-sheet-body');
         if (body) body.innerHTML = '<div class="td-sub" style="margin-top:14px">详情没整理出来（' + esc(err.message) + '），点「继续和他聊天」进去也能看。</div>';
       }
-    }, 0);
+    });
   }
   function fillCharDetail(avatar, name) {
     if (!ui.detail || ui.detail.avatar !== (avatar || '') || ui.detail.name !== (name || '')) return;
@@ -4408,7 +4537,8 @@
         if (!box) return;
         var msgs = (arr || []).filter(function (m) {
           return m && !m.is_system && String(m.mes || '').trim() &&
-            !(m.chat_metadata || m.create_date && m.user_name && !m.mes);
+            !(m.chat_metadata || m.create_date && m.user_name && !m.mes) &&
+            cleanText(String(m.mes || '')).replace(/\s/g, '').length > 0; // 纯状态栏不算正文
         }).slice(-4);
         if (!msgs.length) { box.innerHTML = '<div class="td-sub">这条线里没翻到消息。</div>'; return; }
         var kwEmpty = doc.getElementById('td-kw-empty');
@@ -4705,7 +4835,7 @@
       consentCardHtml() + renderPkAuto(me) +
       '<div class="td-invite-row"><span>榜上人少？邀请朋友一起上榜</span>' +
       '<button class="td-btn" data-td-action="pk-copy-invite" style="flex:none">复制邀请</button></div>' +
-      '<details class="td-fold-card"><summary>我的上榜设置 · 昵称「' + esc(pk.name) + '」</summary>' +
+      '<details class="td-fold-card" id="td-pk-settings-fold"><summary>我的上榜设置 · 昵称「' + esc(pk.name) + '」· 点开改名</summary>' +
       '<div class="td-card-lab" style="margin-top:6px">上榜昵称</div>' +
       '<div style="display:flex;gap:8px;margin-top:10px;align-items:center"><input id="td-pk-name" class="td-pk-input" maxlength="24" value="' + esc(pk.name) + '" placeholder="上榜昵称，自己起一个">' +
       '<button class="td-btn" style="flex:none" data-td-action="pk-name" data-td-value="board">保存昵称</button></div>' +
@@ -4770,6 +4900,7 @@
   ];
   function orbHtml(st) {
     return '<div class="td-orb-wrap"><div class="td-orb" role="img" aria-label="段位 ' + esc(st.rankTier.name) + '">' +
+      '<i class="td-orb-spark td-orb-spark-a">✦</i><i class="td-orb-spark td-orb-spark-b">✧</i>' +
       '<div class="td-orb-txt">' + badgeIcon('moon', 'td-orb-moon') +
       '<div class="td-orb-tier" style="font-size:' + (st.rankTier.name.length >= 7 ? 12 : st.rankTier.name.length >= 6 ? 13 : 14.5) + 'px">' + esc(st.rankTier.name) + '</div></div></div>' +
       '<div class="td-orb-cap">酒馆段位</div></div>';
@@ -4780,7 +4911,7 @@
       (scanState.running ? '（扫描中，先用已有数据算的）' : '');
     var topAva = st.ranking && st.ranking[0]
       ? avatarImg(st.ranking[0].avatar, st.ranking[0].name, 'td-title-ava', 'td-title-avfb') : '';
-    return '<div class="td-titlecard" id="td-title-card">' + '<div class="td-card-lab">' + rangeLabel() + '称号</div>' +
+    return '<div class="td-titlecard" id="td-title-card">' + '<div class="td-card-lab td-title-lab">' + badgeIcon('moon', 'td-title-ico') + rangeLabel() + '称号</div>' +
       '<div class="td-titlecard-name">' + topAva + esc(info.name) + '</div>' +
       '<div class="td-titlecard-sub">' + esc(sub) + '</div>' +
       '<div class="td-concept">称号看' + rangeLabel() + '怎么聊，会变；段位看累计陪了多久，是长期身份。</div></div>';
@@ -5184,14 +5315,15 @@
     var L = rankPeriodLabel();
     var maxMin = st.ranking.length ? st.ranking[0].minutes : 1;
     var rows = st.ranking.slice(0, 8).map(function (c, i) {
-      return '<div class="td-rank td-clickable"' + charAttrs(c.avatar, c.name) + '><span class="td-rank-no' + (i === 0 ? ' first' : '') + '">' + (i + 1) + '</span>' +
+      return '<div class="td-rank"><span class="td-rank-no' + (i === 0 ? ' first' : '') + '">' + (i + 1) + '</span>' +
         avatarImg(c.avatar, c.name, 'td-line-ava', 'td-line-fb') +
         '<div class="td-rank-main"><div class="td-rank-top"><span class="td-rank-name">' + esc(c.name) + '</span>' +
         '<span class="td-rank-note">' + fmtDur(c.minutes) + ' · ' + c.floors + ' 楼</span></div>' +
         '<div class="td-rank-track"><div class="td-rank-fill' + (i === 0 ? ' first' : '') + '" style="background:' +
         ['var(--td-accent2)','var(--td-accent)','var(--td-accent3)','var(--td-gold)'][i % 4] +
         ';width:' +
-        Math.max(4, Math.round(c.minutes / maxMin * 100)) + '%"></div></div></div></div>';
+        Math.max(4, Math.round(c.minutes / maxMin * 100)) + '%"></div></div></div>' +
+        '<button class="td-rank-go td-clickable"' + charAttrs(c.avatar, c.name) + '>看他 ›</button></div>';
     }).join('');
     return '<div class="td-masthead"><div class="td-masthead-kicker">CHARACTERS</div>' +
       '<div class="td-masthead-title">' + L + '角色排行</div>' +
@@ -5254,9 +5386,15 @@
       return '<div class="td-set-row"><div class="td-set-main"><div class="td-set-lab">' + lab + '</div>' +
         (desc ? '<div class="td-set-desc">' + desc + '</div>' : '') + '</div>' + (ctrl || '') + '</div>';
     }
-    function group(title, inner) {
-      return '<div class="td-set-group"><div class="td-set-group-title">' + title + '</div>' +
-        '<div class="td-set-list">' + inner + '</div></div>';
+    // 设置抽屉：默认只展开常用的数据与更新，其余折叠，页面不再拉老长；展开状态记住不闪
+    ui.setOpen = ui.setOpen || { data: true };
+    function group(id, title, sub, inner) {
+      var open = !!ui.setOpen[id];
+      return '<details class="td-set-drawer" data-td-drawer="' + id + '"' + (open ? ' open' : '') + '>' +
+        '<summary class="td-set-drawer-head"><span class="td-set-group-title">' + title + '</span>' +
+        (sub ? '<span class="td-set-drawer-sub">' + esc(sub) + '</span>' : '') +
+        '<span class="td-set-drawer-chev">›</span></summary>' +
+        '<div class="td-set-list">' + inner + '</div></details>';
     }
     function segCtl(action, options, current) {
       return '<span class="td-seg-ctl">' + options.map(function (o) {
@@ -5281,11 +5419,11 @@
     var bp = backfillProgress();
     var bpPct = bp.total ? Math.round(bp.done / bp.total * 100) : 100;
     return '<div class="td-date">设置</div><div class="td-h1" style="font-size:28px">设置</div>' +
-      group('美化主题', themeRows) +
-      group('图片高清',
+      group('theme', '外观主题', (THEMES.filter(function (t) { return t.id === settings.theme; })[0] || {}).name || '', themeRows) +
+      group('hd', '图片高清', settings.hdImages !== false ? '已打开' : '已关闭',
         row('酒馆图片高清', '把整个酒馆里糊的缩略图换成原图，聊天头像、角色大图、背景图都清楚，不用再装高清插件。小列表头像保持原样省内存；卡很多、手机吃紧可以关掉，关掉立即恢复',
           switchBtn('hd-toggle', settings.hdImages !== false, '酒馆图片高清开关'))) +
-      group('统计与扫描',
+      group('scan', '统计与扫描', bp.pending ? '还差 ' + bp.pending + ' 条待补' : '已补全',
         row('多久没聊算一段结束', '影响陪伴时长估算，默认 60 分钟',
           segCtl('gap', [[30, '30分'], [60, '60分'], [90, '90分']], settings.gapMin)) +
         row('沉睡线提醒', '多久没碰的线算沉睡',
@@ -5310,7 +5448,7 @@
           : '<button class="td-btn td-btn-primary" data-td-action="recalc-times">重新计算</button>') + '</div>' +
         row('重新扫描聊天记录', '只扫有变化的，旧结果保留',
           '<button class="td-btn" data-td-action="rescan">重新扫描</button>')) +
-      group('排行榜',
+      group('board', '排行榜', pkJoined() ? '已加入 · ' + loadPk().name : '未加入',
         row('自动 PK 排行榜', '自愿参加。打开就是愿意公开昵称、陪伴时长和段位，不报你和谁聊、聊了什么；关掉会停止上报并删掉榜上你那行。改名不丢排名，换设备/清浏览器数据会当新人',
           switchBtn('pk-auto-toggle', pkJoined(), '自动PK开关')) +
         (settings.pkConsent === 'yes'
@@ -5326,14 +5464,15 @@
         '<div class="td-set-desc">排行榜和 PK 码上显示的名字，最多 20 个字；改名不丢排名，旧名字那行会自动清掉</div>' +
         '<div class="td-set-input-row"><input id="td-pk-name-settings" class="td-pk-input" maxlength="24" value="' + esc(loadPk().name) + '" placeholder="自己起一个昵称">' +
         '<button class="td-btn" data-td-action="pk-name" data-td-value="settings">保存昵称</button></div></div></div>') +
-      group('数据与更新',
+      group('data', '数据与更新', '当前 v' + VERSION + (ui.updateAvailable ? ' · 有新版 v' + ui.updateAvailable : ''),
         row('清除本地缓存', '下次打开重新全量扫描',
           '<button class="td-btn" data-td-action="clear-cache">清除</button>') +
         row('单独更新酒馆日报', '当前 v' + VERSION + (ui.updateAvailable ? '，有新版 v' + ui.updateAvailable : ''),
           '<button class="td-btn td-btn-primary" data-td-action="update">单独更新</button>') +
-        row('扫描诊断', esc(effectiveScanDiag().summary || '还没扫过，打开面板会自动扫'), '') +
-        row('最近点击诊断（最近8次）', clickDiagHtml(), '')) +
-      group('扫描日志',
+        row('热更新缓存', esc(mainCacheInfo || '检查中…'), '') +
+        row('扫描诊断', esc(effectiveScanDiag().summary || '还没扫过，打开面板会自动扫'), '')) +
+      group('diag', '诊断日志', '扫描/点击记录，出问题截图这块',
+        row('最近点击诊断（最近8次）', clickDiagHtml(), '') +
         row('最近扫描时间', effectiveScanDiag().lastRun ? new Date(effectiveScanDiag().lastRun).toLocaleString() : '还没扫过', '') +
         row('发现线数', String(effectiveScanDiag().found || 0) + ' 条', '') +
         row('没变跳过', String(effectiveScanDiag().unchanged || 0) + ' 条（指纹相同=没变化，不用重读，不是漏扫）', '') +
@@ -5342,9 +5481,10 @@
         row('补全进度', esc(backfillText(bp)) + ' · 已补 ' + bp.done + ' / 待补 ' + bp.pending + ' / 失败跳过 ' + bp.stuck + (bp.ratePerMin ? ' · 约 ' + bp.ratePerMin + ' 条/分钟' : ''), '') +
         '<div class="td-set-row td-set-col"><details><summary class="td-set-lab">每步日志（最近 30 条，点开看）</summary>' +
         '<div class="td-log" id="td-log">' + esc(logLines.slice(-30).join('\n')) + '</div></details></div>') +
-      howHtml() +
-      '<p class="td-sub" style="margin-top:14px">' + esc(CHANGELOG) + '</p>' +
-      '<p class="td-sub">全部数据只存在你自己的浏览器里，不上传。陪伴时长是按消息间隔估算的，在线时长从安装后开始真实记录。</p>';
+      group('about', '关于与算法', 'v' + VERSION,
+        '<div class="td-set-row td-set-col"><div class="td-set-main">' + howHtml() +
+        '<p class="td-sub" style="margin-top:10px">' + esc(CHANGELOG) + '</p>' +
+        '<p class="td-sub">全部数据只存在你自己的浏览器里，不上传。陪伴时长是按消息间隔估算的，在线时长从安装后开始真实记录。</p></div></div>');
   }
 
   function motionAllowed() {
@@ -5414,13 +5554,24 @@
         if (el._tdDirectBound) return;
         el._tdDirectBound = true;
         var fire = function (e) {
+          if (typeof suppressCharClickUntil !== 'undefined' && Date.now() < suppressCharClickUntil) return; // 滑动不误触
           try { e.preventDefault(); e.stopPropagation(); } catch (err) {}
           recordClick('char-detail', '封面直绑点击已收到', describeTapTarget(e.target));
           openCharDetail(el.getAttribute('data-td-avatar') || '', el.getAttribute('data-td-name') || '');
         };
         el.addEventListener('click', fire);
+        el.addEventListener('touchstart', function (e) {
+          var t = e.touches && e.touches[0];
+          el._tdTouchAt = { x: t ? t.clientX : 0, y: t ? t.clientY : 0, t: Date.now() };
+        }, { passive: true });
         el.addEventListener('touchend', function (e) {
-          // touchend 后浏览器还会补 click，openCharDetail 内有双发去重
+          var t = e.changedTouches && e.changedTouches[0];
+          var d0 = el._tdTouchAt;
+          if (d0 && t && (Math.abs(t.clientX - d0.x) > 8 || Math.abs(t.clientY - d0.y) > 8 ||
+              Date.now() - d0.t > 600)) {
+            suppressCharClickUntil = Date.now() + 400;
+            return; // 滑动/长按松手不进详情
+          }
           fire(e);
         }, { passive: false });
       });
@@ -5433,6 +5584,16 @@
     var keepKey = [ui.page, ui.reviewRange, ui.reviewYear, ui.reviewSub, ui.rankRange, ui.detail ? ui.detail.key : ''].join('|');
     renderBodyInner();
     bindCharDetailClicks(doc.getElementById('td-body') || doc);
+    try {
+      doc.querySelectorAll('.td-set-drawer').forEach(function (d) {
+        if (d._tdDrawerBound) return;
+        d._tdDrawerBound = true;
+        d.addEventListener('toggle', function () {
+          ui.setOpen = ui.setOpen || { data: true };
+          ui.setOpen[d.getAttribute('data-td-drawer')] = d.open;
+        });
+      });
+    } catch (e) {}
     var modal1 = doc.getElementById('td-modal');
     // 扫描/补全完成重渲染不打断滚动：同页同档恢复滚动位置
     if (modal1 && keepScroll && renderBody._key === keepKey) modal1.scrollTop = keepScroll;
@@ -5852,6 +6013,15 @@
         var pk3 = loadPk();
         pk3.friends.splice(Number(btn.getAttribute('data-td-value')), 1);
         savePk(pk3); renderBody();
+      } else if (action === 'pk-rename-focus') {
+        var fold = doc.getElementById('td-pk-settings-fold');
+        if (fold) fold.open = true;
+        var nameInput = doc.getElementById('td-pk-name');
+        if (nameInput) {
+          var modal2 = doc.getElementById('td-modal');
+          if (modal2) modal2.scrollTop = Math.max(0, nameInput.offsetTop - 120);
+          try { nameInput.focus(); nameInput.select(); } catch (e) {}
+        }
       } else if (action === 'pk-consent-yes') {
         joinPk();
       } else if (action === 'pk-consent-no' || action === 'pk-exit') {
@@ -5952,7 +6122,7 @@
   }
   // 真机点击双保险：document 级 capture 委托（pointerup/touchend/click），
   // 面板被别的插件挪走/透明层盖住/移动端 click 被吞时也能点。
-  var tapDown = null, lastTapAt = 0, lastTapKey = '', lastTapSource = '';
+  var tapDown = null, lastTapAt = 0, lastTapKey = '', lastTapSource = '', suppressCharClickUntil = 0;
   function tapPoint(e) {
     var t = (e.changedTouches && e.changedTouches[0]) || (e.touches && e.touches[0]) || e;
     return { x: t.clientX || 0, y: t.clientY || 0 };
@@ -5961,25 +6131,7 @@
     var t = e.target;
     var btn = t && t.closest ? t.closest('[data-td-action],[data-td-page],[data-td-review-range],[data-td-review-year],[data-td-review-sub],[data-td-rank-range],[data-td-sheet]') : null;
     if (btn && btn.closest && btn.closest('#td-overlay')) return btn;
-    // 透明层盖住封面：按坐标穿透找下面的可点元素（只认自家面板内的）
-    var p = tapPoint(e);
-    if (!p.x && !p.y) return null;
-    if (!doc.elementsFromPoint) return null;
-    var stack = [];
-    try { stack = doc.elementsFromPoint(p.x, p.y) || []; } catch (err) { return null; }
-    var modal = doc.getElementById('td-modal');
-    if (!modal) return null;
-    var mr = modal.getBoundingClientRect ? modal.getBoundingClientRect() : null;
-    if (mr && (p.x < mr.left || p.x > mr.right || p.y < mr.top || p.y > mr.bottom)) return null;
-    var top = stack[0];
-    // 顶层是别人可交互的按钮/输入时不抢点击（团子、收纳盒自己的按钮优先）
-    if (top && top.closest && !top.closest('#td-overlay') &&
-        top.closest('button,a,input,textarea,select,[role="button"]')) return null;
-    for (var i = 0; i < stack.length; i++) {
-      var el = stack[i];
-      var cand = el && el.closest ? el.closest('[data-td-action="char-detail"]') : null;
-      if (cand && cand.closest('#td-overlay')) return cand;
-    }
+    // v0.4.3 删坐标穿透代点：没真点在卡上绝不代点（滑动时莫名跳进详情的根源）
     return null;
   }
   function handlePanelTap(e, source) {
@@ -5991,7 +6143,7 @@
     var action = btn.getAttribute('data-td-action') || btn.getAttribute('data-td-sheet') ||
       btn.getAttribute('data-td-page') || 'nav';
     // 封面真点在卡上时放行给内联 onclick 处理：document capture 委托若 stopPropagation，
-    // 内联/直绑永远收不到（真机直绑失效根因之一）；只有透明层盖住靠坐标穿透时委托才代点
+    // 内联/直绑永远收不到（真机直绑失效根因之一）；真点在卡上时委托放行给内联处理
     if (action === 'char-detail' && e.target && e.target.closest &&
         e.target.closest('[data-td-action="char-detail"]') === btn) return false;
     var key = action + '|' + (btn.getAttribute('data-td-avatar') || btn.getAttribute('data-td-value') ||
@@ -6020,7 +6172,8 @@
     if (hostWin.__tavernDailyTapGuard === VERSION) return;
     hostWin.__tavernDailyTapGuard = VERSION;
     var downH = function (e) {
-      tapDown = tapPoint(e);
+      var dp = tapPoint(e);
+      tapDown = { x: dp.x, y: dp.y, t: Date.now() };
       try {
         var btn = findTapButton(e);
         // 每一次面板内按下都记目标类名，哪怕没认出 action，下次截图一眼定位
@@ -6037,12 +6190,22 @@
     };
     var upH = function (e) {
       var p = tapPoint(e);
-      if (tapDown && (Math.abs(p.x - tapDown.x) > 14 || Math.abs(p.y - tapDown.y) > 14)) { tapDown = null; return; } // 滚动不算点
+      if (tapDown && (Math.abs(p.x - tapDown.x) > 8 || Math.abs(p.y - tapDown.y) > 8 ||
+          Date.now() - tapDown.t > 600)) {
+        tapDown = null;
+        suppressCharClickUntil = Date.now() + 400; // 滑动松手后浏览器补的 click 不许误触进详情
+        return; // 滚动/长按不算点
+      }
       tapDown = null;
       handlePanelTap(e, 'pointerup');
     };
-    var clickH = function (e) { handlePanelTap(e, 'click'); };
+    var clickH = function (e) {
+      if (Date.now() < suppressCharClickUntil && e.target && e.target.closest &&
+          e.target.closest('[data-td-action="char-detail"]')) return;
+      handlePanelTap(e, 'click');
+    };
     doc.addEventListener('pointerdown', downH, true);
+    doc.addEventListener('touchstart', downH, true); // 无pointer事件时touchend别被旧按下点误杀
     doc.addEventListener('pointerup', upH, true);
     doc.addEventListener('touchend', upH, true);
     doc.addEventListener('click', clickH, true);
@@ -6084,6 +6247,67 @@
     }
     return tryNext();
   }
+  // 热更新持久化：代码 400KB+ 存 localStorage 可能超配额（存不下=刷新回退旧版的根源）。
+  // 主存 IndexedDB，localStorage 全文镜像尽力而为（旧加载头靠它），指针单独小 key。
+  var mainCacheInfo = '';
+  function persistMainCache(version, code) {
+    var payload = { version: version, code: code, at: Date.now() };
+    var idbOk = false, lsOk = false;
+    return idbPut('main_cache', payload).then(function () {
+      return idbGet('main_cache');
+    }).then(function (back) {
+      idbOk = !!(back && back.version === version && back.code === code); // 回读验证真存上了
+    }).catch(function () { idbOk = false; }).then(function () {
+      try {
+        hostWin.localStorage.setItem(MAIN_CACHE_KEY, JSON.stringify(payload));
+        var raw = hostWin.localStorage.getItem(MAIN_CACHE_KEY);
+        lsOk = !!(raw && JSON.parse(raw).version === version);
+      } catch (e) { lsOk = false; }
+      try {
+        hostWin.localStorage.setItem(MAIN_CACHE_KEY + '_ptr',
+          JSON.stringify({ version: version, at: payload.at, store: idbOk ? 'idb' : (lsOk ? 'local' : 'none') }));
+      } catch (e) {}
+      mainCacheInfo = (idbOk || lsOk)
+        ? '已存 v' + version + '（' + (idbOk ? 'IndexedDB' : '') + (idbOk && lsOk ? '+' : '') + (lsOk ? '本地镜像' : '') + '），刷新不会回退'
+        : 'v' + version + ' 没存下，刷新可能回退旧版';
+      log('热更新缓存：' + mainCacheInfo);
+      return { idbOk: idbOk, lsOk: lsOk, ok: idbOk || lsOk };
+    });
+  }
+  function loadMainCache() {
+    return idbGet('main_cache').then(function (v) {
+      if (v && v.version && v.code) return v;
+      throw new Error('idb empty');
+    }).catch(function () {
+      try {
+        var raw = hostWin.localStorage.getItem(MAIN_CACHE_KEY);
+        if (raw) { var c = JSON.parse(raw); if (c && c.version && c.code) return c; }
+      } catch (e) {}
+      return null;
+    });
+  }
+  // 启动自愈：本体比缓存旧（旧加载头没读 IDB）时，自己把新缓存 eval 起来接管；
+  // 缓存与本体同版时把 localStorage 全文迁一份进 IDB。低版缓存丢弃。
+  function selfHealMainCache() {
+    return loadMainCache().then(function (c) {
+      if (!c) { mainCacheInfo = '还没存过热更新，当前本体 v' + VERSION; return null; }
+      if (verCmp(c.version, VERSION) < 0) {
+        mainCacheInfo = '缓存 v' + c.version + ' 比本体旧，已丢弃';
+        try { hostWin.localStorage.removeItem(MAIN_CACHE_KEY); } catch (e) {}
+        return idbDel('main_cache').catch(function () {}).then(function () { return null; });
+      }
+      if (verCmp(c.version, VERSION) === 0) {
+        mainCacheInfo = '已存 v' + c.version + '，与当前运行一致，刷新不会回退';
+        return idbPut('main_cache', c).catch(function () {}).then(function () { return c; });
+      }
+      if (hostWin.__tavernDailyCacheEval === c.version) return c;
+      hostWin.__tavernDailyCacheEval = c.version;
+      mainCacheInfo = '发现缓存新版 v' + c.version + '，正在切换';
+      log('热更新自愈：本体 v' + VERSION + ' -> 缓存 v' + c.version);
+      hostWin.eval(c.code);
+      return c;
+    }).catch(function (e) { log('热更新缓存检查失败：' + e.message); return null; });
+  }
   function checkUpdate(manual) {
     if (ui.updateChecked && !manual) return Promise.resolve();
     ui.updateChecked = true;
@@ -6107,18 +6331,17 @@
         if (btn) btn.innerHTML = '<svg class="td-check-svg" width="15" height="15" viewBox="0 0 16 16"><path d="M2.5 8.5 L6 12 L13.5 4" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>已是最新';
         return;
       }
-      try {
-        hostWin.localStorage.setItem(MAIN_CACHE_KEY, JSON.stringify({ version: remote.version, code: remote.code, at: Date.now() }));
-      } catch (e) {
-        toast('新版拉到了但存不下缓存，刷新可能回退', 'warning');
-      }
-      if (btn) btn.innerHTML = '<svg class="td-check-svg" width="15" height="15" viewBox="0 0 16 16"><path d="M2.5 8.5 L6 12 L13.5 4" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>更新成功';
-      toast('已更新到 v' + remote.version + '，正在切换');
-      log('单独更新成功 v' + VERSION + ' → v' + remote.version);
-      setTimeout(function () {
-        try { hostWin.eval(remote.code); }
-        catch (e) { toast('新版切换失败，刷新酒馆再试', 'error'); log('热切换失败：' + e.message); }
-      }, 300);
+      // 先存稳（IDB 主存+回读验证）再切换：存不下就明说，不假装更新成功
+      return persistMainCache(remote.version, remote.code).then(function (res) {
+        if (!res.ok) toast('新版拉到了但存不下，刷新会回退旧版。先清一点浏览器存储再更新', 'warning');
+        if (btn) btn.innerHTML = '<svg class="td-check-svg" width="15" height="15" viewBox="0 0 16 16"><path d="M2.5 8.5 L6 12 L13.5 4" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>' + (res.ok ? '更新成功' : '已切换未存稳');
+        toast('已更新到 v' + remote.version + (res.ok ? '，已存好刷新不回退' : '，正在切换'));
+        log('单独更新 v' + VERSION + ' → v' + remote.version + '，持久化' + (res.ok ? '成功' : '失败'));
+        setTimeout(function () {
+          try { hostWin.eval(remote.code); }
+          catch (e) { toast('新版切换失败，刷新酒馆再试', 'error'); log('热切换失败：' + e.message); }
+        }, 300);
+      });
     }).catch(function () {
       if (btn) {
         btn.textContent = '单独更新';
@@ -6356,6 +6579,7 @@
       var th = hostWin.__tavernDailyTapHandlers;
       if (th) {
         doc.removeEventListener('pointerdown', th.downH, true);
+        doc.removeEventListener('touchstart', th.downH, true);
         doc.removeEventListener('pointerup', th.upH, true);
         doc.removeEventListener('touchend', th.upH, true);
         doc.removeEventListener('click', th.clickH, true);
@@ -6385,7 +6609,7 @@
       getSettings: function () { return settings; },
       setRenderError: function (v) { ui.debugThrowRender = !!v; },
       getScanState: function () { return scanState; },
-      checkUpdate: checkUpdate, doUpdate: doUpdate, getUi: function () { return ui; }, motionAllowed: motionAllowed, themeCss: themeCss,
+      checkUpdate: checkUpdate, doUpdate: doUpdate, persistMainCache: persistMainCache, loadMainCache: loadMainCache, selfHealMainCache: selfHealMainCache, getMainCacheInfo: function () { return mainCacheInfo; }, cleanText: cleanText, stripStatusBlocks: stripStatusBlocks, renderSettings: renderSettings, getUi: function () { return ui; }, motionAllowed: motionAllowed, themeCss: themeCss,
       parseListResponse: parseListResponse, parseChatResponse: parseChatResponse, itemFileName: itemFileName,
       itemFingerprint: itemFingerprint, scanRecent: scanRecent, includeCurrentChat: includeCurrentChat,
       getLog: function () { return logLines.slice(); },
@@ -6407,5 +6631,9 @@
       }
     }
   };
+  try { selfHealMainCache(); } catch (e) {}
   log('酒馆日报 v' + VERSION + ' 已加载，入口在魔法面板');
 })();
+
+};
+try { if (window.parent && window.parent !== window) window.parent.__tdEmbeddedMain = window.__tdEmbeddedMain; } catch (e) {}
