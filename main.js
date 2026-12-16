@@ -8,7 +8,7 @@
  */
 (function () {
   'use strict';
-  var VERSION = '0.5.1';
+  var VERSION = '0.5.2';
   var DEFAULT_PK_SERVER = 'https://tavern-pk.mary123456abcat.workers.dev'; // 官方榜（公开地址）
   var SUMMARY_SCHEMA = 4; // 摘要结构版本：升级不触发全量补扫，缺字段用默认值
   var SCAN_FETCH_LIMIT = 300; // 首次/补扫单次最多拉全文条数，防 1643 条线卡死
@@ -3578,6 +3578,12 @@
       '.tdaily-body,#tdaily-scan-slot,#tdaily-modal *{overflow-anchor:none}',
       '.tdaily-top-progress{position:static}',
       '.tdaily-log{overflow-y:visible;max-height:none}',
+      /* v0.5.2 剧情线名字横排：名字独占一行完整显示，线名在下一行可断行，徽章不挤 */
+      '.tdaily-line-main{flex:1;min-width:0}',
+      '.tdaily-line-name{display:block;white-space:normal;overflow:visible;text-overflow:clip;overflow-wrap:anywhere;line-height:1.4}',
+      '.tdaily-line-sub{display:block;white-space:normal;overflow:visible;text-overflow:clip;overflow-wrap:anywhere;line-height:1.5;margin-top:2px}',
+      '.tdaily-line-top .tdaily-pill{flex:none;align-self:flex-start}',
+      '.tdaily-line-ava{object-fit:cover}',
       '.tdaily-sheet-card{overflow-y:visible;max-height:none}',
       '#tdaily-modal .tdaily-ava,#tdaily-modal .tdaily-bava,#tdaily-modal .tdaily-line-ava,#tdaily-modal .tdaily-title-ava,#tdaily-modal .tdaily-tier-recent .tdaily-ava,#tdaily-modal .tdaily-orb{box-shadow:none}',
       '.tdaily-cover{max-height:54vh;min-height:300px;contain:paint}',
@@ -5300,8 +5306,9 @@
       }
       return '<div class="tdaily-line-card tdaily-clickable"' + charAttrs(ln.avatar, ln.charName) + '><div class="tdaily-line-top">' +
         avatarImg(ln.avatar, ln.charName, 'tdaily-line-ava', 'tdaily-line-fb') +
-        '<span class="tdaily-line-name">' + esc(ln.charName) + '</span>' +
-        '<span class="tdaily-line-sub">' + esc(ln.name) + '</span>' +
+        // v0.5.2 名字横排完整：名字独占一行、线名下一行，长文件名再长也不把名字挤成竖排
+        '<div class="tdaily-line-main"><span class="tdaily-line-name">' + esc(ln.charName) + '</span>' +
+        '<span class="tdaily-line-sub">' + esc(ln.name) + '</span></div>' +
         '<span class="tdaily-pill" style="background:' + tag[1] + '">' + tag[0] + '</span></div>' +
         '<div class="tdaily-thread"><div class="tdaily-thread-fill" style="width:' + Math.round(ln.progress * 100) + '%;background:' + tag[1] + '"></div>' + nodes + '</div>' +
         '<div class="tdaily-line-meta"><span>' + L + ' +' + ln.todayFloors + ' 楼 · 共 ' + ln.totalFloors + ' 楼</span>' +
@@ -5742,10 +5749,25 @@
     var bodyBefore = doc.getElementById('tdaily-body');
     var htmlBefore = bodyBefore ? bodyBefore._lastPageHtml : null;
     renderBodyInner();
+    // v0.5.2 跳顶根治：innerHTML 重写会把 scrollTop 清零，无条件恢复原位置。
+    // 切页/进详情/返回都在 renderBody 之后自己明确设 scrollTop，不受影响。
     var modalR = doc.getElementById('tdaily-modal');
-    if (modalR && keepScroll && renderBody._key === keepKey && modalR.scrollTop !== keepScroll) modalR.scrollTop = keepScroll;
+    if (modalR && keepScroll && modalR.scrollTop !== keepScroll) modalR.scrollTop = keepScroll;
+    if (keepScroll) {
+      // 图片晚加载撑高时浏览器会把恢复值钳小：下一帧内容定高后再补一次，
+      // 但用户已经自己滑走（scrollTop 变了且在滚动）就不抢
+      var restoreAt = keepScroll;
+      setTimeout(function () {
+        try {
+          var mLate = doc.getElementById('tdaily-modal');
+          if (mLate && ui.open && !panelScrolling() && mLate.scrollTop < restoreAt - 4 &&
+              mLate.scrollHeight - mLate.clientHeight >= restoreAt) mLate.scrollTop = restoreAt;
+        } catch (e) {}
+      }, 60);
+    }
     var bodyAfter = doc.getElementById('tdaily-body');
     if (bodyAfter && bodyAfter._lastPageHtml === htmlBefore && htmlBefore != null) {
+      renderBody._key = keepKey;
       var renderMs0 = perfNow() - renderT0;
       if (renderMs0 > perfState.maxRenderMs) perfState.maxRenderMs = renderMs0;
       return; // 内容没变不重复绑点击/查抽屉，滑动切页少做功
@@ -5775,8 +5797,8 @@
       });
     } catch (e) {}
     var modal1 = doc.getElementById('tdaily-modal');
-    // 扫描/补全完成重渲染不打断滚动：同页同档恢复滚动位置
-    if (modal1 && keepScroll && renderBody._key === keepKey) modal1.scrollTop = keepScroll;
+    // 扫描/补全完成重渲染不打断滚动：恢复滚动位置（无条件，见上）
+    if (modal1 && keepScroll && modal1.scrollTop !== keepScroll) modal1.scrollTop = keepScroll;
     renderBody._key = keepKey;
     var renderMs = perfNow() - renderT0;
     if (renderMs > perfState.maxRenderMs) perfState.maxRenderMs = renderMs;
@@ -6016,88 +6038,120 @@
     var ih = hostWin.innerHeight || (doc.documentElement && doc.documentElement.clientHeight) || 0;
     return { iw: iw, ih: ih };
   }
+  function setPx(el, prop, val) {
+    // 值没变绝不重设：重设宽高触发重排，滚动容器会被钳回顶部（v0.5.2 跳顶源之一）
+    try { if (el.style.getPropertyValue(prop) !== val) el.style.setProperty(prop, val, 'important'); } catch (e) {}
+  }
   function applyShellSize(ov, md) {
     var p = shellPx();
     if (!p.iw || !p.ih) return p;
+    lastShellPx = p;
     if (ov) {
-      ov.style.setProperty('position', 'fixed', 'important');
-      ov.style.setProperty('top', '0px', 'important');
-      ov.style.setProperty('left', '0px', 'important');
-      ov.style.setProperty('width', p.iw + 'px', 'important');
-      ov.style.setProperty('height', p.ih + 'px', 'important');
-      ov.style.setProperty('min-height', p.ih + 'px', 'important');
-      ov.style.setProperty('max-height', 'none', 'important');
-      ov.style.setProperty('transform', 'none', 'important');
-      ov.style.setProperty('z-index', '2147483646', 'important');
-      ov.style.setProperty('display', 'flex', 'important');
-      ov.style.setProperty('align-items', 'stretch', 'important');
-      ov.style.setProperty('justify-content', 'center', 'important');
-      ov.style.setProperty('padding', '12px', 'important');
-      ov.style.setProperty('box-sizing', 'border-box', 'important');
-      ov.style.setProperty('margin', '0px', 'important');
+      setPx(ov, 'position', 'fixed');
+      setPx(ov, 'top', '0px');
+      setPx(ov, 'left', '0px');
+      setPx(ov, 'width', p.iw + 'px');
+      setPx(ov, 'height', p.ih + 'px');
+      setPx(ov, 'min-height', p.ih + 'px');
+      setPx(ov, 'max-height', 'none');
+      setPx(ov, 'transform', 'none');
+      setPx(ov, 'z-index', '2147483646');
+      setPx(ov, 'display', 'flex');
+      setPx(ov, 'align-items', 'stretch');
+      setPx(ov, 'justify-content', 'center');
+      setPx(ov, 'padding', '12px');
+      setPx(ov, 'box-sizing', 'border-box');
+      setPx(ov, 'margin', '0px');
     }
     if (md) {
-      md.style.setProperty('width', Math.min(520, Math.max(200, p.iw - 24)) + 'px', 'important');
-      md.style.setProperty('height', Math.max(200, p.ih - 24) + 'px', 'important');
-      md.style.setProperty('min-height', Math.max(200, p.ih - 24) + 'px', 'important');
-      md.style.setProperty('max-height', 'none', 'important');
-      md.style.setProperty('transform', 'none', 'important');
-      md.style.setProperty('overflow-y', 'auto', 'important');
-      md.style.setProperty('box-sizing', 'border-box', 'important');
+      setPx(md, 'width', Math.min(520, Math.max(200, p.iw - 24)) + 'px');
+      setPx(md, 'height', Math.max(200, p.ih - 24) + 'px');
+      setPx(md, 'min-height', Math.max(200, p.ih - 24) + 'px');
+      setPx(md, 'max-height', 'none');
+      setPx(md, 'transform', 'none');
+      setPx(md, 'overflow-y', 'auto');
+      setPx(md, 'box-sizing', 'border-box');
     }
     return p;
   }
   var shellResizeBound = false;
+  var lastShellPx = null;
   function bindShellResize() {
     if (shellResizeBound) return;
     shellResizeBound = true;
     try {
       hostWin.addEventListener('resize', function () {
         if (destroyed || !ui.open) return;
-        applyShellSize(doc.getElementById('tdaily-overlay'), doc.getElementById('tdaily-modal'));
+        var p = shellPx();
+        // v0.5.2：安卓 WebView 滑动时地址栏收放会连发 resize、innerHeight 小幅跳动，
+        // 跟着改面板高度会把滚动位置顶回去。同宽且高度差<140px 视为工具栏抖动，不动。
+        if (lastShellPx && p.iw === lastShellPx.iw && Math.abs(p.ih - lastShellPx.ih) < 140) return;
+        lastShellPx = p;
+        var mdR = doc.getElementById('tdaily-modal');
+        var keepR = mdR ? mdR.scrollTop : 0;
+        applyShellSize(doc.getElementById('tdaily-overlay'), mdR);
+        if (mdR && keepR && mdR.scrollTop !== keepR) mdR.scrollTop = keepR;
       });
     } catch (e) {}
   }
   function raisePanel() {
+    // v0.5.2 跳顶真凶：旧版巡逻每 8 秒无条件 appendChild(overlay)——因为退出键排在
+    // overlay 后面，overlay 永远不是 lastElementChild，于是每轮都把面板在 DOM 里搬一次，
+    // 搬动滚动容器会把 scrollTop 清零，用户滑到哪都跳回最上面，每个界面都中招。
+    // 新规矩：面板健康（在顶层、高度正常、没被大面积盖住）就什么都不动；
+    // 真被抓走/塌陷/被盖才搬，搬的时候保存恢复 scrollTop。
     try {
       var ov = doc.getElementById('tdaily-overlay');
       if (!ov) return false;
       var md = doc.getElementById('tdaily-modal');
       var root = doc.documentElement || doc.body;
-      // 被别的插件抓走/挪进小容器就搬回 documentElement 末尾
-      if (ov.parentNode !== root || root.lastElementChild !== ov) root.appendChild(ov);
-      var p = applyShellSize(ov, md);
-      var em = doc.getElementById('tdaily-emergency-close');
-      if (em && root.lastElementChild !== em) root.appendChild(em);
-      var fe = doc.getElementById('tdaily-force-exit');
-      if (fe && root.lastElementChild !== fe) root.appendChild(fe);
-      // rect 自检：高度不到视口一半说明还被外力压着，再搬一次+重设 px 并记诊断
+      var p = shellPx();
+      var keepTop = md ? md.scrollTop : 0;
+      function moveBack() {
+        root.appendChild(ov);
+        applyShellSize(ov, md);
+        var em2 = doc.getElementById('tdaily-emergency-close');
+        if (em2 && em2.parentNode !== root) root.appendChild(em2);
+        var fe2 = doc.getElementById('tdaily-force-exit');
+        if (fe2 && fe2.parentNode !== root) root.appendChild(fe2);
+        if (md && keepTop && md.scrollTop !== keepTop) md.scrollTop = keepTop;
+      }
       var diag = '';
+      var captured = ov.parentNode !== root;
+      if (captured) {
+        moveBack();
+        diag = '被抓走已搬回';
+        log('面板被别的插件抓走，已搬回顶层（滚动位置已恢复）');
+      } else {
+        // 只补尺寸（值没变 setPx 不动手），绝不搬节点
+        applyShellSize(ov, md);
+        if (md && keepTop && md.scrollTop !== keepTop) md.scrollTop = keepTop;
+      }
       try {
         var r = ov.getBoundingClientRect();
         var mr = md ? md.getBoundingClientRect() : r;
-        diag = Math.round(mr.width) + 'x' + Math.round(mr.height) + '/' + p.iw + 'x' + p.ih;
+        diag = Math.round(mr.width) + 'x' + Math.round(mr.height) + '/' + p.iw + 'x' + p.ih + (diag ? ' ' + diag : '');
         if (p.ih && mr.height < p.ih * 0.5) {
-          root.appendChild(ov);
-          applyShellSize(ov, md);
-          if (em) root.appendChild(em);
-          if (fe) root.appendChild(fe);
+          moveBack();
           var r2 = md ? md.getBoundingClientRect() : ov.getBoundingClientRect();
           diag += '→' + Math.round(r2.width) + 'x' + Math.round(r2.height);
           log('面板高度塌陷（' + diag + '），已搬回顶层并 px 强制撑满');
-        }
-        var top = doc.elementFromPoint(r.left + r.width / 2, r.top + Math.min(r.height / 2, 200));
-        if (top && top !== ov && !ov.contains(top) && top.id !== 'tdaily-emergency-close' && top.id !== 'tdaily-force-exit') {
-          root.appendChild(ov);
-          if (em) root.appendChild(em);
-          if (fe) root.appendChild(fe);
-          diag += ' 被盖:' + (top.id || top.className || top.tagName);
-          log('面板被别的插件盖住（' + (top.id || top.className || top.tagName) + '），已提升到最上层');
+        } else {
+          // 被盖只认大面积遮挡：小悬浮球/团子路过中心点不算，绝不因此搬面板
+          var top = doc.elementFromPoint(r.left + r.width / 2, r.top + Math.min(r.height / 2, 200));
+          if (top && top !== ov && !ov.contains(top) && top.id !== 'tdaily-emergency-close' && top.id !== 'tdaily-force-exit') {
+            var tr = top.getBoundingClientRect ? top.getBoundingClientRect() : null;
+            if (tr && p.iw && tr.width > p.iw * 0.5 && tr.height > p.ih * 0.5) {
+              moveBack();
+              diag += ' 被盖:' + (top.id || top.className || top.tagName);
+              log('面板被别的插件大面积盖住（' + (top.id || top.className || top.tagName) + '），已提升到最上层');
+            }
+          }
         }
       } catch (e) {}
       try {
         var dg = doc.getElementById('tdaily-diag');
-        if (dg && diag) dg.textContent = diag;
+        if (dg && diag && dg.textContent !== diag) dg.textContent = diag;
       } catch (e) {}
       return true;
     } catch (e) { return false; }
@@ -6175,7 +6229,7 @@
     try {
       var modalS = doc.getElementById('tdaily-modal');
       if (modalS) modalS.addEventListener('scroll', function () {
-        ui._scrollingUntil = Date.now() + 160;
+        ui._scrollingUntil = Date.now() + 400;
       }, { passive: true });
     } catch (e) {}
     try { installTapGuard(); } catch (e) {}
@@ -6521,7 +6575,7 @@
     };
     var upH = function (e) {
       var p = tapPoint(e);
-      if (tapDown && (Math.abs(p.x - tapDown.x) > 8 || Math.abs(p.y - tapDown.y) > 8 ||
+      if (tapDown && (tapDown.moved || Math.abs(p.x - tapDown.x) > 8 || Math.abs(p.y - tapDown.y) > 8 ||
           Date.now() - tapDown.t > 600)) {
         tapDown = null;
         suppressCharClickUntil = Date.now() + 400; // 滑动松手后浏览器补的 click 不许误触进详情
@@ -6531,16 +6585,31 @@
       handlePanelTap(e, 'pointerup');
     };
     var clickH = function (e) {
+      // v0.5.2：滑动松手后浏览器补的 click 全吞（不只封面）——误触页签/按钮会
+      // 切页或重渲染并回顶，看起来就是滑动自动跳最上面
       if (Date.now() < suppressCharClickUntil && e.target && e.target.closest &&
-          e.target.closest('[data-tdaily-action="char-detail"]')) return;
+          e.target.closest('#tdaily-overlay')) {
+        try { e.preventDefault(); e.stopPropagation(); } catch (err) {}
+        return;
+      }
       handlePanelTap(e, 'click');
+    };
+    var moveH = function (e) {
+      if (!tapDown || !ui.open) return;
+      var p = tapPoint(e);
+      if (Math.abs(p.x - tapDown.x) > 8 || Math.abs(p.y - tapDown.y) > 8) {
+        tapDown.moved = true;
+        suppressCharClickUntil = Date.now() + 400; // 滑动全程续命，松手后 400ms 内 click 全吞
+      }
     };
     doc.addEventListener('pointerdown', downH, true);
     doc.addEventListener('touchstart', downH, true); // 无pointer事件时touchend别被旧按下点误杀
+    doc.addEventListener('pointermove', moveH, true);
+    doc.addEventListener('touchmove', moveH, true);
     doc.addEventListener('pointerup', upH, true);
     doc.addEventListener('touchend', upH, true);
     doc.addEventListener('click', clickH, true);
-    hostWin.__tavernDailyTapHandlers = { downH: downH, upH: upH, clickH: clickH };
+    hostWin.__tavernDailyTapHandlers = { downH: downH, upH: upH, clickH: clickH, moveH: moveH };
   }
 
   // ---------- 检查更新（只查不装：新代码永不存进浏览器，更新走扩展管理） ----------
@@ -7021,6 +7090,7 @@
       var th = hostWin.__tavernDailyTapHandlers;
       if (th) {
         doc.removeEventListener('pointerdown', th.downH, true);
+        if (th.moveH) { doc.removeEventListener('pointermove', th.moveH, true); doc.removeEventListener('touchmove', th.moveH, true); }
         doc.removeEventListener('touchstart', th.downH, true);
         doc.removeEventListener('pointerup', th.upH, true);
         doc.removeEventListener('touchend', th.upH, true);
