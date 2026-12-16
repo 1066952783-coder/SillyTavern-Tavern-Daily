@@ -1,4 +1,4 @@
-/* 酒馆日报 v0.5.8
+/* 酒馆日报 v0.5.9
  * 像年度总结一样看自己在酒馆的日子：几点在聊、和哪张卡聊、聊了多久、
  * 推进了几条剧情线、关键词、题材占比、称号。
  * 日/周/月/年四档，八套美化主题。
@@ -8,14 +8,14 @@
  */
 (function () {
   'use strict';
-  var VERSION = '0.5.8';
+  var VERSION = '0.5.9';
   var DEFAULT_PK_SERVER = 'https://tavern-pk.mary123456abcat.workers.dev'; // 官方榜（公开地址）
   var SUMMARY_SCHEMA = 4; // 摘要结构版本：升级不触发全量补扫，缺字段用默认值
   var SCAN_FETCH_LIMIT = 300; // 首次/补扫单次最多拉全文条数，防 1643 条线卡死
   var SCAN_RECENT_DAYS = 90; // 常规扫描只拉近 90 天有活动的线全文
   var BACKFILL_BATCH = 150; // 待补线后台每批上限，空闲分批补完不卡
   var BACKFILL_FAIL_MAX = 2; // 同一条线连续读失败这么多次就先跳过，不堵后面的线
-  var CHANGELOG = 'v0.5.8：点单独更新先查版本，已是最新直接提示不下载；更新进度条带取消按钮，下载超时自动失败恢复，不再卡在10%关不掉。';
+  var CHANGELOG = 'v0.5.9：榜单身份多处备份，本地数据被清也能自动恢复上榜不用重新起昵称；关掉酒馆自带自动更新，是否更新自己选；文字清晰渲染。';
   var REPO = '1066952783-coder/SillyTavern-Tavern-Daily';
   var SETTINGS_KEY = 'tavern_daily_settings_v1';
   var CACHE_KEY = 'tavern_daily_cache_v2';
@@ -2804,8 +2804,9 @@
     if (themeCssCache) return themeCssCache;
     themeCssCache = [
       '#tdaily-overlay{position:fixed!important;inset:0!important;width:100%!important;height:100%!important;z-index:2147483640;display:flex;align-items:stretch;justify-content:center;padding:12px;background:rgba(60,48,40,.42);box-sizing:border-box;touch-action:pan-y;overscroll-behavior:contain}',
-      '#tdaily-modal{width:100%;max-width:520px;height:100%!important;min-height:70vh;max-height:calc(100vh - 24px);overflow-y:auto;-webkit-overflow-scrolling:touch;overscroll-behavior:contain;touch-action:pan-y;border-radius:24px;background:var(--tdaily-bg);color:var(--tdaily-ink);box-shadow:0 8px 24px rgba(60,45,35,.16);font-family:"Noto Sans SC","PingFang SC","Microsoft YaHei",sans-serif;line-height:1.6;font-size:15px;box-sizing:border-box;font-variant-numeric:tabular-nums}',
-      '#tdaily-modal *{box-sizing:border-box}',
+      '#tdaily-modal{-webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility;width:100%;max-width:520px;height:100%!important;min-height:70vh;max-height:calc(100vh - 24px);overflow-y:auto;-webkit-overflow-scrolling:touch;overscroll-behavior:contain;touch-action:pan-y;border-radius:24px;background:var(--tdaily-bg);color:var(--tdaily-ink);box-shadow:0 8px 24px rgba(60,45,35,.16);font-family:"Noto Sans SC","PingFang SC","Microsoft YaHei",sans-serif;line-height:1.6;font-size:15px;box-sizing:border-box;font-variant-numeric:tabular-nums}',
+      '#tdaily-modal *{box-sizing:border-box;text-shadow:none!important;-webkit-text-stroke:0!important;filter:none!important}',
+      '#tdaily-modal .tdaily-cover-name,#tdaily-modal .tdaily-cover-lab,#tdaily-modal .tdaily-orb-txt{text-shadow:0 1px 8px rgba(0,0,0,.4)!important}',
       '.tdaily-head{display:flex;align-items:center;gap:8px;padding:18px 68px 4px 20px}',
       '.tdaily-title{font-family:var(--tdaily-font-title);font-size:22px;font-weight:700;letter-spacing:.02em}',
       '.tdaily-ver{font-size:12px;color:var(--tdaily-sub)}',
@@ -2946,7 +2947,7 @@
       '.tdaily-motion .tdaily-rank-fill{transform-origin:left;animation:tdRankGrow .4s cubic-bezier(.22,1,.36,1) both}',
       '.tdaily-motion .tdaily-kw span{display:inline-block;animation:tdKwIn .36s ease-out both}',
       '.tdaily-motion .tdaily-titlecard{animation:tdFadeRise .38s cubic-bezier(.22,1,.36,1) .08s both}',
-      '.tdaily-btn:active,.tdaily-theme:active,.tdaily-line-card:active{transform:scale(.98)}',
+      '.tdaily-btn:active,.tdaily-theme:active{transform:scale(.98)}',
       '.tdaily-btn,.tdaily-theme,.tdaily-line-card{transition:transform .16s ease-out}',
       '.tdaily-shake{animation:tdShake .36s ease-in-out}',
       '.tdaily-spinner{display:inline-block;width:13px;height:13px;border:2px solid var(--tdaily-line);border-top-color:var(--tdaily-accent);border-radius:50%;vertical-align:-2px;margin-right:6px;animation:tdSpin .7s linear infinite}',
@@ -3576,7 +3577,7 @@
       '.tdaily-title-ico{width:15px;height:15px;color:var(--tdaily-gold);flex:none}',
       '.tdaily-titlecard-name{display:flex;align-items:center;gap:10px;font-size:25px;letter-spacing:.02em}',
       '.tdaily-title-ava{width:38px;height:38px;border-radius:50%;object-fit:cover;border:2px solid var(--tdaily-surface);box-shadow:0 0 0 1.5px var(--tdaily-line);flex:none}',
-      '.tdaily-pressed{outline:none!important;background:var(--tdaily-chip)!important;transform:scale(.99)}',
+      '.tdaily-pressed{outline:none!important;background:var(--tdaily-chip)!important}',
       '.tdaily-clickable{transition:transform .12s ease,background-color .12s ease}',
       '.tdaily-rank-go{flex:none;border:1px solid var(--tdaily-line);background:var(--tdaily-chip);color:var(--tdaily-accent);border-radius:999px;padding:7px 13px;font-size:13px;font-weight:700;cursor:pointer;font-family:inherit;touch-action:manipulation}',
       '.tdaily-rank-go:active{transform:scale(.96)}',
@@ -4163,6 +4164,57 @@
     } catch (e) {}
     if (d.playerId) { settings.pkPlayerId = d.playerId; settings.pkAliases = d.aliases || []; saveSettings(); }
   }
+  // v0.5.9 身份多处备份：以前 playerId/昵称/同意只存 localStorage，
+  // 有的手机清缓存/换浏览器/配额满写不进去，榜单就当新人重新引导起昵称。
+  // 现在同步备份到 IndexedDB identity_v1，启动时自动恢复并上榜。
+  function identitySnapshot() {
+    var pk = null;
+    try { var raw = hostWin.localStorage.getItem(PK_KEY); if (raw) pk = JSON.parse(raw); } catch (e) {}
+    pk = pk || {};
+    return { playerId: settings.pkPlayerId || pk.playerId || '', name: pk.name || '',
+      aliases: settings.pkAliases || pk.aliases || [], consent: settings.pkConsent || '',
+      pkAuto: !!settings.pkAuto, at: Date.now() };
+  }
+  function backupIdentity() {
+    try { var snap = identitySnapshot(); if (snap.playerId) idbPut('identity_v1', snap).catch(function () {}); } catch (e) {}
+  }
+  function applyIdentity(snap) {
+    if (!snap || !snap.playerId || !/^[A-Za-z0-9_-]{8,64}$/.test(snap.playerId)) return false;
+    var changed = false;
+    if (settings.pkPlayerId !== snap.playerId) { settings.pkPlayerId = snap.playerId; changed = true; }
+    if (snap.aliases && snap.aliases.length) { settings.pkAliases = cleanAliases(snap.aliases, snap.name); changed = true; }
+    if (snap.consent === 'yes' && settings.pkConsent !== 'yes') { settings.pkConsent = 'yes'; settings.pkAuto = true; changed = true; }
+    if (snap.consent === 'no' && !settings.pkConsent) { settings.pkConsent = 'no'; changed = true; }
+    var cur = {};
+    try { var raw = hostWin.localStorage.getItem(PK_KEY); if (raw) cur = JSON.parse(raw) || {}; } catch (e) {}
+    if (snap.name && (!cur.name || /^酒馆常客#\d+$/.test(cur.name))) { cur.name = snap.name; changed = true; }
+    cur.playerId = snap.playerId;
+    if (snap.aliases) cur.aliases = cleanAliases(snap.aliases, cur.name);
+    try { hostWin.localStorage.setItem(PK_KEY, JSON.stringify(cur)); } catch (e) {}
+    if (changed) saveSettings();
+    return changed;
+  }
+  function restoreIdentity() {
+    // 旧键全迁移：localStorage 各种历史键名 + IndexedDB 备份
+    var keys = ['tavern_daily_pk', 'tdaily_pk_v1', 'tdaily_pk', 'tavern_daily_identity_v1'];
+    keys.forEach(function (k) {
+      try { var raw = hostWin.localStorage.getItem(k); if (raw) applyIdentity(JSON.parse(raw)); } catch (e) {}
+    });
+    ['tavern_daily_settings', 'tdaily_settings_v1', 'tdaily_settings'].forEach(function (k) {
+      try { var raw = hostWin.localStorage.getItem(k); if (!raw) return; var o = JSON.parse(raw);
+        if (o && (o.pkPlayerId || o.pkConsent)) applyIdentity({ playerId: o.pkPlayerId, aliases: o.pkAliases, consent: o.pkConsent, pkAuto: o.pkAuto });
+      } catch (e) {}
+    });
+    return idbGet('identity_v1').then(function (snap) {
+      var changed = applyIdentity(snap);
+      if (changed) {
+        log('榜单身份已从备份恢复：' + (snap.name || '') + (settings.pkConsent === 'yes' ? '，自动上榜' : ''));
+        if (typeof ui !== 'undefined' && ui.open && ui.page === 'board') { renderBody(); loadPkBoardUi(); }
+        else if (settings.pkConsent === 'yes' && settings.pkAuto) reportPkAuto();
+      } else backupIdentity();
+      return changed;
+    }).catch(function () { backupIdentity(); return false; });
+  }
   function b64Encode(str) {
     var bytes = unescape(encodeURIComponent(str));
     var b64 = typeof btoa !== 'undefined' ? btoa(bytes) : '';
@@ -4550,7 +4602,8 @@
     var pk = loadPk();
     if (settings.pkConsent === 'yes') {
       return '<div class="tdaily-join-strip"><span>你已加入时长 PK，榜上昵称是「' + esc(pk.name) + '」。改名不丢排名。</span>' +
-        '<button class="tdaily-btn" data-tdaily-action="pk-rename-focus" style="flex:none">改昵称</button></div>';
+        '<button class="tdaily-btn" data-tdaily-action="pk-rename-focus" style="flex:none">改昵称</button>' +
+        '<button class="tdaily-btn" data-tdaily-action="pk-exit" style="flex:none">退出排行榜</button></div>';
     }
     var oldUser = !!settings.pkAuto;
     var isDefaultName = /^酒馆常客#\d+$/.test(pk.name || '');
@@ -4585,7 +4638,7 @@
         pk.name = name; savePk(pk); pkStatsCache.data = null;
       }
     }
-    settings.pkConsent = 'yes'; settings.pkAuto = true; saveSettings();
+    settings.pkConsent = 'yes'; settings.pkAuto = true; saveSettings(); backupIdentity();
     resetPkAutoThrottle(); renderBody();
     toast(pkServerBase() ? '已加入时长 PK，正在上榜' : '已加入，但榜单地址是空的，填上官方榜地址就能上榜');
     loadPkBoardUi();
@@ -4606,7 +4659,8 @@
   }
   function exitPk() {
     var wasOn = !!settings.pkAuto;
-    settings.pkConsent = 'no'; settings.pkAuto = false; saveSettings();
+    if (wasOn) { try { if (hostWin.confirm && !hostWin.confirm('退出排行榜？榜上你那行会删掉，之后可以重新加入。')) return; } catch (e) {} }
+    settings.pkConsent = 'no'; settings.pkAuto = false; saveSettings(); backupIdentity();
     resetPkAutoThrottle(); renderBody();
     if (!wasOn) { toast('好，先不加入，榜单随便看，不会上报你的时长'); loadPkBoardUi(); return; }
     toast('已停止上报，正在把榜上你那行删掉…');
@@ -6228,7 +6282,7 @@
   function shellPx() {
     var iw = hostWin.innerWidth || (doc.documentElement && doc.documentElement.clientWidth) || 0;
     var ih = hostWin.innerHeight || (doc.documentElement && doc.documentElement.clientHeight) || 0;
-    return { iw: iw, ih: ih };
+    return { iw: Math.round(iw), ih: Math.round(ih) }; // 整数像素，防分数像素文字发糊
   }
   function setPx(el, prop, val) {
     // 值没变绝不重设：重设宽高触发重排，滚动容器会被钳回顶部（v0.5.2 跳顶源之一）
@@ -7515,7 +7569,8 @@
   }, 8000);
   timers.push(patrol);
   ensureEntry();
-  try { restoreBoardCache(); } catch (e) {} // 上次榜单先备好，拉不到也有排名看
+  try { restoreBoardCache(); } catch (e) {}
+  try { restoreIdentity(); } catch (e) {} // 身份备份恢复，防榜单当新人 // 上次榜单先备好，拉不到也有排名看
   try { hdStart(); } catch (e) {} // 全酒馆图片高清默认开，设置里可关
   // 加载后自动后台补全：不用打开面板，酒馆开着就低并发慢慢补，进度存缓存
   var autoBackfillStarted = false;
@@ -7599,7 +7654,7 @@
       getLog: function () { return logLines.slice(); },
       estimateGenres: estimateGenres, gachaTagsFor: gachaTagsFor, gachaInfoFor: gachaInfoFor,
       normalizeModel: normalizeModel, extractModel: extractModel, extractModelDetail: extractModelDetail, cleanModelName: cleanModelName, computeSleep: computeSleep, computeModels: computeModels,
-      parseListResponse2: parseListResponse, computeRankTier: computeRankTier, encodePk: encodePk, decodePk: decodePk, pkLeaderboard: pkLeaderboard, pkReportPayload: pkReportPayload, renderPkBoardRows: renderPkBoardRows, renderMemory: renderMemory, tierLadderHtml: tierLadderHtml, renderPk: renderPk, recalculateAllTimes: recalculateAllTimes, backupStatsCache: backupStatsCache, restoreStatsBackup: restoreStatsBackup, loadStatsBackup: loadStatsBackup, isStatsCollapse: isStatsCollapse, mergeCacheData: mergeCacheData, getRecalcState: function () { return recalcState; }, kwWeight: kwWeight, renamePk: renamePk, addPkAlias: addPkAlias, playerFp: playerFp, renderBoardPage: renderBoardPage, consentCardHtml: consentCardHtml, pkJoined: pkJoined, joinPk: joinPk, exitPk: exitPk, removePkRow: removePkRow, openCharDetail: openCharDetail, closeCharDetail: closeCharDetail, goChatWithChar: goChatWithChar, currentCharIdx: currentCharIdx, boardAvatar: boardAvatar, avatarImg: avatarImg, hdOriginalUrl: hdOriginalUrl, hdShouldSwap: hdShouldSwap, hdSwap: hdSwap, hdRestore: hdRestore, hdSetEnabled: hdSetEnabled, hdScanRoot: hdScanRoot, getHdState: function () { return { observing: !!hdObserver, swapped: hdSwapped, queued: hdQueue.length }; }, THEMES: THEMES, migrateTheme: migrateTheme, THEME_MIGRATE: THEME_MIGRATE, renderBoardEntry: renderBoardEntry, renderReview: renderReview, renderRank: renderRank, renderOverview: renderOverview, scanCountText: scanCountText, scanPct: scanPct, scanProcessed: scanProcessed, updateScanUi: updateScanUi, loadSnapshot: loadSnapshot, saveSnapshot: saveSnapshot, freezeStats: freezeStats, unfreezeStats: unfreezeStats, getFrozenStats: function () { return frozenStats; }, persistBoardCache: persistBoardCache, restoreBoardCache: restoreBoardCache, hdInOwnPanel: hdInOwnPanel, charKeywords: charKeywords, posterImgs: posterImgs, loadOpenSnapshot: loadOpenSnapshot, saveOpenSnapshot: saveOpenSnapshot, preserveImgs: preserveImgs, updateScanSlot: updateScanSlot, DEFAULT_PK_SERVER: DEFAULT_PK_SERVER, loadPk: loadPk, reportPkAuto: reportPkAuto, fetchPkBoard: fetchPkBoard, manualRefreshBoard: manualRefreshBoard, getPkAutoState: function () { return pkAutoState; }, resetPkAutoThrottle: resetPkAutoThrottle, shapeFingerprint: shapeFingerprint, availableYears: availableYears, rangeBounds: rangeBounds,
+      parseListResponse2: parseListResponse, computeRankTier: computeRankTier, encodePk: encodePk, decodePk: decodePk, pkLeaderboard: pkLeaderboard, pkReportPayload: pkReportPayload, renderPkBoardRows: renderPkBoardRows, renderMemory: renderMemory, tierLadderHtml: tierLadderHtml, renderPk: renderPk, recalculateAllTimes: recalculateAllTimes, backupStatsCache: backupStatsCache, restoreStatsBackup: restoreStatsBackup, loadStatsBackup: loadStatsBackup, isStatsCollapse: isStatsCollapse, mergeCacheData: mergeCacheData, getRecalcState: function () { return recalcState; }, kwWeight: kwWeight, renamePk: renamePk, addPkAlias: addPkAlias, playerFp: playerFp, renderBoardPage: renderBoardPage, consentCardHtml: consentCardHtml, pkJoined: pkJoined, joinPk: joinPk, exitPk: exitPk, removePkRow: removePkRow, openCharDetail: openCharDetail, closeCharDetail: closeCharDetail, goChatWithChar: goChatWithChar, currentCharIdx: currentCharIdx, boardAvatar: boardAvatar, avatarImg: avatarImg, hdOriginalUrl: hdOriginalUrl, hdShouldSwap: hdShouldSwap, hdSwap: hdSwap, hdRestore: hdRestore, hdSetEnabled: hdSetEnabled, hdScanRoot: hdScanRoot, getHdState: function () { return { observing: !!hdObserver, swapped: hdSwapped, queued: hdQueue.length }; }, THEMES: THEMES, migrateTheme: migrateTheme, THEME_MIGRATE: THEME_MIGRATE, renderBoardEntry: renderBoardEntry, renderReview: renderReview, renderRank: renderRank, renderOverview: renderOverview, scanCountText: scanCountText, scanPct: scanPct, scanProcessed: scanProcessed, updateScanUi: updateScanUi, loadSnapshot: loadSnapshot, saveSnapshot: saveSnapshot, freezeStats: freezeStats, unfreezeStats: unfreezeStats, getFrozenStats: function () { return frozenStats; }, persistBoardCache: persistBoardCache, restoreBoardCache: restoreBoardCache, hdInOwnPanel: hdInOwnPanel, charKeywords: charKeywords, posterImgs: posterImgs, loadOpenSnapshot: loadOpenSnapshot, saveOpenSnapshot: saveOpenSnapshot, preserveImgs: preserveImgs, updateScanSlot: updateScanSlot, DEFAULT_PK_SERVER: DEFAULT_PK_SERVER, loadPk: loadPk, backupIdentity: backupIdentity, restoreIdentity: restoreIdentity, applyIdentity: applyIdentity, identitySnapshot: identitySnapshot, reportPkAuto: reportPkAuto, fetchPkBoard: fetchPkBoard, manualRefreshBoard: manualRefreshBoard, getPkAutoState: function () { return pkAutoState; }, resetPkAutoThrottle: resetPkAutoThrottle, shapeFingerprint: shapeFingerprint, availableYears: availableYears, rangeBounds: rangeBounds,
       readGachaSummaries: readGachaSummaries, nameFragments: nameFragments, isBadKeyword: isBadKeyword,
       gachaDiagText: gachaDiagText, getGachaDiag: function () { return gachaCache.diag; },
       cacheReady: cacheReady, getCacheStore: function () { return cacheStore; },
