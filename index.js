@@ -1,8 +1,8 @@
-/* 酒馆日报加载头 v0.4.5：单独更新的新代码主存 IndexedDB、localStorage 镜像。
+/* 酒馆日报加载头 v0.4.6：单独更新的新代码主存 IndexedDB、localStorage 镜像。
  * 加载时先读缓存（IDB+本地取最新），比本体新才跑缓存、本体不抢跑覆盖；
  * 缓存不比本体新就丢弃跑本体。旧副本自停在 main.js 头部处理。 */
 (function () {
-  var EMBEDDED = '0.4.5';
+  var EMBEDDED = '0.4.6';
   function verCmp(a, b) {
     var x = String(a).split('.').map(Number), y = String(b).split('.').map(Number);
     for (var i = 0; i < 3; i++) { if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) - (y[i] || 0); }
@@ -65,7 +65,7 @@
 })();
 
 window.__tdEmbeddedMain = function () {
-/* 酒馆日报 v0.4.5
+/* 酒馆日报 v0.4.6
  * 像年度总结一样看自己在酒馆的日子：几点在聊、和哪张卡聊、聊了多久、
  * 推进了几条剧情线、关键词、题材占比、称号。
  * 日/周/月/年四档，八套美化主题。
@@ -75,14 +75,14 @@ window.__tdEmbeddedMain = function () {
  */
 (function () {
   'use strict';
-  var VERSION = '0.4.5';
+  var VERSION = '0.4.6';
   var DEFAULT_PK_SERVER = 'https://tavern-pk.mary123456abcat.workers.dev'; // 官方榜（公开地址）
   var SUMMARY_SCHEMA = 4; // 摘要结构版本：升级不触发全量补扫，缺字段用默认值
   var SCAN_FETCH_LIMIT = 300; // 首次/补扫单次最多拉全文条数，防 1643 条线卡死
   var SCAN_RECENT_DAYS = 90; // 常规扫描只拉近 90 天有活动的线全文
   var BACKFILL_BATCH = 150; // 待补线后台每批上限，空闲分批补完不卡
   var BACKFILL_FAIL_MAX = 2; // 同一条线连续读失败这么多次就先跳过，不堵后面的线
-  var CHANGELOG = 'v0.4.5：角色排行名字完整显示不再省略号截断（名字独占一行、时长楼层下一行）；排行先显示30名、点加载更多分批看，滑动更顺；看他按钮点按反馈和诊断更明确。';
+  var CHANGELOG = 'v0.4.6：榜单点刷新立刻变刷新中并禁用，真拉最新榜（绕过缓存节流），成功显示已刷新时间、失败大白话提示保留旧榜，10秒超时自动恢复；流畅大修：删吸顶头页签和吸底按钮、按钮过渡和大阴影，滑动切页不再整层重绘。';
   var REPO = '1066952783-coder/SillyTavern-Tavern-Daily';
   var SETTINGS_KEY = 'tavern_daily_settings_v1';
   var CACHE_KEY = 'tavern_daily_cache_v2';
@@ -1990,7 +1990,7 @@ window.__tdEmbeddedMain = function () {
       '<p><b>段位</b>：只看全部年份累计陪伴时长。潜水小透明（刚来）、冒泡选手 1 小时、接话选手 5 小时、话匣子选手 10 小时、聊天热身完毕 25 小时、键盘冒烟 50 小时、越聊越精神 100 小时、聊天永动机 150 小时、夜聊常驻嘉宾 250 小时、聊到天亮的人 400 小时、天亮了还不睡 700 小时、人形打字机 1000 小时、打字机成精 1500 小时、酒馆话事人 2000 小时、酒馆活化石 3000 小时。排行榜每行段位都按这个累计算。</p>' +
       '<p><b>页面怎么分</b>：总览只看今天；周/月/年统计、时段作息、回忆都在「回顾」页，周期切换只管回顾页；「角色」页的周期只管角色排行。</p>' +
       '<p><b>PK 和榜单</b>：榜单在「榜单」页（人和人比），「角色」页看你陪了哪张卡。榜单认人不认名字：本机存一个随机匿名记号，昵称只是显示名，改名不丢排名、大小写不变新人，旧名字那行会自动清掉；换设备或清掉浏览器数据记号没了，会当新人。以前用过别的名字、榜上还有旧行，去榜单页填旧名字清理。上报只有匿名记号、昵称、曾用名、时长和段位，永不显示任何人的最长陪伴对象。PK 码是把昵称和时长编码成一小段文本，朋友粘贴导入在本地对比，纯本地零服务器；朋友改名发新码，导入会更新他原来那行。</p>' +
-      '<p><b>榜单额度</b>：2 分钟同步一次，今日时长变化不到 2 分钟不报；榜单缓存 30 秒，手动刷新间隔 10 秒。免费额度每天 1000 次写入，约 20 人够用，超了当天暂停更新、不收费，次日恢复。榜单只在打开榜单页时拉取。</p>' +
+      '<p><b>榜单额度</b>：2 分钟同步一次，今日时长变化不到 2 分钟不报；榜单缓存 30 秒，手动刷新立刻拉最新榜。免费额度每天 1000 次写入，约 20 人够用，超了当天暂停更新、不收费，次日恢复。榜单只在打开榜单页时拉取。</p>' +
       '<p>全部数据只存在你自己的浏览器里，不上传。</p>' +
       '</div></details>';
   }
@@ -3625,6 +3625,17 @@ window.__tdEmbeddedMain = function () {
       '.td-pk-mini-meta{white-space:normal;overflow:visible;text-overflow:clip}',
       '.td-tier-recent{max-width:96px}',
       '.td-line-ava{width:52px;height:64px;flex:none}',
+      /* v0.4.6 流畅优先：删吸顶/吸底（滚动整层重绘）、按钮过渡、按压缩放、大阴影 */
+      '.td-head,.td-nav{position:static}',
+      '.td-detail-page .td-sheet-btns{position:static;background:transparent;border:none;padding:0}',
+      '#td-modal{box-shadow:none}',
+      '.td-btn,.td-theme,.td-line-card,.td-chip,.td-close,.td-seg-ctl button,.td-board-seg button,.td-years button,.td-nav button,.td-range button,.td-period-seg button,.td-sub-seg button,.td-rank-go,.td-detail-back,.td-clickable{transition:none}',
+      '.td-btn:active,.td-theme:active,.td-chip:active,.td-close:active,.td-board-seg button:active,.td-nav button:active,.td-period-seg button:active,.td-sub-seg button:active,.td-rank-go:active,.td-detail-back:active,.td-cover:active,.td-rank-go:active{transform:none}',
+      '.td-pressed{transform:none}',
+      '.td-board-refresh-status{margin-top:8px;font-size:13px;line-height:1.5;color:var(--td-sub)}',
+      '.td-board-refresh-status[data-kind="ok"]{color:var(--td-accent);font-weight:650}',
+      '.td-board-refresh-status[data-kind="err"]{color:var(--td-accent2);font-weight:650}',
+      '.td-board-refresh[disabled]{opacity:.65}',
     ].join('\n');
     return themeCssCache;
   }
@@ -4129,16 +4140,18 @@ window.__tdEmbeddedMain = function () {
   var pkAutoState = {
     lastReport: 0, lastReportToday: null, lastReportTotal: null, lastReportDate: '',
     boardRange: 'today', boardRows: null, boardChampion: null, boardError: '', boardLoading: false,
-    boardCache: {}, boardChampionCache: {}, boardFetchedAt: {}, lastManualRefresh: 0, refreshing: false
+    boardCache: {}, boardChampionCache: {}, boardFetchedAt: {}, lastManualRefresh: 0, refreshing: false,
+    refreshMsg: '', refreshMsgKind: '', refreshSeq: 0
   };
   var PK_REPORT_GAP = 2 * 60000; // 小圈子使用：自动上报最多每 2 分钟一次
   var PK_BOARD_CACHE = 30000; // 榜单缓存 30 秒（读额度宽裕）
-  var PK_MANUAL_REFRESH_GAP = 10000; // 手动刷新间隔 10 秒
+  var PK_MANUAL_REFRESH_GAP = 10000; // 手动刷新立刻拉最新榜
   function resetPkAutoThrottle() {
     pkAutoState.lastReport = 0; pkAutoState.lastReportToday = null; pkAutoState.lastReportTotal = null; pkAutoState.lastReportDate = '';
     pkAutoState.boardRows = null; pkAutoState.boardChampion = null;
     pkAutoState.boardCache = {}; pkAutoState.boardChampionCache = {}; pkAutoState.boardFetchedAt = {};
     pkAutoState.lastManualRefresh = 0; pkAutoState.refreshing = false; pkAutoState.boardLoading = false;
+    pkAutoState.refreshMsg = ''; pkAutoState.refreshMsgKind = ''; pkAutoState.refreshSeq++;
   }
   var BOARD_CACHE_KEY = 'tavern_daily_board_v1';
   function persistBoardCache() {
@@ -4188,16 +4201,17 @@ window.__tdEmbeddedMain = function () {
       throw new Error('服务器返回 HTTP ' + r.status + extra);
     }, function () { throw new Error('服务器返回 HTTP ' + r.status); });
   }
-  function reportPkAuto() {
+  function reportPkAuto(opts) {
+    var forceReport = !!(opts && opts.force);
     if (settings.pkConsent !== 'yes' || !settings.pkAuto || !pkServerBase()) return Promise.resolve(false); // 没点头同意绝不上报
     if (scanState.running) return Promise.resolve(false); // 上报等数据扫完；看榜不受扫描影响
     ensureCacheShape();
     if (Object.keys(cache.pending || {}).length) return Promise.resolve(false); // 没补完绝不上报半成品累计，免得冲掉榜上成绩
     var payload = pkReportPayload(myPkData());
     var now = Date.now();
-    if (pkAutoState.lastReport && now - pkAutoState.lastReport < PK_REPORT_GAP) return Promise.resolve(false);
+    if (!forceReport && pkAutoState.lastReport && now - pkAutoState.lastReport < PK_REPORT_GAP) return Promise.resolve(false);
     // 今日分钟没怎么变就不上报，省 KV 写额度；新的一天照常上报
-    if (pkAutoState.lastReportDate === payload.date && pkAutoState.lastReportToday != null &&
+    if (!forceReport && pkAutoState.lastReportDate === payload.date && pkAutoState.lastReportToday != null &&
         Math.abs(payload.today - pkAutoState.lastReportToday) < 2 &&
         Math.abs(payload.total - (pkAutoState.lastReportTotal == null ? payload.total : pkAutoState.lastReportTotal)) < 10) return Promise.resolve(false);
     pkAutoState.lastReport = now;
@@ -4230,9 +4244,10 @@ window.__tdEmbeddedMain = function () {
     log('拉取排行榜：' + range + ' 榜');
     pkAutoState.boardLoading = true;
     // 拉不到自动退避重试2次（网络抖动常见），日志只记最后结果不刷屏
+    var maxAttempt = (opts && opts.manual) ? 0 : 2; // 手动刷新只试一次+10秒超时，不拖30多秒像没反应
     function tryFetch(attempt) {
-      return pkFetch(url, { quiet: attempt < 2 }).catch(function (e) {
-        if (attempt >= 2) throw e;
+      return pkFetch(url, { quiet: attempt < maxAttempt }).catch(function (e) {
+        if (attempt >= maxAttempt) throw e;
         return new Promise(function (r) { setTimeout(r, attempt === 0 ? 800 : 2000); })
           .then(function () { return tryFetch(attempt + 1); });
       });
@@ -4274,6 +4289,67 @@ window.__tdEmbeddedMain = function () {
       pkAutoState.boardError = e.message;
       log('自动 PK 榜单拉取失败：' + e.message);
       return null;
+    });
+  }
+
+  function refreshBtnHtml() {
+    return '<svg class="td-refresh-ico' + (pkAutoState.refreshing ? ' spin' : '') + '" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.3-5.6M20 3v4h-4" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>' +
+      (pkAutoState.refreshing ? '刷新中…' : '刷新');
+  }
+  function paintRefreshUi() {
+    // 只改按钮和状态行，不整页重渲染（流畅+立刻有反应）
+    try {
+      doc.querySelectorAll('[data-td-action="pk-refresh"]').forEach(function (b) {
+        b.disabled = !!pkAutoState.refreshing;
+        b.innerHTML = refreshBtnHtml();
+      });
+      var st = doc.getElementById('td-board-refresh-status');
+      if (st) {
+        st.textContent = pkAutoState.refreshMsg || '';
+        st.style.display = pkAutoState.refreshMsg ? 'block' : 'none';
+        st.setAttribute('data-kind', pkAutoState.refreshMsgKind || '');
+      }
+    } catch (e) {}
+  }
+  function manualRefreshBoard(btn) {
+    if (pkAutoState.refreshing) {
+      recordClick('pk-refresh', '正在刷新中，连点忽略', '刷新按钮');
+      return Promise.resolve(false);
+    }
+    var seq = ++pkAutoState.refreshSeq;
+    pkAutoState.refreshing = true;
+    pkAutoState.lastManualRefresh = Date.now();
+    pkAutoState.refreshMsg = '正在刷新榜单…';
+    pkAutoState.refreshMsgKind = 'ing';
+    paintRefreshUi(); // 点下去立刻变「刷新中…」并禁用，不等网络
+    recordClick('pk-refresh', '开始刷新（绕过缓存节流）', '刷新按钮');
+    var range = pkAutoState.boardRange;
+    var work = Promise.resolve()
+      .then(function () { return reportPkAuto({ force: true }); })
+      .then(function () { return fetchPkBoard(range, { force: true, manual: true }); })
+      .then(function (rows) {
+        if (rows == null) throw new Error(pkAutoState.boardError || '榜单没拉下来');
+        return rows;
+      });
+    var timeout = new Promise(function (resolve, reject) {
+      setTimeout(function () { reject(new Error('刷新超时（10 秒没响应），网络可能不通')); }, 10000);
+    });
+    function finish(okFlag, detail) {
+      if (seq !== pkAutoState.refreshSeq) return okFlag; // 已有更新一轮，旧结果不许盖新状态
+      pkAutoState.refreshing = false;
+      pkAutoState.refreshMsg = detail;
+      pkAutoState.refreshMsgKind = okFlag ? 'ok' : 'err';
+      recordClick('pk-refresh', detail, '刷新按钮');
+      toast(detail, okFlag ? 'success' : 'error');
+      if (ui.open && ui.page === 'board') renderBody(); else paintRefreshUi();
+      return okFlag;
+    }
+    return Promise.race([work, timeout]).then(function (rows) {
+      var t = new Date();
+      var hh = ('0' + t.getHours()).slice(-2), mm = ('0' + t.getMinutes()).slice(-2), ss = ('0' + t.getSeconds()).slice(-2);
+      return finish(true, '已刷新 ' + hh + ':' + mm + ':' + ss + ' · 共 ' + rows.length + ' 人上榜');
+    }, function (e) {
+      return finish(false, '没刷新成功：' + (e && e.message ? e.message : '未知错误') + '。先看上次的榜，网络好了再点刷新');
     });
   }
   function renamePk(rawName) {
@@ -4850,8 +4926,9 @@ window.__tdEmbeddedMain = function () {
       '<button class="' + (range === 'today' ? 'on' : '') + '" data-td-action="pk-board" data-td-value="today">日榜</button>' +
       '<button class="' + (range === 'month' ? 'on' : '') + '" data-td-action="pk-board" data-td-value="month">月榜</button>' +
       '<button class="' + (range === 'total' ? 'on' : '') + '" data-td-action="pk-board" data-td-value="total">综合榜</button></span>' +
-      '<button class="td-btn td-board-refresh" data-td-action="pk-refresh"><svg class="td-refresh-ico' + (pkAutoState.refreshing ? ' spin' : '') + '" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.3-5.6M20 3v4h-4" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>' +
-      (pkAutoState.refreshing ? '刷新中' : '刷新') + '</button></div>';
+      '<button class="td-btn td-board-refresh" data-td-action="pk-refresh"' + (pkAutoState.refreshing ? ' disabled' : '') + '>' + refreshBtnHtml() + '</button></div>' +
+      '<div class="td-board-refresh-status" id="td-board-refresh-status" data-kind="' + esc(pkAutoState.refreshMsgKind || '') + '"' +
+      (pkAutoState.refreshMsg ? '' : ' style="display:none"') + '>' + esc(pkAutoState.refreshMsg || '') + '</div>';
     var body;
     if (pkAutoState.boardRows) {
       body = (pkAutoState.boardError
@@ -5548,7 +5625,7 @@ window.__tdEmbeddedMain = function () {
           ? row('退出时长 PK', '停止上报，并把榜上你的昵称、时长、段位删掉',
               '<button class="td-btn" data-td-action="pk-exit">退出并删行</button>')
           : '') +
-        row('榜单同步与额度', '2 分钟同步一次（今日时长变化不到 2 分钟不报，没变化不报），榜单缓存 30 秒，手动刷新间隔 10 秒。按约 20 人、每人每天同步约 30 次估算，每天约 600 次写入，免费额度每天 1000 次够用；超了榜单当天暂停更新、不收费，次日恢复。榜单只在打开「榜单」页时拉取。', '') +
+        row('榜单同步与额度', '2 分钟同步一次（今日时长变化不到 2 分钟不报，没变化不报），榜单缓存 30 秒，手动刷新立刻拉最新榜。按约 20 人、每人每天同步约 30 次估算，每天约 600 次写入，免费额度每天 1000 次够用；超了榜单当天暂停更新、不收费，次日恢复。榜单只在打开「榜单」页时拉取。', '') +
         '<div class="td-set-row td-set-col"><div class="td-set-main"><div class="td-set-lab">排行榜服务器地址</div>' +
         '<div class="td-set-desc">已预填官方榜地址。想自己开榜可换成自己的服务器地址，清空就是未启用</div>' +
         '<div class="td-set-input-row"><input id="td-pk-server" class="td-pk-input" value="' + esc(settings.pkServer || '') + '" placeholder="https://tavern-pk.xxx.workers.dev">' +
@@ -5675,7 +5752,15 @@ window.__tdEmbeddedMain = function () {
     var modal0 = doc.getElementById('td-modal');
     var keepScroll = modal0 ? modal0.scrollTop : 0;
     var keepKey = [ui.page, ui.reviewRange, ui.reviewYear, ui.reviewSub, ui.rankRange, ui.detail ? ui.detail.key : ''].join('|');
+    var bodyBefore = doc.getElementById('td-body');
+    var htmlBefore = bodyBefore ? bodyBefore._lastPageHtml : null;
     renderBodyInner();
+    var bodyAfter = doc.getElementById('td-body');
+    if (bodyAfter && bodyAfter._lastPageHtml === htmlBefore && htmlBefore != null) {
+      var renderMs0 = perfNow() - renderT0;
+      if (renderMs0 > perfState.maxRenderMs) perfState.maxRenderMs = renderMs0;
+      return; // 内容没变不重复绑点击/查抽屉，滑动切页少做功
+    }
     bindCharDetailClicks(doc.getElementById('td-body') || doc);
     try {
       doc.querySelectorAll('.td-set-drawer').forEach(function (d) {
@@ -6165,19 +6250,7 @@ window.__tdEmbeddedMain = function () {
         resetPkAutoThrottle();
         renderBody(); loadPkBoardUi();
       } else if (action === 'pk-refresh') {
-        if (Date.now() - pkAutoState.lastManualRefresh < PK_MANUAL_REFRESH_GAP) { toast('刚刷新过，10 秒后再试'); }
-        else {
-          pkAutoState.lastManualRefresh = Date.now();
-          pkAutoState.refreshing = true;
-          var ico = btn.querySelector('.td-refresh-ico'); if (ico) ico.classList.add('spin');
-          // 刷新不整页重渲染，先上报再拉榜，一轮完成再更新
-          reportPkAuto().then(function () {
-            return fetchPkBoard(pkAutoState.boardRange, { force: true });
-          }).then(function () {
-            pkAutoState.refreshing = false;
-            if (ui.open && ui.page === 'board') renderBody();
-          });
-        }
+        manualRefreshBoard(btn); // 立刻反馈+真拉榜+成功/失败都明说，不再静默
       } else if (action === 'memory-random') {
         ui.memorySeenKeys = ui.memorySeenKeys || [];
         if (ui.memoryPickKey && ui.memorySeenKeys.indexOf(ui.memoryPickKey) < 0) ui.memorySeenKeys.push(ui.memoryPickKey);
@@ -6710,7 +6783,7 @@ window.__tdEmbeddedMain = function () {
       getLog: function () { return logLines.slice(); },
       estimateGenres: estimateGenres, gachaTagsFor: gachaTagsFor, gachaInfoFor: gachaInfoFor,
       normalizeModel: normalizeModel, extractModel: extractModel, extractModelDetail: extractModelDetail, cleanModelName: cleanModelName, computeSleep: computeSleep, computeModels: computeModels,
-      parseListResponse2: parseListResponse, computeRankTier: computeRankTier, encodePk: encodePk, decodePk: decodePk, pkLeaderboard: pkLeaderboard, pkReportPayload: pkReportPayload, renderPkBoardRows: renderPkBoardRows, renderMemory: renderMemory, tierLadderHtml: tierLadderHtml, renderPk: renderPk, recalculateAllTimes: recalculateAllTimes, getRecalcState: function () { return recalcState; }, kwWeight: kwWeight, renamePk: renamePk, addPkAlias: addPkAlias, playerFp: playerFp, renderBoardPage: renderBoardPage, consentCardHtml: consentCardHtml, pkJoined: pkJoined, joinPk: joinPk, exitPk: exitPk, removePkRow: removePkRow, openCharDetail: openCharDetail, closeCharDetail: closeCharDetail, goChatWithChar: goChatWithChar, currentCharIdx: currentCharIdx, boardAvatar: boardAvatar, avatarImg: avatarImg, hdOriginalUrl: hdOriginalUrl, hdShouldSwap: hdShouldSwap, hdSwap: hdSwap, hdRestore: hdRestore, hdSetEnabled: hdSetEnabled, hdScanRoot: hdScanRoot, getHdState: function () { return { observing: !!hdObserver, swapped: hdSwapped, queued: hdQueue.length }; }, THEMES: THEMES, migrateTheme: migrateTheme, THEME_MIGRATE: THEME_MIGRATE, renderBoardEntry: renderBoardEntry, renderReview: renderReview, renderRank: renderRank, renderOverview: renderOverview, scanCountText: scanCountText, scanPct: scanPct, scanProcessed: scanProcessed, updateScanUi: updateScanUi, loadSnapshot: loadSnapshot, saveSnapshot: saveSnapshot, freezeStats: freezeStats, unfreezeStats: unfreezeStats, getFrozenStats: function () { return frozenStats; }, persistBoardCache: persistBoardCache, restoreBoardCache: restoreBoardCache, hdInOwnPanel: hdInOwnPanel, charKeywords: charKeywords, posterImgs: posterImgs, loadOpenSnapshot: loadOpenSnapshot, saveOpenSnapshot: saveOpenSnapshot, preserveImgs: preserveImgs, updateScanSlot: updateScanSlot, DEFAULT_PK_SERVER: DEFAULT_PK_SERVER, loadPk: loadPk, reportPkAuto: reportPkAuto, fetchPkBoard: fetchPkBoard, getPkAutoState: function () { return pkAutoState; }, resetPkAutoThrottle: resetPkAutoThrottle, shapeFingerprint: shapeFingerprint, availableYears: availableYears, rangeBounds: rangeBounds,
+      parseListResponse2: parseListResponse, computeRankTier: computeRankTier, encodePk: encodePk, decodePk: decodePk, pkLeaderboard: pkLeaderboard, pkReportPayload: pkReportPayload, renderPkBoardRows: renderPkBoardRows, renderMemory: renderMemory, tierLadderHtml: tierLadderHtml, renderPk: renderPk, recalculateAllTimes: recalculateAllTimes, getRecalcState: function () { return recalcState; }, kwWeight: kwWeight, renamePk: renamePk, addPkAlias: addPkAlias, playerFp: playerFp, renderBoardPage: renderBoardPage, consentCardHtml: consentCardHtml, pkJoined: pkJoined, joinPk: joinPk, exitPk: exitPk, removePkRow: removePkRow, openCharDetail: openCharDetail, closeCharDetail: closeCharDetail, goChatWithChar: goChatWithChar, currentCharIdx: currentCharIdx, boardAvatar: boardAvatar, avatarImg: avatarImg, hdOriginalUrl: hdOriginalUrl, hdShouldSwap: hdShouldSwap, hdSwap: hdSwap, hdRestore: hdRestore, hdSetEnabled: hdSetEnabled, hdScanRoot: hdScanRoot, getHdState: function () { return { observing: !!hdObserver, swapped: hdSwapped, queued: hdQueue.length }; }, THEMES: THEMES, migrateTheme: migrateTheme, THEME_MIGRATE: THEME_MIGRATE, renderBoardEntry: renderBoardEntry, renderReview: renderReview, renderRank: renderRank, renderOverview: renderOverview, scanCountText: scanCountText, scanPct: scanPct, scanProcessed: scanProcessed, updateScanUi: updateScanUi, loadSnapshot: loadSnapshot, saveSnapshot: saveSnapshot, freezeStats: freezeStats, unfreezeStats: unfreezeStats, getFrozenStats: function () { return frozenStats; }, persistBoardCache: persistBoardCache, restoreBoardCache: restoreBoardCache, hdInOwnPanel: hdInOwnPanel, charKeywords: charKeywords, posterImgs: posterImgs, loadOpenSnapshot: loadOpenSnapshot, saveOpenSnapshot: saveOpenSnapshot, preserveImgs: preserveImgs, updateScanSlot: updateScanSlot, DEFAULT_PK_SERVER: DEFAULT_PK_SERVER, loadPk: loadPk, reportPkAuto: reportPkAuto, fetchPkBoard: fetchPkBoard, manualRefreshBoard: manualRefreshBoard, getPkAutoState: function () { return pkAutoState; }, resetPkAutoThrottle: resetPkAutoThrottle, shapeFingerprint: shapeFingerprint, availableYears: availableYears, rangeBounds: rangeBounds,
       readGachaSummaries: readGachaSummaries, nameFragments: nameFragments, isBadKeyword: isBadKeyword,
       gachaDiagText: gachaDiagText, getGachaDiag: function () { return gachaCache.diag; },
       cacheReady: cacheReady, getCacheStore: function () { return cacheStore; },
