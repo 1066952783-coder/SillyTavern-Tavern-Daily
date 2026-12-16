@@ -1,4 +1,4 @@
-/* 酒馆日报 v0.5.4
+/* 酒馆日报 v0.5.5
  * 像年度总结一样看自己在酒馆的日子：几点在聊、和哪张卡聊、聊了多久、
  * 推进了几条剧情线、关键词、题材占比、称号。
  * 日/周/月/年四档，八套美化主题。
@@ -8,14 +8,14 @@
  */
 (function () {
   'use strict';
-  var VERSION = '0.5.4';
+  var VERSION = '0.5.5';
   var DEFAULT_PK_SERVER = 'https://tavern-pk.mary123456abcat.workers.dev'; // 官方榜（公开地址）
   var SUMMARY_SCHEMA = 4; // 摘要结构版本：升级不触发全量补扫，缺字段用默认值
   var SCAN_FETCH_LIMIT = 300; // 首次/补扫单次最多拉全文条数，防 1643 条线卡死
   var SCAN_RECENT_DAYS = 90; // 常规扫描只拉近 90 天有活动的线全文
   var BACKFILL_BATCH = 150; // 待补线后台每批上限，空闲分批补完不卡
   var BACKFILL_FAIL_MAX = 2; // 同一条线连续读失败这么多次就先跳过，不堵后面的线
-  var CHANGELOG = 'v0.5.4：详情页关得掉（去掉重复的×，返回键直绑，滑动后点关闭不被吞）；点页签不闪屏（安卓一次点按发两个事件，旧版画两遍，现在只画一遍，换页整块一次换上）；标题横排一行；诊断数字平时隐藏、面板异常才显示。';
+  var CHANGELOG = 'v0.5.5：单独更新真切换——新版只存进 IndexedDB、本地镜像没存上时，刷新后加载头异步读 IndexedDB 自动切换到新版（本体入口先注入，不等它）；镜像没存上会明说，不再假装已存；更新按钮全程显示检查/自检/冒烟/保存/刷新状态。';
   var REPO = '1066952783-coder/SillyTavern-Tavern-Daily';
   var SETTINGS_KEY = 'tavern_daily_settings_v1';
   var CACHE_KEY = 'tavern_daily_cache_v2';
@@ -6750,33 +6750,40 @@
   var mainCacheInfo = '';
   function persistMainCache(version, code) {
     var payload = { version: version, code: code, at: Date.now() };
-    var idbOk = false, lsOk = false;
-    // 双槽：覆盖前把当前版挪到 prev 槽，新版坏了能自动回退上一版
+    var idbOk = false, lsOk = false, lsErr = '';
+    // 双槽：覆盖前把当前版挪到 prev 槽（只存 IndexedDB，localStorage 不再存 prev 全文，
+    // 两份 400KB+ 代码挤爆配额正是镜像存不上的元凶），新版坏了能自动回退上一版
     return loadMainCache().then(function (old) {
       if (!old || !old.code || old.version === version) return null;
-      return idbPut('main_cache_prev', old).catch(function () {}).then(function () {
-        try { hostWin.localStorage.setItem(MAIN_CACHE_PREV_KEY, JSON.stringify(old)); } catch (e) {}
-      });
+      return idbPut('main_cache_prev', old).catch(function () {});
     }).catch(function () {}).then(function () {
     return idbPut('main_cache', payload).then(function () {
       return idbGet('main_cache');
     }).then(function (back) {
       idbOk = !!(back && back.version === version && back.code === code); // 回读验证真存上了
     }).catch(function () { idbOk = false; }).then(function () {
-      try {
+      // 本地镜像：先删 prev 镜像腾空间，写完回读逐字验证；失败重试一次并记下原因，绝不假装存上
+      function tryMirror() {
+        hostWin.localStorage.removeItem(MAIN_CACHE_PREV_KEY);
         hostWin.localStorage.setItem(MAIN_CACHE_KEY, JSON.stringify(payload));
-        var raw = hostWin.localStorage.getItem(MAIN_CACHE_KEY);
-        lsOk = !!(raw && JSON.parse(raw).version === version);
-      } catch (e) { lsOk = false; }
+        var back2 = JSON.parse(hostWin.localStorage.getItem(MAIN_CACHE_KEY) || 'null');
+        return !!(back2 && back2.version === version && back2.code === code);
+      }
+      try { lsOk = tryMirror(); } catch (e) {
+        lsErr = (e && e.name) || 'QuotaExceededError';
+        try { lsOk = tryMirror(); } catch (e2) { lsOk = false; lsErr = (e2 && e2.name) || lsErr; }
+      }
       try {
         hostWin.localStorage.setItem(MAIN_CACHE_KEY + '_ptr',
-          JSON.stringify({ version: version, at: payload.at, store: idbOk ? 'idb' : (lsOk ? 'local' : 'none') }));
+          JSON.stringify({ version: version, at: payload.at, store: idbOk ? 'idb' : (lsOk ? 'local' : 'none'), mirror: lsOk }));
       } catch (e) {}
-      mainCacheInfo = (idbOk || lsOk)
-        ? '已存 v' + version + '（' + (idbOk ? 'IndexedDB' : '') + (idbOk && lsOk ? '+' : '') + (lsOk ? '本地镜像' : '') + '），刷新不会回退'
-        : 'v' + version + ' 没存下，刷新可能回退旧版';
+      mainCacheInfo = lsOk
+        ? '已存 v' + version + '（' + (idbOk ? 'IndexedDB+本地镜像' : '本地镜像') + '），刷新切换到新版'
+        : (idbOk
+          ? 'v' + version + ' 已存 IndexedDB，但本地镜像没存上（' + lsErr + '，浏览器空间不够）；刷新后会自动读 IndexedDB 切换'
+          : 'v' + version + ' 没存下（IndexedDB 和本地镜像都失败），刷新切不过去');
       log('热更新缓存：' + mainCacheInfo);
-      return { idbOk: idbOk, lsOk: lsOk, ok: idbOk || lsOk };
+      return { idbOk: idbOk, lsOk: lsOk, lsErr: lsErr, ok: idbOk || lsOk };
     });
     });
   }
@@ -6910,7 +6917,7 @@
       : '本体直跑 v' + VERSION;
     return loadMainCache().then(function (c) {
       if (c && c.version && verCmp(c.version, VERSION) > 0 && !fromCache) {
-        mainCacheInfo = '本体 v' + VERSION + '，已存新版 v' + c.version + '，刷新酒馆生效';
+        mainCacheInfo = '本体 v' + VERSION + '，已存新版 v' + c.version + '（IndexedDB），刷新酒馆自动切换';
         return c;
       }
       if (c && c.version && verCmp(c.version, VERSION) < 0) {
@@ -6937,7 +6944,12 @@
   function doUpdate(btn) {
     if (ui._updating) { toast('正在更新，别重复点'); return Promise.resolve(false); }
     ui._updating = true;
-    function setBtn(t) { if (btn) btn.textContent = t; }
+    function setBtn(t) {
+      if (btn) btn.textContent = t;
+      var lab = doc.getElementById('tdaily-update-label');
+      if (lab && (!btn || lab !== btn)) lab.textContent = t;
+      log('单独更新：' + t);
+    }
     function done(ok) {
       ui._updating = false;
       if (!ok) { setBtn(ui.updateAvailable ? '更新到 v' + ui.updateAvailable : '单独更新'); syncNav(); }
@@ -6970,18 +6982,30 @@
           toast('新版 v' + remote.version + ' 冒烟没过（' + sm.err + '），已拦截，当前版照常能用', 'error');
           return done(false);
         }
-        // 3) 存缓存双槽（localStorage 镜像是加载头同步读的，必须存上）
+        // 3) 存缓存双槽：镜像存上刷新同步切换；镜像没存上但 IndexedDB 存上了，
+        // 明说并靠加载头异步读 IndexedDB 切换（v0.5.4 事故：只存 IDB 却假装已存、刷新不切换）；
+        // 两边都没存上才算失败。保存加超时，按钮绝不卡在「检查中…」装死。
         setBtn('保存中…');
-        return persistMainCache(remote.version, remote.code).then(function (saved) {
-          if (!saved || !saved.lsOk) {
+        var persistP = persistMainCache(remote.version, remote.code);
+        var timeoutP = new Promise(function (resolve) {
+          setTimeout(function () { resolve({ idbOk: false, lsOk: false, lsErr: '保存超时', ok: false, timeout: true }); }, 10000);
+        });
+        return Promise.race([persistP, timeoutP]).then(function (saved) {
+          if (!saved || !saved.ok) {
             return clearMainCacheSlots().then(function () {
-              log('单独更新存缓存失败（本地镜像没存上），已清掉半成品');
-              toast('新版存不下（浏览器空间不够），去扩展管理里更新酒馆日报吧', 'error');
+              log('单独更新存缓存失败（' + ((saved && saved.lsErr) || '未知原因') + '），已清掉半成品');
+              toast('新版存不下（' + ((saved && saved.timeout) ? '保存超时' : '浏览器空间不够') + '），去扩展管理里更新酒馆日报吧', 'error');
               return done(false);
             });
           }
+          if (!saved.lsOk) {
+            log('单独更新：本地镜像没存上（' + saved.lsErr + '），已存 IndexedDB，刷新后自动切换');
+            toast('本地镜像没存上（空间不够），新版已存好，刷新后自动切换到 v' + remote.version, 'warning');
+          }
           try { hostWin.localStorage.removeItem(BOOT_FAIL_KEY); } catch (e) {}
-          mainCacheInfo = '已存新版 v' + remote.version + '，刷新生效';
+          mainCacheInfo = saved.lsOk
+            ? '已存新版 v' + remote.version + '，刷新生效'
+            : '已存新版 v' + remote.version + '（IndexedDB，本地镜像没存上），刷新后自动切换';
           log('单独更新成功：v' + VERSION + ' → v' + remote.version + '（自检+冒烟全过），刷新生效');
           toast('已更新到 v' + remote.version + '，正在刷新酒馆生效');
           setBtn('已更新 v' + remote.version + '，刷新中…');
