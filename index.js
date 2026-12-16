@@ -1,5 +1,5 @@
 window.__tdailyEmbeddedMain = function () {
-/* 酒馆日报 v0.5.5
+/* 酒馆日报 v0.5.6
  * 像年度总结一样看自己在酒馆的日子：几点在聊、和哪张卡聊、聊了多久、
  * 推进了几条剧情线、关键词、题材占比、称号。
  * 日/周/月/年四档，八套美化主题。
@@ -9,14 +9,14 @@ window.__tdailyEmbeddedMain = function () {
  */
 (function () {
   'use strict';
-  var VERSION = '0.5.5';
+  var VERSION = '0.5.6';
   var DEFAULT_PK_SERVER = 'https://tavern-pk.mary123456abcat.workers.dev'; // 官方榜（公开地址）
   var SUMMARY_SCHEMA = 4; // 摘要结构版本：升级不触发全量补扫，缺字段用默认值
   var SCAN_FETCH_LIMIT = 300; // 首次/补扫单次最多拉全文条数，防 1643 条线卡死
   var SCAN_RECENT_DAYS = 90; // 常规扫描只拉近 90 天有活动的线全文
   var BACKFILL_BATCH = 150; // 待补线后台每批上限，空闲分批补完不卡
   var BACKFILL_FAIL_MAX = 2; // 同一条线连续读失败这么多次就先跳过，不堵后面的线
-  var CHANGELOG = 'v0.5.5：单独更新真切换——新版只存进 IndexedDB、本地镜像没存上时，刷新后加载头异步读 IndexedDB 自动切换到新版（本体入口先注入，不等它）；镜像没存上会明说，不再假装已存；更新按钮全程显示检查/自检/冒烟/保存/刷新状态。';
+  var CHANGELOG = 'v0.5.6：时长防丢——重新计算先备份旧统计并全量扫描全部角色全部线，新结果不到旧的一半自动回滚旧数据并提示，绝不再算出只剩几分钟；完整快照不被小数据覆盖；旧缓存键自动迁移合并。时长变小先点重新计算全量找回。';
   var REPO = '1066952783-coder/SillyTavern-Tavern-Daily';
   var SETTINGS_KEY = 'tavern_daily_settings_v1';
   var CACHE_KEY = 'tavern_daily_cache_v2';
@@ -24,6 +24,9 @@ window.__tdailyEmbeddedMain = function () {
   var MAIN_CACHE_KEY = 'tavern_daily_main_cache';
   var MAIN_CACHE_PREV_KEY = 'tavern_daily_main_cache_prev';
   var BOOT_FAIL_KEY = 'tavern_daily_boot_fail';
+  var CACHE_BACKUP_IDB_KEY = 'cache_backup_v1';
+  var LEGACY_CACHE_KEYS = ['tavern_daily_cache_v1', 'tavern_daily_cache', 'tdaily_cache_v2', 'tdaily_cache_v1'];
+  var LEGACY_CACHE_IDB_KEYS = ['cache_v1', 'cache', 'tdaily_cache_v2'];
   var instanceId = 'td' + Date.now() + '-' + Math.random().toString(36).slice(2, 8);
 
   var hostWin = window;
@@ -189,36 +192,59 @@ window.__tdailyEmbeddedMain = function () {
     if ((saved.updatedAt || 0) > (cache.updatedAt || 0)) cache.updatedAt = saved.updatedAt;
     invalidateStats();
   }
+  function mergeCacheData(saved) {
+    // 旧键/迟到缓存合并：完整摘要优先，绝不让小缓存冲掉大缓存
+    if (!saved || !saved.chats) return 0;
+    var before = Object.keys(cache.chats || {}).length;
+    if (!before) { cache = saved; ensureCacheShape(); }
+    else mergeLateCache(saved);
+    ensureCacheShape();
+    return Math.max(0, Object.keys(cache.chats || {}).length - before);
+  }
+  function readLegacyLocalCaches() {
+    var added = 0;
+    [CACHE_KEY].concat(LEGACY_CACHE_KEYS).forEach(function (k) {
+      try {
+        var raw = hostWin.localStorage.getItem(k);
+        if (!raw) return;
+        var old = JSON.parse(raw);
+        if (old && old.chats) added += mergeCacheData(old);
+      } catch (e) {}
+    });
+    return added;
+  }
   var cacheReady = (function () {
     return idbGet('cache_v2').then(function (saved) {
       cacheStore = 'idb';
-      if (saved && saved.chats) {
-        if (Object.keys(cache.chats || {}).length) mergeLateCache(saved); else cache = saved;
-        log('缓存已从 IndexedDB 读出（' + Object.keys(cache.chats).length + ' 条线），打开不用重扫'); return true;
-      }
-      // 迁移旧 localStorage 缓存，迁完删掉腾空间
-      try {
-        var raw = hostWin.localStorage.getItem(CACHE_KEY);
-        if (raw) {
-          var old = JSON.parse(raw);
-          if (old && old.chats) {
-            cache = old;
-            log('旧缓存已迁移到 IndexedDB（' + Object.keys(cache.chats).length + ' 条线）');
-            return idbPut('cache_v2', cache).then(function () {
-              try { hostWin.localStorage.removeItem(CACHE_KEY); } catch (e) {}
-              return true;
-            });
-          }
+      if (saved && saved.chats) mergeCacheData(saved);
+      // 旧键迁移：哪怕新键已有小缓存，也把旧键里的大缓存合并回来（改名丢数据教训）
+      var chain = Promise.resolve();
+      LEGACY_CACHE_IDB_KEYS.forEach(function (k) {
+        chain = chain.then(function () {
+          return idbGet(k).then(function (old) {
+            if (old && old.chats) {
+              var n = mergeCacheData(old);
+              if (n) log('旧缓存键 ' + k + ' 已迁移合并 +' + n + ' 条线');
+            }
+          }).catch(function () {});
+        });
+      });
+      return chain.then(function () {
+        var addedLocal = readLegacyLocalCaches();
+        if (addedLocal) log('旧 localStorage 缓存已迁移合并 +' + addedLocal + ' 条线');
+        ensureCacheShape();
+        if (Object.keys(cache.chats || {}).length) {
+          log('缓存已读出（' + Object.keys(cache.chats).length + ' 条线），打开不用重扫');
+          return idbPut('cache_v2', cache).then(function () {
+            try { hostWin.localStorage.removeItem(CACHE_KEY); } catch (e) {}
+            return true;
+          }).catch(function () { return true; });
         }
-      } catch (e) {}
-      return true;
+        return true;
+      });
     }).catch(function (e) {
       cacheStore = 'memory';
-      // IDB 不可用：退回读旧 localStorage（有就用），结果只放内存并提示
-      try {
-        var raw2 = hostWin.localStorage.getItem(CACHE_KEY);
-        if (raw2) { var c2 = JSON.parse(raw2); if (c2 && c2.chats) cache = c2; }
-      } catch (e2) {}
+      readLegacyLocalCaches();
       log('IndexedDB 不可用（' + e.message + '），缓存先放内存，关掉酒馆可能要重扫');
       return false;
     });
@@ -274,6 +300,51 @@ window.__tdailyEmbeddedMain = function () {
     try { hostWin.localStorage.removeItem(CACHE_KEY); } catch (e) {}
     if (cacheStore === 'idb') return idbDel('cache_v2').catch(function () {});
     return Promise.resolve();
+  }
+  // ---- 时长防丢：重算/清缓存前备份旧统计，新结果腰斩自动回滚 ----
+  function cloneCacheData(c) {
+    try { return JSON.parse(JSON.stringify(c || { chats: {}, chars: {}, pending: {}, updatedAt: 0 })); }
+    catch (e) { return { chats: {}, chars: {}, pending: {}, updatedAt: 0 }; }
+  }
+  function cacheLineCount(c) { return c && c.chats ? Object.keys(c.chats).length : 0; }
+  function backupStatsCache(reason) {
+    ensureCacheShape();
+    var snap = null;
+    try { snap = loadSnapshot(); } catch (e) {}
+    var backup = { at: Date.now(), reason: reason || '', cache: cloneCacheData(cache),
+      snapshot: snap ? cloneCacheData(snap) : null,
+      allMinutes: snap && snap.allMinutes ? snap.allMinutes : 0,
+      lines: cacheLineCount(cache) };
+    try {
+      var st = computeStatsInner('year', Date.now(), 'all');
+      if (st && st.allMinutes > backup.allMinutes) backup.allMinutes = Math.round(st.allMinutes);
+    } catch (e) {}
+    if (cacheStore === 'idb') {
+      return idbPut(CACHE_BACKUP_IDB_KEY, backup).then(function () { return backup; })
+        .catch(function () { return backup; });
+    }
+    return Promise.resolve(backup);
+  }
+  function restoreStatsBackup(backup) {
+    if (!backup || !backup.cache || !backup.cache.chats) return false;
+    cache = cloneCacheData(backup.cache);
+    ensureCacheShape();
+    if (backup.snapshot && backup.snapshot.allMinutes) {
+      statsSnapshot = cloneCacheData(backup.snapshot);
+      try { hostWin.localStorage.setItem(SNAPSHOT_KEY, JSON.stringify(statsSnapshot)); } catch (e) {}
+    }
+    unfreezeStats(); invalidateStats(); cacheDirty = true;
+    return saveCache(true).then(function () { return true; });
+  }
+  function loadStatsBackup() {
+    if (cacheStore !== 'idb') return Promise.resolve(null);
+    return idbGet(CACHE_BACKUP_IDB_KEY).catch(function () { return null; });
+  }
+  // 新结果明显小于旧值（<50% 且旧值够大）= 扫描不全/缓存丢了，判定腰斩
+  function isStatsCollapse(oldMinutes, newMinutes, oldLines, newLines) {
+    if (oldMinutes >= 600 && newMinutes < oldMinutes * 0.5) return true;
+    if (oldLines >= 50 && newLines < oldLines * 0.5 && newMinutes < oldMinutes * 0.8) return true;
+    return false;
   }
   var perfState = { maxSliceMs: 0, maxRenderMs: 0, maxOpenMs: 0, maxComputeMs: 0, maxDetailMs: 0, yields: 0, deferredChunks: 0 };
   function perfNow() {
@@ -1324,15 +1395,30 @@ window.__tdailyEmbeddedMain = function () {
   function recalculateAllTimes(onProgress) {
     if (recalcState.running) return Promise.resolve(false);
     if (scanState.running) { toast('正在扫描，等扫完再重新计算'); return Promise.resolve(false); }
-    recalcState = { running: true, stop: false, phase: '补全', done: 0, total: 0, message: '准备重新计算…' };
+    recalcState = { running: true, stop: false, phase: '备份', done: 0, total: 0, message: '准备重新计算…' };
     backfillPaused = false; cancelIdleBackfill(); resetPendingFails();
+    var recalcBackup = null;
     function note(msg) {
       recalcState.message = msg; log(msg); recalcProgressUi();
       if (onProgress) onProgress(recalcState);
     }
     return waitCacheReady().then(function () {
       ensureCacheShape();
-      var initialPending = Object.keys(cache.pending).length;
+      return backupStatsCache('recalc');
+    }).then(function (backup) {
+      recalcBackup = backup;
+      note('已备份旧统计（累计 ' + fmtDur(backup.allMinutes || 0) + ' · ' + backup.lines + ' 条线），开始全量扫描全部角色…');
+      recalcState.phase = '全量扫描';
+      var charsNow = getCharacters();
+      recalcState.total = Math.max(1, charsNow.length); recalcState.done = 0;
+      return scanAll(function (st) {
+        recalcState.done = Math.min(charsNow.length, st.done || 0);
+        note('全量扫描：' + charsNow.length + ' 个角色 · 已发现 ' + (st.found || 0) + ' 条线 · 已处理 ' +
+          Math.min(scanProcessed(), st.found || 0) + '/' + (st.found || 0) + ' 条');
+      }, { fullScan: true, silent: true }).then(function () {
+        resetPendingFails();
+        ensureCacheShape();
+        var initialPending = Object.keys(cache.pending).length;
       recalcState.total = Math.max(1, initialPending);
       note(initialPending ? '先补全待补的 ' + initialPending + ' 条线，再重算时间…' : '没有待补线，直接用最新算法重算…');
       function loop() {
@@ -1353,6 +1439,7 @@ window.__tdailyEmbeddedMain = function () {
         });
       }
       return loop();
+      });
     }).then(function (result) {
       // 清时长/统计缓存，全部已补全线用最新算法重算（摘要里存了原始间隔/字数/等待）
       recalcState.phase = '重算';
@@ -1370,13 +1457,28 @@ window.__tdailyEmbeddedMain = function () {
         return Promise.resolve();
       }
       return chunk().then(function () {
+        var stRaw = computeStatsInner('year', Date.now(), 'all');
+        var newLines = Object.keys(cache.chats || {}).length;
+        if (!recalcState.stop && recalcBackup &&
+            isStatsCollapse(recalcBackup.allMinutes || 0, stRaw.allMinutes || 0, recalcBackup.lines || 0, newLines)) {
+          // 腰斩：回滚旧统计，绝不把 3 分钟存下去
+          return restoreStatsBackup(recalcBackup).then(function () {
+            recalcState.running = false;
+            note('这次只扫到 ' + newLines + ' 条线、累计 ' + fmtDur(stRaw.allMinutes || 0) +
+              '，明显不对（原来 ' + fmtDur(recalcBackup.allMinutes || 0) + '），已自动恢复旧统计，没有覆盖。' +
+              '请确认酒馆角色列表能正常打开，再点一次重新计算全量找回；还不行就点重新扫描。');
+            toast('扫描不全，已恢复旧统计，没覆盖', 'error');
+            if (ui.open) renderBody();
+            return false;
+          });
+        }
         cache.updatedAt = Date.now(); cacheDirty = true; saveCache(true);
         var st = computeStats('year', Date.now(), 'all');
         computeStats('day', Date.now());
         recalcState.running = false;
         var left = Object.keys(cache.pending || {}).length;
         note(recalcState.stop ? '已停止重新计算，已算的部分都存好了'
-          : '重新计算完成：累计陪伴 ' + fmtDur(st.allMinutes) + '（实算 ' + fmtDur(st.realMinutes) +
+          : '重新计算完成：全量扫了 ' + getCharacters().length + ' 个角色、' + Object.keys(cache.chats || {}).length + ' 条线，累计陪伴 ' + fmtDur(st.allMinutes) + '（实算 ' + fmtDur(st.realMinutes) +
             (left ? ' + 待补估算 ' + fmtDur(st.estMinutes) + '，还有 ' + left + ' 条线读不到先估算' : '，全部实算') + '）');
         if (ui.open) renderBody();
         toast(recalcState.message);
@@ -1452,7 +1554,8 @@ window.__tdailyEmbeddedMain = function () {
     });
   }
   // 回退：recent 拿不到/明显不全时，只逐卡扫近 90 天聊过的卡
-  function scanViaCardLists(allChars, onProgress) {
+  function scanViaCardLists(allChars, onProgress, opts) {
+    opts = opts || {};
     var anyTs = allChars.some(function (ch) { return lastChatTs(ch) > 0; });
     var curAvatar = '';
     try {
@@ -1467,7 +1570,7 @@ window.__tdailyEmbeddedMain = function () {
       var cached = cache.chars[ch.avatar];
       var hasLines = cached && cached.found > 0;
       var recent90 = lastChatTs(ch) >= cutoff;
-      if (anyTs && !recent90 && !hasLines && ch.avatar !== curAvatar) {
+      if (!opts.fullScan && anyTs && !recent90 && !hasLines && ch.avatar !== curAvatar) {
         skipped++;
         if (!cached) cache.chars[ch.avatar] = { dateLastChat: lastChatTs(ch), scanned: true, name: ch.name, found: 0, schema: SUMMARY_SCHEMA, noChat: !lastChatTs(ch) };
       } else chars.push(ch);
@@ -1487,7 +1590,9 @@ window.__tdailyEmbeddedMain = function () {
       var charKey = ch.avatar;
       var lastChat = lastChatTs(ch);
       var cachedChar = cache.chars[charKey];
-      if (cachedChar && cachedChar.dateLastChat === lastChat && cachedChar.scanned) { // 结构升级不重扫
+      // 全量恢复：每张卡都真拉列表核对全部线（recent 可能漏、cache.chars 可能撒谎），
+      // 聊天全文仍按指纹跳过，不重复拉。常规扫描才用 cache.chars 跳过。
+      if (!opts.fullScan && cachedChar && cachedChar.dateLastChat === lastChat && cachedChar.scanned) {
         scanState.done++; scanState.listOk++;
         scanState.found += cachedChar.found || 0;
         scanState.soloFound += cachedChar.found || 0;
@@ -1564,6 +1669,20 @@ window.__tdailyEmbeddedMain = function () {
         return lastChatTs(ch) >= Date.now() - 90 * 86400000;
       });
       var usable = disc && !truncated && (jobs.length > 0 || !anyRecentChar);
+      // 全量扫描（重新计算/恢复）：recent 只当线索，必须再逐卡核对全部角色，
+      // recent 漏了的旧卡/旧线靠逐卡列表补回来，绝不只扫当前/最近几条。
+      if (opts.fullScan) {
+        var recentStep = usable ? scanViaRecent(disc, onProgress) : Promise.resolve();
+        return Promise.resolve(recentStep).then(function () {
+          if (scanState.stop || destroyed || scanState.error) return false;
+          log('全量扫描：逐卡核对全部 ' + allChars.length + ' 个角色的全部线…');
+          // scanViaRecent 已 finishScan 关了 running；重新开一轮逐卡核对
+          freezeStats();
+          initScanState(allChars, false, { phase: 'updating', silent: true, showCard: false });
+          scanState.route = '全量逐卡核对';
+          return scanViaCardLists(allChars, onProgress, { fullScan: true });
+        });
+      }
       if (usable) return scanViaRecent(disc, onProgress);
       log('最近聊天发现' + (!disc ? '失败' : truncated ? '可能被截断（返回 ' + disc.list.length + ' 条）' : '为空但有近期聊天') + '，回退逐卡列表');
       return scanViaCardLists(allChars, onProgress);
@@ -2138,10 +2257,17 @@ window.__tdailyEmbeddedMain = function () {
     try {
       ensureCacheShape();
       if (Object.keys(cache.pending || {}).length) return false; // 没补完不算完整
+      var prevSnap = loadSnapshot();
       var day = computeStatsInner('day', Date.now());
       var week = computeStatsInner('week', Date.now());
       var month = computeStatsInner('month', Date.now());
       var nowD = new Date();
+      // 小数据绝不覆盖完整快照：830 小时不许被 3 分钟冲掉
+      if (prevSnap && prevSnap.allMinutes >= 600 &&
+          isStatsCollapse(prevSnap.allMinutes, day.allMinutes || 0, 0, Object.keys(cache.chats || {}).length)) {
+        log('新统计明显小于上次完整快照（' + fmtDur(day.allMinutes || 0) + ' vs ' + fmtDur(prevSnap.allMinutes) + '），保留旧快照不覆盖');
+        return false;
+      }
       statsSnapshot = { at: Date.now(), date: dateKey(Date.now()),
         weekKey: dateKey(rangeBounds('week', Date.now()).start), monthKey: nowD.getFullYear() + '-' + (nowD.getMonth() + 1),
         allMinutes: Math.round(day.allMinutes || 0), todayMinutes: Math.round(day.totalMinutes || 0),
@@ -2195,13 +2321,17 @@ window.__tdailyEmbeddedMain = function () {
     if (memoHit && now - memoHit.at < 30000) return memoHit.value;
     var computeT0 = perfNow();
     var result = computeStatsInner(range, now, yearSel);
-    // 扫描/补全未完成时，累计与本档时长不低于上次完整快照（半成品不许把830冲成183）
+    // 累计不低于上次完整快照（半成品/缓存丢失不许把830冲成3分钟）；
+    // 真全量重算出更大或接近的值时快照会被新值更新，不会一直顶着旧数。
+    var snap = loadSnapshot();
+    if (snap && snap.allMinutes > (result.allMinutes || 0) &&
+        (scanState.running || Object.keys(cache.pending || {}).length ||
+         isStatsCollapse(snap.allMinutes, result.allMinutes || 0, 0, Object.keys(cache.chats || {}).length))) {
+      result.allMinutes = snap.allMinutes;
+      result.rankTier = computeRankTier(result.allMinutes);
+      result.snapshotFloor = true;
+    }
     if (scanState.running || Object.keys(cache.pending || {}).length) {
-      var snap = loadSnapshot();
-      if (snap && snap.allMinutes > (result.allMinutes || 0)) {
-        result.allMinutes = snap.allMinutes;
-        result.rankTier = computeRankTier(result.allMinutes);
-      }
       var floorMin = snapshotFloor(range);
       if (floorMin > (result.totalMinutes || 0)) result.totalMinutes = floorMin;
     }
@@ -5607,14 +5737,14 @@ window.__tdailyEmbeddedMain = function () {
         (bp.stuck ? '（' + bp.stuck + ' 条连续读失败先跳过） <button class="tdaily-btn" data-tdaily-action="scan-retry" style="padding:2px 12px">重试这些线</button>' : '') +
         '</div></div></div>' +
         '<div class="tdaily-set-row tdaily-set-col"><div class="tdaily-set-main"><div class="tdaily-set-lab">重新计算所有时间</div>' +
-        '<div class="tdaily-set-desc">觉得时长算得不对就点这个：先把待补的线全部补全，再清掉旧时长缓存、用最新算法对全部线重算。算法：间隔不超过 ' + (settings.gapMin || 60) + ' 分钟算同一段，AI 长回复按生成等待+阅读字数保底，待补线按楼数×已扫每楼平均分钟估算，分支复制去重。</div>' +
+        '<div class="tdaily-set-desc">时长变小/算得不对就点这个找回：先备份旧统计，再全量扫描全部角色全部线并补全待补线，用最新算法重算；新结果不到旧的一半会自动恢复旧统计，不会覆盖。算法：间隔不超过 ' + (settings.gapMin || 60) + ' 分钟算同一段，AI 长回复按生成等待+阅读字数保底，待补线按楼数×已扫每楼平均分钟估算，分支复制去重。</div>' +
         '<div class="tdaily-progress-track"><div class="tdaily-progress-fill" id="tdaily-recalc-bar" style="width:' +
         (recalcState.total ? Math.round(recalcState.done / recalcState.total * 100) : 0) + '%"></div></div>' +
         '<div class="tdaily-set-desc" id="tdaily-recalc-progress">' + esc(recalcState.message || '还没重新计算过') + '</div></div>' +
         (recalcState.running
           ? '<button class="tdaily-btn" data-tdaily-action="recalc-stop">停止</button>'
           : '<button class="tdaily-btn tdaily-btn-primary" data-tdaily-action="recalc-times">重新计算</button>') + '</div>' +
-        row('重新扫描聊天记录', '只扫有变化的，旧结果保留',
+        row('重新扫描聊天记录', '全量核对全部角色全部线，旧结果保留',
           '<button class="tdaily-btn" data-tdaily-action="rescan">重新扫描</button>')) +
       group('board', '排行榜', pkJoined() ? '已加入 · ' + loadPk().name : '未加入',
         row('自动 PK 排行榜', '自愿参加。打开就是愿意公开昵称、陪伴时长和段位，不报你和谁聊、聊了什么；关掉会停止上报并删掉榜上你那行。改名不丢排名，换设备/清浏览器数据会当新人',
@@ -5950,9 +6080,9 @@ window.__tdailyEmbeddedMain = function () {
   }
   function scanText() {
     if (scanState.error) return scanState.error;
-    if (scanState.phase === 'discovering') return '正在找最近聊过的卡…';
+    if (scanState.phase === 'discovering') return '正在找全部角色的聊天线…（共 ' + (scanState.totalCards || 0) + ' 个角色）';
     if (scanState.found > 0) {
-      return '正在更新聊天记录：已处理 ' + Math.min(scanProcessed(), scanState.found) + '/' + scanState.found +
+      return '正在更新聊天记录：' + (scanState.totalCards || 0) + ' 个角色 · 已处理 ' + Math.min(scanProcessed(), scanState.found) + '/' + scanState.found +
         ' 条线（没变的 ' + scanState.unchanged + ' 条直接跳过，不用重读）';
     }
     return '正在更新聊天记录…';
@@ -6430,8 +6560,10 @@ window.__tdailyEmbeddedMain = function () {
         });
         resetPendingFails();
         saveCache();
-        toast('开始重新扫描，失败的会重新试');
-        scanState.lastRun = 0; maybeScan({ force: true, silent: false, showCard: true });
+        toast('开始全量重新扫描全部角色，失败的会重新试');
+        scanState.lastRun = 0;
+        scanAll(function () { if (ui.open) updateScanUi(); }, { fullScan: true, silent: false, showCard: true })
+          .then(function () { if (ui.open) renderBody(); });
       } else if (action === 'scan-retry') {
         scanState.error = ''; scanState.lastRun = 0; backfillPaused = false; resetPendingFails();
         maybeScan({ force: true, silent: false, showCard: true });
@@ -6442,9 +6574,21 @@ window.__tdailyEmbeddedMain = function () {
           renderBody();
         });
       } else if (action === 'clear-cache') {
-        clearCacheStore();
-        toast('缓存已清除，正在重新扫描');
-        scanState.lastRun = 0; maybeScan({ force: true, silent: false, showCard: true });
+        backupStatsCache('clear-cache').then(function (bk) {
+          clearCacheStore();
+          toast('已备份旧统计（' + fmtDur(bk.allMinutes || 0) + '），正在全量重新扫描');
+          scanState.lastRun = 0;
+          scanAll(function () { if (ui.open) updateScanUi(); }, { fullScan: true, silent: false, showCard: true })
+            .then(function () {
+              var stC = computeStatsInner('year', Date.now(), 'all');
+              if (isStatsCollapse(bk.allMinutes || 0, stC.allMinutes || 0, bk.lines || 0, Object.keys(cache.chats || {}).length)) {
+                restoreStatsBackup(bk).then(function () {
+                  toast('全量扫描不全，已恢复旧统计，没覆盖', 'error');
+                  if (ui.open) renderBody();
+                });
+              } else if (ui.open) renderBody();
+            });
+        });
       } else if (action === 'recalc-times') {
         toast('开始重新计算所有时间，先补全再重算');
         recalculateAllTimes().then(function () { if (ui.open) renderBody(); });
@@ -7314,7 +7458,7 @@ window.__tdailyEmbeddedMain = function () {
       getLog: function () { return logLines.slice(); },
       estimateGenres: estimateGenres, gachaTagsFor: gachaTagsFor, gachaInfoFor: gachaInfoFor,
       normalizeModel: normalizeModel, extractModel: extractModel, extractModelDetail: extractModelDetail, cleanModelName: cleanModelName, computeSleep: computeSleep, computeModels: computeModels,
-      parseListResponse2: parseListResponse, computeRankTier: computeRankTier, encodePk: encodePk, decodePk: decodePk, pkLeaderboard: pkLeaderboard, pkReportPayload: pkReportPayload, renderPkBoardRows: renderPkBoardRows, renderMemory: renderMemory, tierLadderHtml: tierLadderHtml, renderPk: renderPk, recalculateAllTimes: recalculateAllTimes, getRecalcState: function () { return recalcState; }, kwWeight: kwWeight, renamePk: renamePk, addPkAlias: addPkAlias, playerFp: playerFp, renderBoardPage: renderBoardPage, consentCardHtml: consentCardHtml, pkJoined: pkJoined, joinPk: joinPk, exitPk: exitPk, removePkRow: removePkRow, openCharDetail: openCharDetail, closeCharDetail: closeCharDetail, goChatWithChar: goChatWithChar, currentCharIdx: currentCharIdx, boardAvatar: boardAvatar, avatarImg: avatarImg, hdOriginalUrl: hdOriginalUrl, hdShouldSwap: hdShouldSwap, hdSwap: hdSwap, hdRestore: hdRestore, hdSetEnabled: hdSetEnabled, hdScanRoot: hdScanRoot, getHdState: function () { return { observing: !!hdObserver, swapped: hdSwapped, queued: hdQueue.length }; }, THEMES: THEMES, migrateTheme: migrateTheme, THEME_MIGRATE: THEME_MIGRATE, renderBoardEntry: renderBoardEntry, renderReview: renderReview, renderRank: renderRank, renderOverview: renderOverview, scanCountText: scanCountText, scanPct: scanPct, scanProcessed: scanProcessed, updateScanUi: updateScanUi, loadSnapshot: loadSnapshot, saveSnapshot: saveSnapshot, freezeStats: freezeStats, unfreezeStats: unfreezeStats, getFrozenStats: function () { return frozenStats; }, persistBoardCache: persistBoardCache, restoreBoardCache: restoreBoardCache, hdInOwnPanel: hdInOwnPanel, charKeywords: charKeywords, posterImgs: posterImgs, loadOpenSnapshot: loadOpenSnapshot, saveOpenSnapshot: saveOpenSnapshot, preserveImgs: preserveImgs, updateScanSlot: updateScanSlot, DEFAULT_PK_SERVER: DEFAULT_PK_SERVER, loadPk: loadPk, reportPkAuto: reportPkAuto, fetchPkBoard: fetchPkBoard, manualRefreshBoard: manualRefreshBoard, getPkAutoState: function () { return pkAutoState; }, resetPkAutoThrottle: resetPkAutoThrottle, shapeFingerprint: shapeFingerprint, availableYears: availableYears, rangeBounds: rangeBounds,
+      parseListResponse2: parseListResponse, computeRankTier: computeRankTier, encodePk: encodePk, decodePk: decodePk, pkLeaderboard: pkLeaderboard, pkReportPayload: pkReportPayload, renderPkBoardRows: renderPkBoardRows, renderMemory: renderMemory, tierLadderHtml: tierLadderHtml, renderPk: renderPk, recalculateAllTimes: recalculateAllTimes, backupStatsCache: backupStatsCache, restoreStatsBackup: restoreStatsBackup, loadStatsBackup: loadStatsBackup, isStatsCollapse: isStatsCollapse, mergeCacheData: mergeCacheData, getRecalcState: function () { return recalcState; }, kwWeight: kwWeight, renamePk: renamePk, addPkAlias: addPkAlias, playerFp: playerFp, renderBoardPage: renderBoardPage, consentCardHtml: consentCardHtml, pkJoined: pkJoined, joinPk: joinPk, exitPk: exitPk, removePkRow: removePkRow, openCharDetail: openCharDetail, closeCharDetail: closeCharDetail, goChatWithChar: goChatWithChar, currentCharIdx: currentCharIdx, boardAvatar: boardAvatar, avatarImg: avatarImg, hdOriginalUrl: hdOriginalUrl, hdShouldSwap: hdShouldSwap, hdSwap: hdSwap, hdRestore: hdRestore, hdSetEnabled: hdSetEnabled, hdScanRoot: hdScanRoot, getHdState: function () { return { observing: !!hdObserver, swapped: hdSwapped, queued: hdQueue.length }; }, THEMES: THEMES, migrateTheme: migrateTheme, THEME_MIGRATE: THEME_MIGRATE, renderBoardEntry: renderBoardEntry, renderReview: renderReview, renderRank: renderRank, renderOverview: renderOverview, scanCountText: scanCountText, scanPct: scanPct, scanProcessed: scanProcessed, updateScanUi: updateScanUi, loadSnapshot: loadSnapshot, saveSnapshot: saveSnapshot, freezeStats: freezeStats, unfreezeStats: unfreezeStats, getFrozenStats: function () { return frozenStats; }, persistBoardCache: persistBoardCache, restoreBoardCache: restoreBoardCache, hdInOwnPanel: hdInOwnPanel, charKeywords: charKeywords, posterImgs: posterImgs, loadOpenSnapshot: loadOpenSnapshot, saveOpenSnapshot: saveOpenSnapshot, preserveImgs: preserveImgs, updateScanSlot: updateScanSlot, DEFAULT_PK_SERVER: DEFAULT_PK_SERVER, loadPk: loadPk, reportPkAuto: reportPkAuto, fetchPkBoard: fetchPkBoard, manualRefreshBoard: manualRefreshBoard, getPkAutoState: function () { return pkAutoState; }, resetPkAutoThrottle: resetPkAutoThrottle, shapeFingerprint: shapeFingerprint, availableYears: availableYears, rangeBounds: rangeBounds,
       readGachaSummaries: readGachaSummaries, nameFragments: nameFragments, isBadKeyword: isBadKeyword,
       gachaDiagText: gachaDiagText, getGachaDiag: function () { return gachaCache.diag; },
       cacheReady: cacheReady, getCacheStore: function () { return cacheStore; },
@@ -7335,7 +7479,7 @@ window.__tdailyEmbeddedMain = function () {
 })();
 
 };
-/* 酒馆日报加载头 v0.5.5：镜像同步切换 + IndexedDB 异步切换。
+/* 酒馆日报加载头 v0.5.6：镜像同步切换 + IndexedDB 异步切换。
  * 防事故规矩：
  * - 本体入口先同步注入，绝不等 IndexedDB（v0.4.8 异步等 IDB 毒入口教训）。
  * - localStorage 镜像比本体新就同步跑镜像版；镜像没存上（配额）只存了 IndexedDB 时，
@@ -7344,7 +7488,7 @@ window.__tdailyEmbeddedMain = function () {
  * - 缓存 eval 报错/没注册入口/版本对不上：清缓存+记失败，立刻回本体（入口不丢）。
  * - 同一缓存版打开失败计数>=2（塌陷/打不开）：清缓存回本体，绝不反复毒入口。 */
 (function () {
-  var EMBEDDED = '0.5.5';
+  var EMBEDDED = '0.5.6';
   var hostWin = window;
   try { if (window.parent && window.parent !== window && window.parent.document) hostWin = window.parent; } catch (e) {}
   hostWin.__tdailyEmbeddedVersion = EMBEDDED;
