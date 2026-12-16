@@ -1,4 +1,4 @@
-/* 酒馆日报 v0.5.9
+/* 酒馆日报 v0.6.0
  * 像年度总结一样看自己在酒馆的日子：几点在聊、和哪张卡聊、聊了多久、
  * 推进了几条剧情线、关键词、题材占比、称号。
  * 日/周/月/年四档，八套美化主题。
@@ -8,14 +8,14 @@
  */
 (function () {
   'use strict';
-  var VERSION = '0.5.9';
+  var VERSION = '0.6.0';
   var DEFAULT_PK_SERVER = 'https://tavern-pk.mary123456abcat.workers.dev'; // 官方榜（公开地址）
   var SUMMARY_SCHEMA = 4; // 摘要结构版本：升级不触发全量补扫，缺字段用默认值
   var SCAN_FETCH_LIMIT = 300; // 首次/补扫单次最多拉全文条数，防 1643 条线卡死
   var SCAN_RECENT_DAYS = 90; // 常规扫描只拉近 90 天有活动的线全文
   var BACKFILL_BATCH = 150; // 待补线后台每批上限，空闲分批补完不卡
   var BACKFILL_FAIL_MAX = 2; // 同一条线连续读失败这么多次就先跳过，不堵后面的线
-  var CHANGELOG = 'v0.5.9：榜单身份多处备份，本地数据被清也能自动恢复上榜不用重新起昵称；关掉酒馆自带自动更新，是否更新自己选；文字清晰渲染。';
+  var CHANGELOG = 'v0.6.0：图片加载提速，首屏头像立刻出、列表先缩略图、封面先缩略图再渐进原图、失败自动重试加名字首字占位绝不空白；滑动更顺，滚动中暂停动画和原图切换、减阴影重绘。';
   var REPO = '1066952783-coder/SillyTavern-Tavern-Daily';
   var SETTINGS_KEY = 'tavern_daily_settings_v1';
   var CACHE_KEY = 'tavern_daily_cache_v2';
@@ -993,7 +993,7 @@
       });
     });
   }
-  function fetchChatBody(chName, avatar, fileName) {
+  function fetchChatBody(chName, avatar, fileName, timeoutMs) {
     var file = stripJsonl(fileName);
     var attempts = [
       { ch_name: chName, file_name: file, avatar_url: avatar },
@@ -1002,12 +1002,12 @@
     var i = 0, lastErr = null;
     function next() {
       if (i >= attempts.length) return Promise.reject(lastErr || new Error('聊天读不到'));
-      return postJson('/api/chats/get', attempts[i++], 12000).then(function (resp) {
+      return postJson('/api/chats/get', attempts[i++], timeoutMs || 12000).then(function (resp) {
         var arr = parseChatResponse(resp);
         if (arr) return arr;
         lastErr = new Error('聊天内容形状认不出');
         return next();
-      }).catch(function (e) { lastErr = e; return next(); });
+      }).catch(function (e) { lastErr = e; if (/超时/.test(e.message || '')) throw e; return next(); });
     }
     return next();
   }
@@ -1162,7 +1162,8 @@
     var cacheAt = cache.updatedAt;
     function step() {
       precomputeTimer = 0;
-      if (destroyed || ui.open || scanState.running || cache.updatedAt !== cacheAt || idx >= steps.length) return; // 面板开着不预热
+      if (destroyed || scanState.running || cache.updatedAt !== cacheAt || idx >= steps.length) return;
+      if (ui.open && panelScrolling()) { precomputeTimer = setTimeout(step, 300); return; } // 滚动中不预热，停稳空闲预渲染相邻页统计
       try { computeStats(steps[idx][0], Date.now(), steps[idx][1]); } catch (e) {}
       idx++;
       if (idx < steps.length) precomputeTimer = setTimeout(step, 80); // 分片间隔拉开，不和滚动抢帧
@@ -3744,6 +3745,25 @@
       '.tdaily-anniv-sub{display:block;color:var(--tdaily-sub);font-size:13px;line-height:1.5;overflow-wrap:anywhere}',
       '.tdaily-anniv-badge{flex:none;background:var(--tdaily-chip);color:var(--tdaily-accent);border:1px solid var(--tdaily-line);border-radius:999px;padding:4px 10px;font-size:13px;font-weight:700;white-space:nowrap}',
       '.tdaily-anniv-chev{flex:none;color:var(--tdaily-sub);font-size:18px}',
+      /* v0.6.0 图片：首字占位垫底，图到了盖上；加载中/失败绝不空白 */
+      '.tdaily-img-wrap{position:relative;display:inline-flex;flex:none;overflow:hidden;background:var(--tdaily-chip);vertical-align:middle}',
+      '.tdaily-img-wrap>img{width:100%!important;height:100%!important;margin:0!important;position:relative;z-index:1;opacity:0}',
+      '.tdaily-img-wrap>img.tdaily-img-ok{opacity:1}',
+      '.tdaily-img-wrap>.tdaily-img-fb{position:absolute!important;inset:0;width:auto!important;height:auto!important;margin:0!important;display:flex!important;align-items:center;justify-content:center;background:var(--tdaily-chip);color:var(--tdaily-accent);font-family:var(--tdaily-font-title);font-weight:700;z-index:0}',
+      '.tdaily-wrap-ava{width:44px;height:44px;border-radius:50%;margin-left:-10px}',
+      '.tdaily-wrap-ava:first-child{margin-left:0}',
+      '.tdaily-tier-recent .tdaily-wrap-ava{width:54px;height:54px;margin:0}',
+      '.tdaily-wrap-line{width:52px;height:64px;border-radius:12px}',
+      '.tdaily-wrap-anniv{width:44px;height:44px;border-radius:50%}',
+      '.tdaily-wrap-top{width:76px;height:96px;border-radius:14px}',
+      '.tdaily-wrap-mem{width:100%;height:118px;border-radius:14px;display:flex}',
+      '.tdaily-wrap-title{width:38px;height:38px;border-radius:50%;margin-right:8px;vertical-align:-10px}',
+      '.tdaily-cover-fb{display:flex!important;z-index:0;background:linear-gradient(160deg,var(--tdaily-chip),var(--tdaily-peak-bg));color:var(--tdaily-accent)}',
+      '.tdaily-cover-img{opacity:0}.tdaily-cover-img.tdaily-img-ok{opacity:1}',
+      /* v0.6.0 滑动：滚动中暂停动画、减阴影重绘；不用 content-visibility（安卓 WebView 面板塌陷坑） */
+      '#tdaily-modal.tdaily-scrolling *,#tdaily-modal.tdaily-scrolling *::before,#tdaily-modal.tdaily-scrolling *::after{animation-play-state:paused!important;transition:none!important}',
+      '#tdaily-modal .tdaily-card,#tdaily-modal .tdaily-line-card,#tdaily-modal .tdaily-mem-card,#tdaily-modal .tdaily-rank{box-shadow:none;contain:layout style}',
+      '#tdaily-modal img{image-rendering:auto}',
     ].join('\n');
     return themeCssCache;
   }
@@ -3936,42 +3956,102 @@
     if (Number(ui.year) === new Date().getFullYear()) return '今年';
     return ui.year + ' 年';
   }
-  function avatarImg(avatar, name, cls, fbCls, big) {
-    var fb = badgeIcon('moon', 'tdaily-badge-ico');
-    if (!avatar || String(avatar).indexOf('group:') === 0) {
-      return '<span class="' + fbCls + '" style="display:flex" aria-hidden="true">' + fb + '</span>';
-    }
-    var thumb = '/thumbnail?type=avatar&file=' + encodeURIComponent(avatar);
-    // 大封面/详情大图用角色原图（/characters/<文件>），缩略图只有小尺寸拉满必糊；
-    // 原图读不到回退缩略图，再不行占位。小头像继续用缩略图省流量。
-    var src = big ? '/characters/' + encodeURIComponent(avatar) : thumb;
-    var onerr = big
-      ? "if(!this.dataset.tdailyFb){this.dataset.tdailyFb=1;this.src='" + thumb + "';}else{this.style.display='none';this.nextElementSibling.style.display='flex';}"
-      : "this.style.display='none';this.nextElementSibling.style.display='flex'";
-    // 原图本身分辨率低就不硬拉满：contain + 柔和底衬，宁可留边不要糊
-    var onload = big
-      ? ' onload="if(this.naturalWidth&&this.naturalWidth<420)this.classList.add(\'tdaily-img-lowres\')"'
-      : '';
-    return '<img class="' + cls + '" src="' + src + '" alt="" loading="lazy" ' +
-      (cls === 'tdaily-line-ava' ? 'width="52" height="64" ' : cls === 'tdaily-anniv-ava' ? 'width="44" height="44" ' : '') +
-      'decoding="async"' + onload + ' onerror="' + onerr + '">' +
-      '<span class="' + fbCls + '" aria-hidden="true">' + fb + '</span>';
+  // v0.6.0 图片策略：列表缩略图快速出（首屏 eager、其余 lazy+低优先级），
+  // 大图/封面先缩略图再渐进原图；失败重试缩略图→原图→首字占位，绝不空白。
+  function imgInitial(name) {
+    var t = String(name || '').replace(/^[\s\p{Extended_Pictographic}\uFE0F]+/u, '');
+    return esc((t || String(name || '酒')).slice(0, 1) || '酒');
   }
-  // 海报图：只留一张原图（前景 contain 完整露脸），背景纯色渐变衬底。
-  // v0.3.6：双层大图+brightness 滤镜是真机卡顿源，背景图删掉；子元素 pointer-events:none 不挡点击
-  function posterImgs(avatar, name) {
-    var fb = badgeIcon('moon', 'tdaily-badge-ico');
+  function imgWrapCls(cls) {
+    if (cls === 'tdaily-line-ava') return 'tdaily-wrap-line';
+    if (cls === 'tdaily-anniv-ava') return 'tdaily-wrap-anniv';
+    if (cls === 'tdaily-topimg') return 'tdaily-wrap-top';
+    if (cls === 'tdaily-mem-ava') return 'tdaily-wrap-mem';
+    if (cls === 'tdaily-title-ava') return 'tdaily-wrap-title';
+    return 'tdaily-wrap-ava';
+  }
+  function imgDims(cls) {
+    if (cls === 'tdaily-line-ava') return 'width="52" height="64" ';
+    if (cls === 'tdaily-anniv-ava' || cls === 'tdaily-ava') return 'width="44" height="44" ';
+    if (cls === 'tdaily-topimg') return 'width="76" height="96" ';
+    if (cls === 'tdaily-title-ava') return 'width="38" height="38" ';
+    return '';
+  }
+  hostWin.__tdailyImgLoad = function (im) {
+    try {
+      if (!im) return;
+      im.classList.add('tdaily-img-ok');
+      delete im.dataset.tdailyImgBad;
+      if (im.naturalWidth && im.naturalWidth < 420 && im.dataset.tdailyBig) im.classList.add('tdaily-img-lowres');
+      var orig = im.dataset.tdailyOrig;
+      if (orig && !im.dataset.tdailyOrigDone && im.getAttribute('src') !== orig) {
+        // 滚动中不抢帧换原图：停稳后再渐进
+        if (panelScrolling()) {
+          setTimeout(function () { if (im.isConnected) hostWin.__tdailyImgLoad(im); }, 450);
+          return;
+        }
+        im.dataset.tdailyOrigDone = '1';
+        var o = new hostWin.Image();
+        o.onload = function () { if (im.isConnected) { im.src = orig; im.classList.remove('tdaily-img-lowres'); } };
+        o.onerror = function () { /* 原图失败保留缩略图，不空白 */ };
+        o.src = orig;
+      }
+    } catch (e) {}
+  };
+  hostWin.__tdailyImgErr = function (im) {
+    try {
+      if (!im) return;
+      var step = Number(im.dataset.tdailyRetry || 0);
+      var thumb = im.dataset.tdailyThumb || '';
+      var orig = im.dataset.tdailyOrig || '';
+      im.dataset.tdailyRetry = String(step + 1);
+      if (step === 0 && thumb) {
+        // 缩略图瞬时失败重试一次（加标记绕过坏缓存）
+        setTimeout(function () { if (im.isConnected) im.src = thumb + (thumb.indexOf('?') >= 0 ? '&' : '?') + '_tdr=1'; }, 500);
+      } else if (step === 1 && orig && im.getAttribute('src') !== orig) {
+        // 缩略图服务对个别文件失败时原图兜底（空白头像真凶之一）
+        im.dataset.tdailyOrigDone = '1';
+        im.src = orig;
+      } else if (step === 2 && thumb && im.getAttribute('src') !== thumb) {
+        im.src = thumb;
+      } else {
+        im.dataset.tdailyImgBad = '1';
+        im.classList.remove('tdaily-img-ok');
+        im.style.display = 'none'; // 首字占位垫底露出，绝不空白
+      }
+    } catch (e) {}
+  };
+  function avatarImg(avatar, name, cls, fbCls, big, eager) {
+    var ini = imgInitial(name);
     if (!avatar || String(avatar).indexOf('group:') === 0) {
-      return '<span class="tdaily-cover-fb" style="display:flex" aria-hidden="true">' + fb + '</span>';
+      return '<span class="tdaily-img-wrap ' + imgWrapCls(cls) + '"><span class="' + fbCls + ' tdaily-img-fb" aria-hidden="true">' + ini + '</span></span>';
     }
     var thumb = '/thumbnail?type=avatar&file=' + encodeURIComponent(avatar);
-    var src = '/characters/' + encodeURIComponent(avatar);
-    var fgErr = "if(!this.dataset.tdailyFb){this.dataset.tdailyFb=1;this.src='" + thumb + "';}else{this.style.display='none';var f=this.parentNode.querySelector('.tdaily-cover-fb');if(f)f.style.display='flex';}";
-    // 先出缩略图（小、解码快）再换原图：打开详情/封面不被大图原图解码卡住
-    var fgLoad = "if(!this.dataset.tdailyOrig){this.dataset.tdailyOrig=1;var o=new Image();var im=this;o.onload=function(){im.src=o.src;};o.src='" + src + "';}";
+    var orig = '/characters/' + encodeURIComponent(avatar);
+    // 大图也先缩略图秒出，再渐进原图；小头像只缩略图，失败才原图兜底
+    return '<span class="tdaily-img-wrap ' + imgWrapCls(cls) + '">' +
+      '<span class="' + fbCls + ' tdaily-img-fb" aria-hidden="true">' + ini + '</span>' +
+      '<img class="' + cls + '" src="' + thumb + '" alt="" ' + imgDims(cls) +
+      (eager ? 'loading="eager" fetchpriority="high" ' : 'loading="lazy" fetchpriority="low" ') +
+      'decoding="async" draggable="false" data-tdaily-thumb="' + thumb + '"' +
+      (big ? ' data-tdaily-big="1" data-tdaily-orig="' + orig + '"' : ' data-tdaily-orig="' + orig + '"') +
+      ' onload="window.__tdailyImgLoad&&window.__tdailyImgLoad(this)"' +
+      ' onerror="window.__tdailyImgErr&&window.__tdailyImgErr(this)"></span>';
+  }
+  // 海报封面：首字占位+渐变垫底（绝不空白），缩略图 eager 秒出，再渐进原图，失败重试
+  function posterImgs(avatar, name) {
+    var ini = imgInitial(name);
+    if (!avatar || String(avatar).indexOf('group:') === 0) {
+      return '<span class="tdaily-cover-fb" style="display:flex" aria-hidden="true">' + ini + '</span>';
+    }
+    var thumb = '/thumbnail?type=avatar&file=' + encodeURIComponent(avatar);
+    var orig = '/characters/' + encodeURIComponent(avatar);
     return '<div class="tdaily-cover-bg" aria-hidden="true"></div>' +
-      '<img class="tdaily-cover-img" src="' + thumb + '" alt="" loading="eager" decoding="async" fetchpriority="high" draggable="false" onload="' + fgLoad + '" onerror="' + fgErr + '">' +
-      '<span class="tdaily-cover-fb" aria-hidden="true">' + fb + '</span>';
+      '<span class="tdaily-cover-fb" aria-hidden="true">' + ini + '</span>' +
+      '<img class="tdaily-cover-img" src="' + thumb + '" alt="" loading="eager" decoding="async" fetchpriority="high" draggable="false"' +
+      ' data-tdaily-big="1" data-tdaily-thumb="' + thumb + '" data-tdaily-orig="' + orig + '"' +
+      ' onload="window.__tdailyImgLoad&&window.__tdailyImgLoad(this)"' +
+      ' onerror="window.__tdailyImgErr&&window.__tdailyImgErr(this)">';
   }
   function charAttrs(avatar, name) {
     // 终极笨办法：内联 onclick 自带点击，切周期/切页重渲染出的新封面不用等绑定时机；
@@ -4875,21 +4955,21 @@
       '<div class="tdaily-sheet-lab">和他聊得最多的词</div>' + kwHtml +
       '<div class="tdaily-sheet-lab">上次聊到哪里</div>' +
       '<div class="tdaily-excerpt" id="tdaily-excerpt"><div class="tdaily-sub">' +
-      (latest && latest.file ? '正在翻上次聊到哪里…' : '还没有可以翻的聊天记录。') + '</div></div>';
+      (latest && latest.file ? '正在翻上次聊到哪里…（最多等 6 秒，翻不到会直说）' : '还没有可以翻的聊天记录。') + '</div></div>';
     if (latest && latest.file) {
-      fetchChatBody(displayName, avatar, latest.file).then(function (arr) {
+      fetchChatBody(displayName, avatar, latest.file, 6000).then(function (arr) {
         if (!ui.detail || ui.detail.avatar !== (avatar || '')) return;
         var box = doc.getElementById('tdaily-excerpt');
         if (!box) return;
-        var msgs = (arr || []).filter(function (m) {
+        // 只处理尾部 40 条：长线全文逐条清洗是详情卡死主因
+        var msgs = (arr || []).slice(-40).filter(function (m) {
           return m && !m.is_system && String(m.mes || '').trim() &&
-            !(m.chat_metadata || m.create_date && m.user_name && !m.mes) &&
-            cleanText(String(m.mes || '')).replace(/\s/g, '').length > 0; // 纯状态栏不算正文
+            cleanText(String(m.mes || '').slice(0, 800)).replace(/\s/g, '').length > 0;
         }).slice(-4);
         if (!msgs.length) { box.innerHTML = '<div class="tdaily-sub">这条线里没翻到消息。</div>'; return; }
         var kwEmpty = doc.getElementById('tdaily-kw-empty');
         if (kwEmpty) {
-          var liveKws = extractKeywords((arr || []).filter(function (m) { return m && !m.is_system; })
+          var liveKws = extractKeywords((arr || []).slice(-200).filter(function (m) { return m && !m.is_system; })
             .map(function (m) { return { text: String(m.mes || ''), isUser: !!m.is_user }; }),
             [displayName], 12);
           if (liveKws.length) kwEmpty.outerHTML = '<div class="tdaily-kw-chips">' + liveKws.map(function (k) {
@@ -4897,7 +4977,7 @@
           }).join('') + '</div>';
         }
         box.innerHTML = msgs.map(function (m) {
-          var text = cleanText(String(m.mes || '')).replace(/\s+/g, ' ').trim();
+          var text = cleanText(String(m.mes || '').slice(0, 800)).replace(/\s+/g, ' ').trim();
           if (text.length > 160) text = text.slice(0, 160) + '…';
           return '<div class="tdaily-excerpt-row"><span class="tdaily-excerpt-who' + (m.is_user ? ' me' : '') + '">' +
             (m.is_user ? '你' : esc(displayName)) + '</span>' +
@@ -5257,7 +5337,7 @@
     var sub = info.reason +
       (scanState.running ? '（扫描中，先用已有数据算的）' : '');
     var topAva = st.ranking && st.ranking[0]
-      ? avatarImg(st.ranking[0].avatar, st.ranking[0].name, 'tdaily-title-ava', 'tdaily-title-avfb') : '';
+      ? avatarImg(st.ranking[0].avatar, st.ranking[0].name, 'tdaily-title-ava', 'tdaily-title-avfb', false, true) : '';
     return '<div class="tdaily-titlecard" id="tdaily-title-card">' + '<div class="tdaily-card-lab tdaily-title-lab">' + badgeIcon('moon', 'tdaily-title-ico') + rangeLabel() + '称号</div>' +
       '<div class="tdaily-titlecard-name">' + topAva + esc(info.name) + '</div>' +
       '<div class="tdaily-titlecard-sub">' + esc(sub) + '</div>' +
@@ -5280,7 +5360,7 @@
     var recentHtml = recent.length
       ? '<div class="tdaily-tier-avas-lab">最近陪你的角色</div><div class="tdaily-tier-avas">' + recent.map(function (c) {
           return '<span class="tdaily-tier-recent tdaily-clickable"' + charAttrs(c.avatar, c.name) + '>' +
-            avatarImg(c.avatar, c.name, 'tdaily-ava', 'tdaily-ava-fb') +
+            avatarImg(c.avatar, c.name, 'tdaily-ava', 'tdaily-ava-fb', false, true) +
             '<span class="tdaily-tier-recent-name">' + esc(c.name) + '</span></span>';
         }).join('') + '</div>'
       : '<div class="tdaily-tier-avas-lab">最近陪你的角色</div><p class="tdaily-sub" style="margin:4px 0 0">还没聊过，去抽一张卡开聊吧。</p>';
@@ -5320,7 +5400,7 @@
         tierCardHtml(st) + titleCardHtml(st) + renderBoardEntry();
     }
     var L = rangeLabel();
-    var stack = st.ranking.slice(0, 5).map(function (c) { return avatarImg(c.avatar, c.name, 'tdaily-ava', 'tdaily-ava-fb'); }).join('');
+    var stack = st.ranking.slice(0, 5).map(function (c) { return avatarImg(c.avatar, c.name, 'tdaily-ava', 'tdaily-ava-fb', false, true); }).join('');
     var top = st.ranking[0];
     var onlineHtml = st.onlineKnown
       ? '<div class="tdaily-row"><span class="lab">在线时长（真实记录）</span><span class="val">' + fmtDur(st.onlineMin) + '</span></div>'
@@ -5348,7 +5428,7 @@
       (st.reroll ? '<div class="tdaily-row"><span class="lab">重roll</span><span class="val">' + st.reroll + ' 次</span></div>' : '') +
       (st.genWaitMin ? '<div class="tdaily-row"><span class="lab">等他回话</span><span class="val">' + fmtDur(st.genWaitMin) + '</span></div>' : '') +
       '</div>' +
-      (top ? '<div class="tdaily-card tdaily-topcard tdaily-clickable"' + charAttrs(top.avatar, top.name) + '>' + avatarImg(top.avatar, top.name, 'tdaily-topimg', 'tdaily-topfb', true) +
+      (top ? '<div class="tdaily-card tdaily-topcard tdaily-clickable"' + charAttrs(top.avatar, top.name) + '>' + avatarImg(top.avatar, top.name, 'tdaily-topimg', 'tdaily-topfb', true, true) +
         '<div style="flex:1;min-width:0"><div class="tdaily-card-lab">最长陪伴</div><div class="tdaily-topname">' + esc(top.name) + '</div>' +
         '<div class="tdaily-sub">' + fmtDur(top.minutes) + ' · ' + top.floors + ' 楼</div></div><span class="tdaily-click-hint">点开看 ›</span></div>' : '') +
       '<div class="tdaily-quote">“' + esc(summarySentence(st)) + '”</div>';
@@ -5409,8 +5489,8 @@
       .filter(function (x) { return new Date(x.when).getFullYear() === lastMonth.getFullYear(); });
     function memCards(list, emptyText) {
       if (!list.length) return '<p class="tdaily-sub">' + emptyText + '</p>';
-      return '<div class="tdaily-mem-grid">' + list.map(function (x) {
-        return '<div class="tdaily-mem-card tdaily-clickable"' + charAttrs(x.s.avatar, x.s.charName) + '>' + avatarImg(x.s.avatar, x.s.charName, 'tdaily-mem-ava', 'tdaily-mem-fb') +
+      return '<div class="tdaily-mem-grid">' + list.map(function (x, xi) {
+        return '<div class="tdaily-mem-card tdaily-clickable"' + charAttrs(x.s.avatar, x.s.charName) + '>' + avatarImg(x.s.avatar, x.s.charName, 'tdaily-mem-ava', 'tdaily-mem-fb', false, xi < 4) +
           '<div class="tdaily-mem-name">' + esc(x.s.charName) + '</div>' +
           '<div class="tdaily-sub">' + fmtDate(x.when) + ' · 当时 ' + x.floors + ' 楼</div></div>';
       }).join('') + '</div>';
@@ -5452,7 +5532,7 @@
       .sort(function (a, b) { return b.days - a.days; }).slice(0, 5);
     function annivRow(avatar, name, sub, badge) {
       return '<div class="tdaily-anniv-row tdaily-clickable"' + charAttrs(avatar, name) + '>' +
-        avatarImg(avatar, name, 'tdaily-anniv-ava', 'tdaily-anniv-ava-fb') +
+        avatarImg(avatar, name, 'tdaily-anniv-ava', 'tdaily-anniv-ava-fb', false, true) +
         '<span class="tdaily-anniv-main"><span class="tdaily-anniv-name">' + esc(name) + '</span>' +
         '<span class="tdaily-anniv-sub">' + sub + '</span></span>' +
         (badge ? '<span class="tdaily-anniv-badge">' + badge + '</span>' : '') +
@@ -5516,7 +5596,7 @@
           (frac <= ln.progress ? tag[1] : 'var(--tdaily-track)') + '"></span>';
       }
       return '<div class="tdaily-line-card tdaily-clickable"' + charAttrs(ln.avatar, ln.charName) + '><div class="tdaily-line-top">' +
-        avatarImg(ln.avatar, ln.charName, 'tdaily-line-ava', 'tdaily-line-fb') +
+        avatarImg(ln.avatar, ln.charName, 'tdaily-line-ava', 'tdaily-line-fb', false, li < 6) +
         // v0.5.2 名字横排完整：名字独占一行、线名下一行，长文件名再长也不把名字挤成竖排
         '<div class="tdaily-line-main"><span class="tdaily-line-name">' + esc(ln.charName) + '</span>' +
         '<span class="tdaily-line-sub">' + esc(ln.name) + '</span></div>' +
@@ -5674,7 +5754,7 @@
     var rows = st.ranking.slice(0, showN).map(function (c, i) {
       var nameCls = 'tdaily-rank-name' + (String(c.name || '').length > 14 ? ' tdaily-rank-name-xlong' : String(c.name || '').length > 8 ? ' tdaily-rank-name-long' : '');
       return '<div class="tdaily-rank"><span class="tdaily-rank-no' + (i === 0 ? ' first' : '') + '">' + (i + 1) + '</span>' +
-        avatarImg(c.avatar, c.name, 'tdaily-line-ava', 'tdaily-line-fb') +
+        avatarImg(c.avatar, c.name, 'tdaily-line-ava', 'tdaily-line-fb', false, i < 8) +
         '<div class="tdaily-rank-main"><span class="' + nameCls + '">' + esc(c.name) + '</span>' +
         '<span class="tdaily-rank-note">' + fmtDur(c.minutes) + ' · ' + c.floors + ' 楼</span>' +
         '<div class="tdaily-rank-track"><div class="tdaily-rank-fill' + (i === 0 ? ' first' : '') + '" style="background:' +
@@ -5711,7 +5791,7 @@
     var period = reviewSegHtml();
     if (ui.reviewSub === 'hours') return head + period + renderHours(st, true) + howHtml();
     var top = st.ranking[0];
-    var stack = st.ranking.slice(0, 5).map(function (c) { return avatarImg(c.avatar, c.name, 'tdaily-ava', 'tdaily-ava-fb'); }).join('');
+    var stack = st.ranking.slice(0, 5).map(function (c) { return avatarImg(c.avatar, c.name, 'tdaily-ava', 'tdaily-ava-fb', false, true); }).join('');
     var summary;
     if (!st.floors) {
       summary = '<div class="tdaily-board-state">' + emptyArt() +
@@ -5891,6 +5971,8 @@
     // 再整块一次换上，中间不出现空白帧；换上前锁住旧高度防塌陷闪白
     var old = {};
     body.querySelectorAll('img').forEach(function (im) {
+      if (im.dataset && im.dataset.tdailyImgBad) return; // 坏图不复用，重渲染给重试机会
+      if (im.style && im.style.display === 'none') return;
       var k = im.getAttribute('src') + '|' + im.className;
       if (!old[k]) old[k] = im;
     });
@@ -6504,6 +6586,9 @@
       var modalS = doc.getElementById('tdaily-modal');
       if (modalS) modalS.addEventListener('scroll', function () {
         ui._scrollingUntil = Date.now() + 400;
+        if (!modalS.classList.contains('tdaily-scrolling')) modalS.classList.add('tdaily-scrolling');
+        clearTimeout(modalS._tdScrollClsT);
+        modalS._tdScrollClsT = setTimeout(function () { modalS.classList.remove('tdaily-scrolling'); }, 220);
       }, { passive: true });
     } catch (e) {}
     try { installTapGuard(); } catch (e) {}
@@ -6577,10 +6662,12 @@
     if (pageBtn) {
       if (ui.detail) { recordClick('char-detail', '切页签清掉详情页', '页签'); ui.detail = null; }
       ui.page = validPage(pageBtn.getAttribute('data-tdaily-page'));
+      syncNav(); // 选中态立刻变
       renderBody();
       var modalP = doc.getElementById('tdaily-modal');
-      if (modalP) modalP.scrollTop = 0; // 切页明确回顶一次，不二次跳
-      if (ui.page === 'board') loadPkBoardUi(); // 切到榜单页才拉榜
+      if (modalP) modalP.scrollTop = 0;
+      if (ui.page === 'board') loadPkBoardUi();
+      precomputeStatsSoon(); // 空闲预热相邻页统计，下次切页命中缓存
       return;
     }
     var btn = btnOverride && btnOverride.getAttribute && btnOverride.getAttribute('data-tdaily-action')
@@ -6828,7 +6915,7 @@
     // v0.5.4 安卓一次点按连发 pointerup+touchend+click 三个事件，旧版只挡
     // 不同 source 的双发，pointerup/touchend 同名全放行=切页画两遍闪屏、关闭双发。
     // 同键 80ms 内只认第一次（同一次点按的事件连发在几十毫秒内；真连点/快速开关不受影响）
-    if (key === lastTapKey && now - lastTapAt < 80) return true;
+    if (key === lastTapKey && now - lastTapAt < (btn.getAttribute('data-tdaily-page') ? 400 : 80)) return true;
     lastTapKey = key; lastTapAt = now; lastTapSource = source || 'click';
     try { e.preventDefault(); e.stopPropagation(); } catch (err) {}
     try {
@@ -6871,6 +6958,18 @@
             ? '认出 ' + (btn.getAttribute('data-tdaily-action') || btn.getAttribute('data-tdaily-page') || btn.getAttribute('data-tdaily-sheet') || 'nav') + (btn.getAttribute('data-tdaily-name') ? '：' + btn.getAttribute('data-tdaily-name') : '')
             : '没认出可点元素', describeTapTarget(e.target));
         }
+        if (btn && btn.getAttribute('data-tdaily-page')) {
+          // 页签按下 60ms 就切（不等抬手）；期间滑走取消，滚动起手不误切
+          btn.classList.add('tdaily-pressed');
+          var pageEv = e, pageBtnEl = btn;
+          clearTimeout(downH._pageT);
+          downH._pageT = setTimeout(function () {
+            try { pageBtnEl.classList.remove('tdaily-pressed'); } catch (err) {}
+            if (tapDown && tapDown.moved) return;
+            handlePanelTap(pageEv, 'pointerdown');
+          }, 60);
+          return;
+        }
         if (btn && btn.getAttribute('data-tdaily-action') === 'char-detail') {
           btn.classList.add('tdaily-pressed'); // 立刻可见反馈：点到了
           setTimeout(function () { try { btn.classList.remove('tdaily-pressed'); } catch (err) {} }, 400);
@@ -6905,6 +7004,7 @@
       var p = tapPoint(e);
       if (Math.abs(p.x - tapDown.x) > 8 || Math.abs(p.y - tapDown.y) > 8) {
         tapDown.moved = true;
+        clearTimeout(downH._pageT); // 滑走取消页签预切
         suppressCharClickUntil = Date.now() + 400; // 滑动全程续命，松手后 400ms 内 click 全吞
       }
     };
@@ -7590,8 +7690,9 @@
               if (!top0 && v && v.ranking && v.ranking[0]) top0 = v.ranking[0];
             });
             if (top0 && top0.avatar) {
+              // 预加载首屏缩略图（小、快），原图等封面打开再渐进，不抢带宽
               var pre = new hostWin.Image();
-              pre.src = '/characters/' + encodeURIComponent(top0.avatar);
+              pre.src = '/thumbnail?type=avatar&file=' + encodeURIComponent(top0.avatar);
             }
           }, 1500);
         } catch (e) {}
