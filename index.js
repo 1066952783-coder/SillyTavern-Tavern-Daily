@@ -1,5 +1,5 @@
 window.__tdailyEmbeddedMain = function () {
-/* 酒馆日报 v0.6.2
+/* 酒馆日报 v0.6.3
  * 像年度总结一样看自己在酒馆的日子：几点在聊、和哪张卡聊、聊了多久、
  * 推进了几条剧情线、关键词、题材占比、称号。
  * 日/周/月/年四档，八套美化主题。
@@ -9,14 +9,14 @@ window.__tdailyEmbeddedMain = function () {
  */
 (function () {
   'use strict';
-  var VERSION = '0.6.2';
+  var VERSION = '0.6.3';
   var DEFAULT_PK_SERVER = 'https://tavern-pk.mary123456abcat.workers.dev'; // 官方榜（公开地址）
-  var SUMMARY_SCHEMA = 4; // 摘要结构版本：升级不触发全量补扫，缺字段用默认值
+  var SUMMARY_SCHEMA = 5; // v5: 旧摘要指纹太粗楼层误杀，升级自动重读全文纠正，不用卸载/清缓存
   var SCAN_FETCH_LIMIT = 300; // 首次/补扫单次最多拉全文条数，防 1643 条线卡死
   var SCAN_RECENT_DAYS = 90; // 常规扫描只拉近 90 天有活动的线全文
   var BACKFILL_BATCH = 150; // 待补线后台每批上限，空闲分批补完不卡
   var BACKFILL_FAIL_MAX = 2; // 同一条线连续读失败这么多次就先跳过，不堵后面的线
-  var CHANGELOG = 'v0.6.2：修排行榜两台手机对不上——拉榜强制绕过浏览器缓存（no-store+时间戳），打开榜单页必拉最新，上报后自动拉最新榜，榜下显示数据更新时间；服务器同步可能慢几十秒，刷新后以更新时间为准。刷新酒馆不再回退旧版：热更新缓存新版优先、旧副本自停。';
+  var CHANGELOG = 'v0.6.3：升级后旧统计自动重扫纠正楼层（全是7楼不用卸载）；打开日报就检查更新，有新版标题旁提示、自己点才更新，绝不自动更新。v0.6.2：修排行榜两台手机对不上——拉榜强制绕过浏览器缓存（no-store+时间戳），打开榜单页必拉最新，上报后自动拉最新榜，榜下显示数据更新时间；服务器同步可能慢几十秒，刷新后以更新时间为准。刷新酒馆不再回退旧版：热更新缓存新版优先、旧副本自停。';
   var REPO = '1066952783-coder/SillyTavern-Tavern-Daily';
   var SETTINGS_KEY = 'tavern_daily_settings_v1';
   var CACHE_KEY = 'tavern_daily_cache_v2';
@@ -611,12 +611,19 @@ window.__tdailyEmbeddedMain = function () {
     if (!s.totalFloors) s.totalFloors = s.msgs.length;
     if (!s.firstTs && s.msgs.length) s.firstTs = s.msgs[0][0] || 0;
     if (!s.lastTs && s.msgs.length) s.lastTs = s.msgs[s.msgs.length - 1][0] || 0;
-    s.schema = SUMMARY_SCHEMA; // 缺新字段用默认值，模型细分类等下次聊天变化自然补
+    // 不在这里盖新 schema：旧摘要没重读全文前保持旧版标记，扫描据此强制重读
     return s;
   }
   function summaryNeedsUpgrade(s) {
-    // 结构升级绝不触发全量补扫：只有摘要本身坏了（没消息数组）才需要重读
-    return !s || !Array.isArray(s.msgs);
+    // schema<5 的旧摘要楼层可能被粗指纹误杀，必须重读全文自动纠正（不用卸载）
+    return !s || !Array.isArray(s.msgs) || (s.schema || 0) < SUMMARY_SCHEMA;
+  }
+  function hasStaleSummaries() {
+    ensureCacheShape();
+    return Object.keys(cache.chats).some(function (k) {
+      var c = cache.chats[k];
+      return c && !c.estimated && summaryNeedsUpgrade(c);
+    });
   }
 
   // ---------- 聊天摘要 ----------
@@ -1593,7 +1600,7 @@ window.__tdailyEmbeddedMain = function () {
       var cachedChar = cache.chars[charKey];
       // 全量恢复：每张卡都真拉列表核对全部线（recent 可能漏、cache.chars 可能撒谎），
       // 聊天全文仍按指纹跳过，不重复拉。常规扫描才用 cache.chars 跳过。
-      if (!opts.fullScan && cachedChar && cachedChar.dateLastChat === lastChat && cachedChar.scanned) {
+      if (!opts.fullScan && cachedChar && cachedChar.dateLastChat === lastChat && cachedChar.scanned && (cachedChar.schema || 0) >= SUMMARY_SCHEMA) {
         scanState.done++; scanState.listOk++;
         scanState.found += cachedChar.found || 0;
         scanState.soloFound += cachedChar.found || 0;
@@ -6575,6 +6582,7 @@ window.__tdailyEmbeddedMain = function () {
     }, 3000);
   }
   function openPanelInner() {
+    checkUpdate(false); // 打开就查新版，只提示
     ensureStyle();
     forceClosePanel();
     cleanupResidualLayers(); // 残留详情/遮罩先清掉，绝不盖新面板
@@ -6654,7 +6662,9 @@ window.__tdailyEmbeddedMain = function () {
   function closePanel() { forceClosePanel(); }
   function maybeScan(opts) {
     opts = opts || {};
-    var needScan = opts.force || !cache.updatedAt || Date.now() - scanState.lastRun > 5 * 60 * 1000;
+    var stale = hasStaleSummaries();
+    if (stale) log('检测到旧版统计缓存，自动重扫纠正楼层（不用卸载/清缓存）');
+    var needScan = opts.force || stale || !cache.updatedAt || Date.now() - scanState.lastRun > 5 * 60 * 1000;
     if (!needScan || scanState.running) return;
     var hasCache = hasUsableData();
     var silent = hasCache;
@@ -7300,17 +7310,22 @@ window.__tdailyEmbeddedMain = function () {
     }).catch(function () { return null; });
   }
   function checkUpdate(manual) {
-    if (ui.updateChecked && !manual) return Promise.resolve();
-    ui.updateChecked = true;
+    // 打开面板就查（只提示不自动更新）；10 分钟内不重复查，查失败下次打开再查
+    if (!manual && ui.updateCheckedAt && Date.now() - ui.updateCheckedAt < 600000) return Promise.resolve();
+    ui.updateChecked = true; ui.updateCheckedAt = Date.now();
     return fetchRemoteVersion().then(function (remoteVer) {
       if (verCmp(remoteVer, VERSION) > 0) {
+        var first = ui.updateAvailable !== remoteVer;
         ui.updateAvailable = remoteVer;
         syncNav();
         log('发现新版 v' + remoteVer + '，点标题旁「有新版」或设置「单独更新」就能更新');
+        if (first && ui.open) toast('酒馆日报有新版 v' + remoteVer + '，点标题旁「有新版」自己更新，不会自动更新', 'success');
       } else {
+        ui.updateAvailable = '';
         log('已是最新版 v' + VERSION);
       }
     }).catch(function () {
+      ui.updateCheckedAt = 0; // 没查到不算查过，下次打开再试
       log('这次没检查到更新（更新源还没准备好或网络不行），不影响使用');
     });
   }
@@ -7804,7 +7819,7 @@ window.__tdailyEmbeddedMain = function () {
 })();
 
 };
-/* 酒馆日报加载头 v0.6.2：镜像同步切换 + IndexedDB 异步切换。
+/* 酒馆日报加载头 v0.6.3：镜像同步切换 + IndexedDB 异步切换。
  * 防事故规矩：
  * - 本体入口先同步注入，绝不等 IndexedDB（v0.4.8 异步等 IDB 毒入口教训）。
  * - localStorage 镜像比本体新就同步跑镜像版；镜像没存上（配额）只存了 IndexedDB 时，
@@ -7813,7 +7828,7 @@ window.__tdailyEmbeddedMain = function () {
  * - 缓存 eval 报错/没注册入口/版本对不上：清缓存+记失败，立刻回本体（入口不丢）。
  * - 同一缓存版打开失败计数>=2（塌陷/打不开）：清缓存回本体，绝不反复毒入口。 */
 (function () {
-  var EMBEDDED = '0.6.2';
+  var EMBEDDED = '0.6.3';
   var hostWin = window;
   try { if (window.parent && window.parent !== window && window.parent.document) hostWin = window.parent; } catch (e) {}
   hostWin.__tdailyEmbeddedVersion = EMBEDDED;
