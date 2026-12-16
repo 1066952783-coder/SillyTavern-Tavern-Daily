@@ -1,4 +1,4 @@
-/* 酒馆日报 v0.6.5
+/* 酒馆日报 v0.6.6
  * 像年度总结一样看自己在酒馆的日子：几点在聊、和哪张卡聊、聊了多久、
  * 推进了几条剧情线、关键词、题材占比、称号。
  * 日/周/月/年四档，八套美化主题。
@@ -8,14 +8,14 @@
  */
 (function () {
   'use strict';
-  var VERSION = '0.6.5';
+  var VERSION = '0.6.6';
   var DEFAULT_PK_SERVER = 'https://tavern-pk.mary123456abcat.workers.dev'; // 官方榜（公开地址）
-  var SUMMARY_SCHEMA = 6; // v6: 开场白不计楼+空/系统消息不计，升级自动重读全文纠正，不用卸载/清缓存
+  var SUMMARY_SCHEMA = 7; // v7: 开场白/空/纯状态栏只计陪伴时长不计楼（v6整条删掉把累计830算成696），升级自动重读全文纠正
   var SCAN_FETCH_LIMIT = 300; // 首次/补扫单次最多拉全文条数，防 1643 条线卡死
   var SCAN_RECENT_DAYS = 90; // 常规扫描只拉近 90 天有活动的线全文
   var BACKFILL_BATCH = 200; // 待补线后台每批上限，空闲分批补完不卡
   var BACKFILL_FAIL_MAX = 2; // 同一条线连续读失败这么多次就先跳过，不堵后面的线
-  var CHANGELOG = 'v0.6.5：补全进度修准——已补全/还差/百分比/进度条统一一个数，进度只增不减并持久化，关面板继续补、开面板也慢慢补不再死活不变；补全提速（每批200条、并发提高、不再每批重算全量统计和反复整库保存）；设置里补全进度下直接能看状态、速度、预计和最近补全记录。v0.6.4：楼数口径修准——1楼=1条实际消息，你和AI都算，开场白/系统/隐藏/空消息不算，新开线只看开场白不再显示1楼；分支复制只算一次，周期按发出/回完时间归属，旧统计打开就自动重扫纠正（全是7楼不用手动重新计算），多角色同楼数异常自动自检重扫。v0.6.3：升级后旧统计自动重扫纠正楼层（全是7楼不用卸载）；打开日报就检查更新，有新版标题旁提示、自己点才更新，绝不自动更新。v0.6.2：修排行榜两台手机对不上——拉榜强制绕过浏览器缓存（no-store+时间戳），打开榜单页必拉最新，上报后自动拉最新榜，榜下显示数据更新时间；服务器同步可能慢几十秒，刷新后以更新时间为准。刷新酒馆不再回退旧版：热更新缓存新版优先、旧副本自停。';
+  var CHANGELOG = 'v0.6.6：累计时长修准——开场白只算陪伴时长不算楼数（上一版整条删掉开场白，几千条线每条少算读开场白的时间，累计被算小一百多小时），升级后自动重扫纠正；完整快照不被更小的数据覆盖，累计明显变小会先按旧记录显示并提示自动核对；今日封面时长和下面总时长统一口径，不再一个3小时一个2小时。v0.6.5：补全进度修准——已补全/还差/百分比/进度条统一一个数，进度只增不减并持久化，关面板继续补、开面板也慢慢补不再死活不变；补全提速（每批200条、并发提高、不再每批重算全量统计和反复整库保存）；设置里补全进度下直接能看状态、速度、预计和最近补全记录。v0.6.4：楼数口径修准——1楼=1条实际消息，你和AI都算，开场白/系统/隐藏/空消息不算，新开线只看开场白不再显示1楼；分支复制只算一次，周期按发出/回完时间归属，旧统计打开就自动重扫纠正（全是7楼不用手动重新计算），多角色同楼数异常自动自检重扫。v0.6.3：升级后旧统计自动重扫纠正楼层（全是7楼不用卸载）；打开日报就检查更新，有新版标题旁提示、自己点才更新，绝不自动更新。v0.6.2：修排行榜两台手机对不上——拉榜强制绕过浏览器缓存（no-store+时间戳），打开榜单页必拉最新，上报后自动拉最新榜，榜下显示数据更新时间；服务器同步可能慢几十秒，刷新后以更新时间为准。刷新酒馆不再回退旧版：热更新缓存新版优先、旧副本自停。';
   var REPO = '1066952783-coder/SillyTavern-Tavern-Daily';
   var SETTINGS_KEY = 'tavern_daily_settings_v1';
   var CACHE_KEY = 'tavern_daily_cache_v2';
@@ -617,14 +617,14 @@
     if (!s.kwByDay) s.kwByDay = {};
     if (!s.kwCtxByDay) s.kwCtxByDay = {};
     if (!s.modelByDay) s.modelByDay = {};
-    if (!s.estimated) s.totalFloors = s.msgs.length; // 自检：总楼数必须等于实际消息数，旧缓存写错自动纠正
+    if (!s.estimated) s.totalFloors = s.msgs.reduce(function (a, m) { return a + (m[9] ? 0 : 1); }, 0); // 自检：总楼数=实际消息数（开场白等只计时长不计楼 m[9]）
     if (!s.firstTs && s.msgs.length) s.firstTs = s.msgs[0][0] || 0;
     if (!s.lastTs && s.msgs.length) s.lastTs = s.msgs[s.msgs.length - 1][0] || 0;
     // 不在这里盖新 schema：旧摘要没重读全文前保持旧版标记，扫描据此强制重读
     return s;
   }
   function summaryNeedsUpgrade(s) {
-    // schema<6 的旧摘要含开场白/空消息楼层，必须重读全文自动纠正（不用卸载）
+    // schema<7 的旧摘要开场白被整条删掉（时长少算），必须重读全文自动纠正（不用卸载）
     return !s || !Array.isArray(s.msgs) || (s.schema || 0) < SUMMARY_SCHEMA;
   }
   function hasStaleSummaries() {
@@ -648,14 +648,14 @@
     var lastTs = 0;
     msgsRaw.forEach(function (m, rawIdx) {
       if (!m || m.is_system) return;
-      // 开场白不计楼：每条新线第一条 AI 消息是卡的开场白，多条线重复出现，
-      // 以前开线就显示 1 楼。真实楼数从你发的第一条开始算。
-      if (rawIdx === 0 && !m.is_user) return;
-      // 空消息/只有状态栏的消息不计楼（带图片等附件的除外）
+      // 开场白/空消息/纯状态栏：不计楼，但保留时间戳计陪伴时长（m[9]=1）。
+      // v0.6.4 整条删掉开场白：几千条线每条少算「读开场白到回第一句」的间隔，
+      // 累计 830 小时被算成 696 小时。楼数口径不变，时长不能丢。
       var mes0 = String(m.mes || '');
       var hasMedia = !!(m.extra && (m.extra.image || m.extra.video || m.extra.audio || m.extra.file || (m.extra.media && m.extra.media.length)));
-      if (!hasMedia && !cleanText(mes0).replace(/\s/g, '').length) return;
-      if (!hasMedia && mes0.trim().length <= 120 && /^\s*【\s*(状态栏|状态|场景|信息)\s*】[^\n]*$/.test(mes0.trim())) return; // 纯状态栏一行不计楼，正文在后面多行的照常计
+      var noFloor = (rawIdx === 0 && !m.is_user) ||
+        (!hasMedia && !cleanText(mes0).replace(/\s/g, '').length) ||
+        (!hasMedia && mes0.trim().length <= 120 && /^\s*【\s*(状态栏|状态|场景|信息)\s*】[^\n]*$/.test(mes0.trim()));
       var sendTs = parseTs(m.send_date);
       var genFinTs = parseTs(m.gen_finished);
       var genStartTs = parseTs(m.gen_started);
@@ -675,10 +675,10 @@
       // 瘦身元组：actTs 与 ts 接近就不存（读时回落 ts），genWait 取整秒，尾部空值截断
       var tuple = [ts, m.is_user ? 1 : 0, len, hashStr((m.is_user ? 'u|' : 'a|') + String(m.send_date || ts) + '|' + (m.name || '') + '|' + mes.length + '|' + mes),
         rerollN, Math.round(genWaitN / 1000) * 1000, Math.abs(actTs - ts) > 60000 ? actTs : 0, model,
-        modelDetail.raw && modelDetail.raw !== model ? modelDetail.raw : ''];
+        modelDetail.raw && modelDetail.raw !== model ? modelDetail.raw : '', noFloor ? 1 : 0];
       while (tuple.length > 4 && !tuple[tuple.length - 1]) tuple.pop();
       msgs.push(tuple);
-      if (ts) {
+      if (ts && !noFloor) { // 开场白不进关键词/模型统计，只计时长
         var dk = dateKey(ts);
         // 关键词限量：单条截断 500 字、每卡每天最多喂 40 条，超长聊天不拖慢摘要
         var dayTexts = textsByDay[dk] = textsByDay[dk] || [];
@@ -722,7 +722,7 @@
       mainChat: mainChat, userName: userName,
       firstTs: msgs.length ? msgs[0][0] : 0,
       lastTs: msgs.length ? msgs[msgs.length - 1][0] : 0,
-      totalFloors: msgs.length, msgs: msgs,
+      totalFloors: msgs.reduce(function (a, m) { return a + (m[9] ? 0 : 1); }, 0), msgs: msgs,
       kwByDay: kwByDay, kwCtxByDay: kwCtxByDay, modelByDay: modelByDay, schema: SUMMARY_SCHEMA
     };
   }
@@ -1614,7 +1614,8 @@
         var stRaw = computeStatsInner('year', Date.now(), 'all');
         var newLines = Object.keys(cache.chats || {}).length;
         if (!recalcState.stop && recalcBackup &&
-            isStatsCollapse(recalcBackup.allMinutes || 0, stRaw.allMinutes || 0, recalcBackup.lines || 0, newLines)) {
+            ((recalcBackup.allMinutes || 0) >= 600 && (stRaw.allMinutes || 0) < recalcBackup.allMinutes * 0.97 ||
+             isStatsCollapse(recalcBackup.allMinutes || 0, stRaw.allMinutes || 0, recalcBackup.lines || 0, newLines))) {
           // 腰斩：回滚旧统计，绝不把 3 分钟存下去
           return restoreStatsBackup(recalcBackup).then(function () {
             recalcState.running = false;
@@ -2403,6 +2404,7 @@
     return '';
   }
   var statsSnapshot = null;
+  var durationAnomaly = null; // 累计明显小于上次完整快照：先按旧记录显示+提示，不静默变小
   function loadSnapshot() {
     if (statsSnapshot) return statsSnapshot;
     try { var raw = hostWin.localStorage.getItem(SNAPSHOT_KEY); if (raw) statsSnapshot = JSON.parse(raw); } catch (e) {}
@@ -2417,12 +2419,14 @@
       var week = computeStatsInner('week', Date.now());
       var month = computeStatsInner('month', Date.now());
       var nowD = new Date();
-      // 小数据绝不覆盖完整快照：830 小时不许被 3 分钟冲掉
-      if (prevSnap && prevSnap.allMinutes >= 600 &&
-          isStatsCollapse(prevSnap.allMinutes, day.allMinutes || 0, 0, Object.keys(cache.chats || {}).length)) {
-        log('新统计明显小于上次完整快照（' + fmtDur(day.allMinutes || 0) + ' vs ' + fmtDur(prevSnap.allMinutes) + '），保留旧快照不覆盖');
+      // 小数据绝不覆盖完整快照：以前只拦腰斩（<50%），696/830=84% 就把830快照冲掉了。
+      // 现在累计比上次完整记录小超过3%就不覆盖，保留旧快照并记异常，等重扫核对。
+      if (prevSnap && prevSnap.allMinutes >= 600 && (day.allMinutes || 0) < prevSnap.allMinutes * 0.97) {
+        durationAnomaly = { snapMinutes: prevSnap.allMinutes, rawMinutes: Math.round(day.allMinutes || 0), at: Date.now() };
+        log('新统计小于上次完整快照（' + fmtDur(day.allMinutes || 0) + ' vs ' + fmtDur(prevSnap.allMinutes) + '），保留旧快照不覆盖，先按旧记录显示');
         return false;
       }
+      durationAnomaly = null;
       statsSnapshot = { at: Date.now(), date: dateKey(Date.now()),
         weekKey: dateKey(rangeBounds('week', Date.now()).start), monthKey: nowD.getFullYear() + '-' + (nowD.getMonth() + 1),
         allMinutes: Math.round(day.allMinutes || 0), todayMinutes: Math.round(day.totalMinutes || 0),
@@ -2479,13 +2483,18 @@
     // 累计不低于上次完整快照（半成品/缓存丢失不许把830冲成3分钟）；
     // 真全量重算出更大或接近的值时快照会被新值更新，不会一直顶着旧数。
     var snap = loadSnapshot();
-    if (snap && snap.allMinutes > (result.allMinutes || 0) &&
-        (scanState.running || Object.keys(cache.pending || {}).length ||
-         isStatsCollapse(snap.allMinutes, result.allMinutes || 0, 0, Object.keys(cache.chats || {}).length))) {
+    if (snap && snap.allMinutes >= 600 && snap.allMinutes > (result.allMinutes || 0) * 1.03) {
+      // 累计比上次完整记录小超过3%：不管扫没扫完都先按旧记录显示并标异常。
+      // 以前只在扫描中/待补/腰斩时兜底，补完那一刻696就顶掉了830且没任何提示。
+      result.snapshotRawMinutes = Math.round(result.allMinutes || 0);
       result.allMinutes = snap.allMinutes;
       result.rankTier = computeRankTier(result.allMinutes);
       result.snapshotFloor = true;
+      durationAnomaly = { snapMinutes: snap.allMinutes, rawMinutes: result.snapshotRawMinutes, at: Date.now() };
+    } else if (durationAnomaly && snap && (result.allMinutes || 0) >= snap.allMinutes * 0.97) {
+      durationAnomaly = null; // 重扫核对回来接近旧记录，异常解除
     }
+    result.durationAnomaly = durationAnomaly;
     if (scanState.running || Object.keys(cache.pending || {}).length) {
       var floorMin = snapshotFloor(range);
       if (floorMin > (result.totalMinutes || 0)) result.totalMinutes = floorMin;
@@ -2560,15 +2569,16 @@
         // 去重键带身份+时间+字数；同一条线内的消息永不互杀，
         // 只去分支副本跨线复制的那份。先去重再数本线楼数，排行和线列表口径一致。
         var dedupKey = (m[1] ? 'u|' : 'a|') + m[3] + '|' + ts + '|' + (m[2] || 0);
-        if (floorTs >= boundsStart && floorTs <= boundsEnd) rawInRange++;
-        if (floorTs >= boundsStart && floorTs <= boundsEnd) todayFloors++; // 本线楼数按本线消息算（分类用），角色排行再去重
+        var noFloor = !!m[9]; // 开场白等：计时长不计楼
+        if (!noFloor && floorTs >= boundsStart && floorTs <= boundsEnd) rawInRange++;
+        if (!noFloor && floorTs >= boundsStart && floorTs <= boundsEnd) todayFloors++; // 本线楼数按本线实际消息算，角色排行再去重
         if (seen[dedupKey] && seen[dedupKey] !== s.file) { if (floorTs >= boundsStart && floorTs <= boundsEnd) dedupKilled++; continue; }
         if (!seen[dedupKey]) seen[dedupKey] = s.file;
         if (ts) {
           var flOnce = tupleFloor(m);
           if (buildDerived) {
             allTs.push(ts);
-            var ent = { ts: ts, floor: flOnce };
+            var ent = { ts: ts, floor: flOnce, noFloor: noFloor };
             allEntries.push(ent);
             if (!s.estimated) realEntries.push(ent);
             var avRec = allByAvatar[s.avatar] = allByAvatar[s.avatar] || { name: s.charName, ts: [] };
@@ -2582,7 +2592,7 @@
           sleepActs.push({ actTs: actTs, charName: s.charName });
         }
         if (floorTs >= boundsStart && floorTs <= boundsEnd) {
-          inRange.push({ ts: floorTs, isUser: m[1], len: m[2], avatar: s.avatar, charName: s.charName,
+          inRange.push({ ts: floorTs, isUser: m[1], len: m[2], avatar: s.avatar, charName: s.charName, noFloor: noFloor,
             reroll: m[4] || 0, genWait: m[5] || 0, actTs: actTs, floor: flOnce, model: m[7] || '', modelRaw: m[8] || m[7] || '' });
         }
       }
@@ -2613,8 +2623,7 @@
     var byChar = {};
     inRange.forEach(function (m) {
       var c = byChar[m.avatar] = byChar[m.avatar] || { avatar: m.avatar, name: m.charName, msgs: [], floors: 0, userWords: 0, charWords: 0 };
-      c.msgs.push(m); c.floors++;
-      if (m.isUser) c.userWords += m.len; else c.charWords += m.len;
+      c.msgs.push(m); if (!m.noFloor) { c.floors++; if (m.isUser) c.userWords += m.len; else c.charWords += m.len; }
     });
     Object.keys(byChar).forEach(function (k) {
       var c = byChar[k];
@@ -2794,8 +2803,8 @@
     };
 
     // 重roll / 等待（跟消息一起去重，分支复制不重复算）
-    var reroll = inRange.reduce(function (a, m) { return a + (m.reroll || 0); }, 0);
-    var genWaitMs = inRange.reduce(function (a, m) { return a + (m.genWait || 0); }, 0);
+    var reroll = inRange.reduce(function (a, m) { return a + (m.noFloor ? 0 : (m.reroll || 0)); }, 0);
+    var genWaitMs = inRange.reduce(function (a, m) { return a + (m.noFloor ? 0 : (m.genWait || 0)); }, 0);
 
     // 在线时长（记录）
     var onlineSec = 0, onlineKnown = false;
@@ -2806,8 +2815,9 @@
       onlineSec += online[dk]; onlineKnown = true;
     });
 
-    var userWords = inRange.reduce(function (a, m) { return a + (m.isUser ? m.len : 0); }, 0);
-    var charWords = inRange.reduce(function (a, m) { return a + (m.isUser ? 0 : m.len); }, 0);
+    var userWords = inRange.reduce(function (a, m) { return a + (!m.noFloor && m.isUser ? m.len : 0); }, 0);
+    var charWords = inRange.reduce(function (a, m) { return a + (!m.noFloor && !m.isUser ? m.len : 0); }, 0);
+    var floorsTotal = inRange.reduce(function (a, m) { return a + (m.noFloor ? 0 : 1); }, 0);
     var lastMsgTs = inRange.length ? inRange[inRange.length - 1].ts : 0;
     var firstMsgTs = inRange.length ? inRange[0].ts : 0;
 
@@ -2833,20 +2843,23 @@
         }
       });
       // 待补估算：楼数 × 已扫实算的每楼平均分钟（自校准），不再每条线只算 2 分钟
-      var realFloors = allEntries.length;
+      var realFloors = allEntries.reduce(function (a, e) { return a + (e.noFloor ? 0 : 1); }, 0);
       var minPerFloor = realFloors >= 20 ? Math.min(6, Math.max(0.5, realMinutes / realFloors)) : 2.2;
       var estMinutes = estFloors * minPerFloor;
       var estByYear = {};
       Object.keys(estFloorsByYear).forEach(function (y) { estByYear[y] = estFloorsByYear[y] * minPerFloor; });
       allMinutes = realMinutes + estMinutes;
-      var topName = '', topMinutes = -1;
+      var topName = '', topMinutes = -1, byAvatarSessions = {};
       Object.keys(allByAvatar).forEach(function (av) {
         var rec = allByAvatar[av];
         rec.ts.sort(function (a, b) { return a.ts - b.ts; });
-        var mins = mergeSessions(rec.ts, gapMin).reduce(function (a, x) { return a + x.minutes; }, 0);
+        var sess = mergeSessions(rec.ts, gapMin);
+        sess.forEach(function (x) { if (x.end > now) { x.minutes = Math.max(0, x.minutes - (x.end - now) / 60000); x.end = now; } });
+        byAvatarSessions[av] = sess;
+        var mins = sess.reduce(function (a, x) { return a + x.minutes; }, 0);
         if (mins > topMinutes) { topMinutes = mins; topName = rec.name; }
       });
-      derivedCache = { key: dKey, allTs: allTs, allEntries: allEntries, allSessions: allSessions, allMinutes: allMinutes, realMinutes: realMinutes, estMinutes: estMinutes, estByYear: estByYear, minPerFloor: minPerFloor, dailyMinutes: dailyMinutes, topName: topName };
+      derivedCache = { key: dKey, allTs: allTs, allEntries: allEntries, allSessions: allSessions, byAvatarSessions: byAvatarSessions, allMinutes: allMinutes, realMinutes: realMinutes, estMinutes: estMinutes, estByYear: estByYear, minPerFloor: minPerFloor, dailyMinutes: dailyMinutes, topName: topName };
     } else {
       allMinutes = derivedCache.allMinutes;
     }
@@ -2864,6 +2877,26 @@
         : ((derivedCache.estByYear || {})[Number(ySel) || new Date(now).getFullYear()] || 0);
     }
     totalMinutes = rangeRealMinutes + rangeEstMinutes;
+    // 角色排行/封面时长与本档总时长同源：同一份会话、同一边界重叠、封顶到现在。
+    // 以前封面单独 mergeSessions 不封顶，今日封面3小时而总时长2小时13，对不上。
+    ranking.forEach(function (c) {
+      var sess = (derivedCache.byAvatarSessions || {})[c.avatar] || [];
+      var mins = 0;
+      sess.forEach(function (x) {
+        var oS = Math.max(x.start, bounds.start), oE = Math.min(x.end, bounds.end);
+        if (oE > oS) mins += (oE - oS) / 60000;
+      });
+      if (sess.length) c.minutes = mins;
+    });
+    ranking.sort(function (a, b) { return b.minutes - a.minutes || b.floors - a.floors; });
+    segments = [];
+    ranking.forEach(function (c) {
+      ((derivedCache.byAvatarSessions || {})[c.avatar] || []).forEach(function (x) {
+        if (x.end < bounds.start || x.start > bounds.end) return;
+        segments.push({ start: Math.max(x.start, bounds.start), end: x.last, minutes: Math.max(0, (Math.min(x.end, bounds.end) - Math.max(x.start, bounds.start)) / 60000), floors: x.msgs, charName: c.name, avatar: c.avatar, label: segmentName(x.start, x.minutes) });
+      });
+    });
+    segments.sort(function (a, b) { return a.start - b.start; });
     // 时段桶与本档总时长同源（会话区间按小时切）
     buckets = new Array(24).fill(0);
     (derivedCache.allSessions || []).forEach(function (x) {
@@ -2885,7 +2918,7 @@
       range: range, bounds: bounds, totalMinutes: totalMinutes,
       allMinutes: allMinutes, realMinutes: derivedCache.realMinutes || 0, estMinutes: derivedCache.estMinutes || 0,
       rangeRealMinutes: rangeRealMinutes, rangeEstMinutes: rangeEstMinutes, minPerFloor: derivedCache.minPerFloor || 0, dailyMinutes: derivedCache.dailyMinutes || {}, rankTier: computeRankTier(allMinutes),
-      floors: inRange.length, userWords: userWords, charWords: charWords,
+      floors: floorsTotal, userWords: userWords, charWords: charWords,
       ranking: ranking, lines: lines, lineCounts: counts,
       sleepingMaxDays: sleepingMaxDays,
       buckets: buckets, peakStart: peakStart, peakMinutes: peakVal,
@@ -2898,7 +2931,7 @@
       onlineMin: Math.round(onlineSec / 60), onlineKnown: onlineKnown,
       firstMsgTs: firstMsgTs, lastMsgTs: lastMsgTs,
       hasData: summaries.length > 0, scannedLines: summaries.length,
-      sanity: (lastFloorSanity = floorSanity(ranking, inRange.length, rawInRange, dedupKilled)),
+      sanity: (lastFloorSanity = floorSanity(ranking, floorsTotal, rawInRange, dedupKilled)),
       pendingLines: backfillProgress().pending, // 与设置页进度同一数据源
       estimatedLines: estimatedLines
     };
@@ -4529,9 +4562,12 @@
     var weekMinutes = sumDays(rangeBounds('week', now).start, now);
     var monthMinutes = sumDays(rangeBounds('month', now).start, now);
     var totalMinutes = derivedCache.allMinutes;
-    if (scanState.running || Object.keys(cache.pending || {}).length) {
+    if (true) { // 累计明显小于上次完整记录时 PK 也不许把小数据报上榜（696顶830教训）
       var snapPk = loadSnapshot();
-      if (snapPk && snapPk.allMinutes > totalMinutes) totalMinutes = snapPk.allMinutes;
+      if (snapPk && snapPk.allMinutes >= 600 && snapPk.allMinutes > totalMinutes * 1.03) totalMinutes = snapPk.allMinutes;
+      else if (scanState.running || Object.keys(cache.pending || {}).length) {
+        if (snapPk && snapPk.allMinutes > totalMinutes) totalMinutes = snapPk.allMinutes;
+      }
       // 还没有快照时，用榜上自己那行的累计兜底显示（服务器上还是完整成绩）
       try {
         var pkSelf = loadPk(), selfFp = playerFp(pkSelf.playerId);
@@ -5102,7 +5138,7 @@
       else (x.msgs || []).forEach(function (mm) {
         var dk = (mm[1] ? 'u|' : 'a|') + mm[3] + '|' + mm[0] + '|' + (mm[2] || 0);
         if (seenFloor[dk] && seenFloor[dk] !== x.file) return;
-        seenFloor[dk] = x.file; floors++;
+        seenFloor[dk] = x.file; if (!mm[9]) floors++; // 开场白不计楼
       });
       if (!latest || (x.lastTs || 0) > (latest.lastTs || 0)) latest = x;
       var f = x.firstTs || x.createTs || 0;
@@ -5551,6 +5587,7 @@
       '<div style="flex:1;min-width:0"><div class="tdaily-card-lab">酒馆段位 · 累计陪伴 ' + fmtDur(st.allMinutes) + (st.pendingLines ? '（实算 ' + fmtDur(st.realMinutes) + ' + 待补估算 ' + fmtDur(st.estMinutes) + '）' : '（全部实算）') + '</div>' +
       '<div class="tdaily-topname">' + esc(st.rankTier.name) + '</div>' +
       '<div class="tdaily-rank-track"><div class="tdaily-rank-fill first" style="width:' + Math.max(3, Math.round(st.rankTier.progress * 100)) + '%"></div></div>' +
+      (st.durationAnomaly ? '<p class="tdaily-sub" style="color:var(--tdaily-accent);font-weight:650">这次扫出的累计（' + fmtDur(st.durationAnomaly.rawMinutes) + '）比上次完整记录（' + fmtDur(st.durationAnomaly.snapMinutes) + '）少了一截，先按上次完整记录显示，没有覆盖。等自动重扫补完会自己核对；一直不对就去设置点「重新计算」。</p>' : '') +
       '<p class="tdaily-sub tdaily-tier-next">' + (st.rankTier.next
         ? '距「' + esc(st.rankTier.next) + '」还差 ' + fmtDur(st.rankTier.remainMin)
         : '已经是最高段位了') + (st.pendingLines ? '。还有 ' + st.pendingLines + ' 条线待补全，空闲时后台慢慢补，补完数字更准' : '') + '。</p></div></div>' +
@@ -5637,7 +5674,7 @@
         if (x.estimated) return;
         var perDay = {};
         (x.msgs || []).forEach(function (m) {
-          if (!m[0]) return;
+          if (!m[0] || m[9]) return; // 回忆楼数不算开场白
           var dk = dateKey(m[0]);
           perDay[dk] = (perDay[dk] || 0) + 1;
         });
