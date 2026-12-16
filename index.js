@@ -1,5 +1,5 @@
 window.__tdEmbeddedMain = function () {
-/* 酒馆日报 v0.4.9
+/* 酒馆日报 v0.5.0
  * 像年度总结一样看自己在酒馆的日子：几点在聊、和哪张卡聊、聊了多久、
  * 推进了几条剧情线、关键词、题材占比、称号。
  * 日/周/月/年四档，八套美化主题。
@@ -9,14 +9,14 @@ window.__tdEmbeddedMain = function () {
  */
 (function () {
   'use strict';
-  var VERSION = '0.4.9';
+  var VERSION = '0.5.0';
   var DEFAULT_PK_SERVER = 'https://tavern-pk.mary123456abcat.workers.dev'; // 官方榜（公开地址）
   var SUMMARY_SCHEMA = 4; // 摘要结构版本：升级不触发全量补扫，缺字段用默认值
   var SCAN_FETCH_LIMIT = 300; // 首次/补扫单次最多拉全文条数，防 1643 条线卡死
   var SCAN_RECENT_DAYS = 90; // 常规扫描只拉近 90 天有活动的线全文
   var BACKFILL_BATCH = 150; // 待补线后台每批上限，空闲分批补完不卡
   var BACKFILL_FAIL_MAX = 2; // 同一条线连续读失败这么多次就先跳过，不堵后面的线
-  var CHANGELOG = 'v0.4.9：紧急救援：加载头不再异步等IndexedDB才启动，同步跑本体、入口立刻注入；热更新缓存不比本体新就完全不读，重装新本体自动压过旧坏缓存。';
+  var CHANGELOG = 'v0.5.0：根治更新后点不开：启动永不读热更新缓存、本体直跑，旧缓存启动时自动清掉；「单独更新」改「检查更新」，只查有没有新版并提示去扩展管理更新，不再把新代码存进浏览器。';
   var REPO = '1066952783-coder/SillyTavern-Tavern-Daily';
   var SETTINGS_KEY = 'tavern_daily_settings_v1';
   var CACHE_KEY = 'tavern_daily_cache_v2';
@@ -2674,8 +2674,8 @@ window.__tdEmbeddedMain = function () {
   function themeCss() {
     if (themeCssCache) return themeCssCache;
     themeCssCache = [
-      '#td-overlay{position:fixed!important;inset:0!important;z-index:2147483000;display:flex;align-items:flex-start;justify-content:center;padding:12px;background:rgba(60,48,40,.42);box-sizing:border-box;touch-action:pan-y;overscroll-behavior:contain}',
-      '#td-modal{width:100%;max-width:520px;max-height:calc(100vh - 24px);overflow-y:auto;-webkit-overflow-scrolling:touch;overscroll-behavior:contain;touch-action:pan-y;border-radius:24px;background:var(--td-bg);color:var(--td-ink);box-shadow:0 8px 24px rgba(60,45,35,.16);font-family:"Noto Sans SC","PingFang SC","Microsoft YaHei",sans-serif;line-height:1.6;font-size:15px;box-sizing:border-box;font-variant-numeric:tabular-nums}',
+      '#td-overlay{position:fixed!important;inset:0!important;width:100%!important;height:100%!important;height:100dvh!important;z-index:2147483640;display:flex;align-items:stretch;justify-content:center;padding:12px;background:rgba(60,48,40,.42);box-sizing:border-box;touch-action:pan-y;overscroll-behavior:contain}',
+      '#td-modal{width:100%;max-width:520px;height:100%!important;min-height:70vh;max-height:calc(100vh - 24px);max-height:calc(100dvh - 24px);overflow-y:auto;-webkit-overflow-scrolling:touch;overscroll-behavior:contain;touch-action:pan-y;border-radius:24px;background:var(--td-bg);color:var(--td-ink);box-shadow:0 8px 24px rgba(60,45,35,.16);font-family:"Noto Sans SC","PingFang SC","Microsoft YaHei",sans-serif;line-height:1.6;font-size:15px;box-sizing:border-box;font-variant-numeric:tabular-nums}',
       '#td-modal *{box-sizing:border-box}',
       '.td-head{display:flex;align-items:center;gap:8px;padding:18px 68px 4px 20px}',
       '.td-title{font-family:var(--td-font-title);font-size:22px;font-weight:700;letter-spacing:.02em}',
@@ -5608,10 +5608,10 @@ window.__tdEmbeddedMain = function () {
       group('data', '数据与更新', '当前 v' + VERSION + (ui.updateAvailable ? ' · 有新版 v' + ui.updateAvailable : ''),
         row('清除本地缓存', '下次打开重新全量扫描',
           '<button class="td-btn" data-td-action="clear-cache">清除</button>') +
-        row('单独更新酒馆日报', '当前 v' + VERSION + (ui.updateAvailable ? '，有新版 v' + ui.updateAvailable : ''),
-          '<button class="td-btn td-btn-primary" data-td-action="update">单独更新</button>') +
-        row('热更新缓存', esc(mainCacheInfo || '检查中…'), '') +
-        row('一键清热更新缓存回本体', '更新后打不开/版本不对时用：清掉单独更新存的代码，刷新酒馆后跑插件本体版本。聊天统计和设置不动',
+        row('检查更新', '当前 v' + VERSION + (ui.updateAvailable ? '，有新版 v' + ui.updateAvailable + '：去扩展管理里点酒馆日报的更新，完事刷新酒馆' : '。查到新版会提示你去扩展管理更新'),
+          '<button class="td-btn td-btn-primary" data-td-action="update">检查更新</button>') +
+        row('运行方式', esc(mainCacheInfo || '本体直跑，启动不读旧缓存'), '') +
+        row('一键清旧热更新缓存', '以前单独更新存的代码残留时用：清掉它，刷新酒馆。聊天统计和设置不动',
           '<button class="td-btn" data-td-action="clear-main-cache">清缓存回本体</button>') +
         row('扫描诊断', esc(effectiveScanDiag().summary || '还没扫过，打开面板会自动扫'), '')) +
       group('diag', '诊断日志', '扫描/点击记录，出问题截图这块',
@@ -6003,6 +6003,41 @@ window.__tdEmbeddedMain = function () {
       if (raw && JSON.parse(raw).version === VERSION) hostWin.localStorage.removeItem(BOOT_FAIL_KEY);
     } catch (e) {}
   }
+  // 面板被别的插件（状态栏等）盖住时自检提升：挪到 body 最末尾+最高层
+  function raisePanel() {
+    try {
+      var ov = doc.getElementById('td-overlay');
+      if (!ov) return false;
+      ov.style.setProperty('z-index', '2147483640', 'important');
+      ov.style.setProperty('height', '100%', 'important');
+      var md = doc.getElementById('td-modal');
+      if (md) {
+        md.style.setProperty('height', '100%', 'important');
+        try {
+          var mr = md.getBoundingClientRect();
+          var vh = hostWin.innerHeight || 0;
+          if (vh && mr.height < vh * 0.5) {
+            md.style.setProperty('height', (vh - 24) + 'px', 'important');
+            log('面板高度塌陷（' + Math.round(mr.height) + 'px），已强制撑满视口');
+          }
+        } catch (e) {}
+      }
+      if (ov.parentNode !== doc.body || doc.body.lastElementChild !== ov) doc.body.appendChild(ov);
+      var em = doc.getElementById('td-emergency-close');
+      if (em && doc.body.lastElementChild !== em) doc.body.appendChild(em);
+      // 自检：面板中心点最上层是不是自己，不是就再提升一次并记日志
+      try {
+        var r = ov.getBoundingClientRect();
+        var top = doc.elementFromPoint(r.left + r.width / 2, r.top + Math.min(r.height / 2, 200));
+        if (top && top !== ov && !ov.contains(top) && top.id !== 'td-emergency-close') {
+          doc.body.appendChild(ov);
+          if (em) doc.body.appendChild(em);
+          log('面板被别的插件盖住（' + (top.id || top.className || top.tagName) + '），已提升到最上层');
+        }
+      } catch (e) {}
+      return true;
+    } catch (e) { return false; }
+  }
   function openPanel() {
     // 旧副本入口被点：转交当前活着的新版，绝不让已销毁的闭包装死
     if (destroyed) {
@@ -6028,11 +6063,11 @@ window.__tdEmbeddedMain = function () {
     }
     var openMs = perfNow() - openT0;
     if (openMs > perfState.maxOpenMs) perfState.maxOpenMs = openMs;
-    if (doc.getElementById('td-overlay')) noteBootOk();
+    if (doc.getElementById('td-overlay')) { noteBootOk(); raisePanel(); setTimeout(raisePanel, 350); }
     // 启动看门狗：点了入口3秒面板没出，自动清残留重开一次并提示
     setTimeout(function () {
       if (destroyed || !ui.open) return;
-      if (doc.getElementById('td-overlay')) { noteBootOk(); return; }
+      if (doc.getElementById('td-overlay')) { noteBootOk(); raisePanel(); return; }
       log('看门狗：入口点了3秒面板没出，自动清残留重开');
       toast('日报刚才没打开，正在自动重开一次', 'warning');
       try { forceClosePanel(); cleanupResidualLayers(); openPanelInner(); }
@@ -6054,14 +6089,14 @@ window.__tdEmbeddedMain = function () {
     var overlay = doc.createElement('div');
     overlay.id = 'td-overlay';
     // 面板层级内联写清（详情是面板内页面，不再有详情浮层）
-    overlay.style.cssText = 'position:fixed!important;inset:0!important;top:0!important;left:0!important;right:0!important;bottom:0!important;' +
-      'z-index:2147483000!important;display:flex!important;align-items:flex-start!important;justify-content:center!important;' +
+    overlay.style.cssText = 'position:fixed!important;inset:0!important;top:0!important;left:0!important;right:0!important;bottom:0!important;width:100%!important;height:100%!important;' +
+      'z-index:2147483640!important;display:flex!important;align-items:stretch!important;justify-content:center!important;padding:12px!important;box-sizing:border-box!important;' +
       'margin:0!important;transform:none!important;box-sizing:border-box!important';
     overlay.innerHTML =
-      '<div id="td-modal" data-td-theme="' + esc(settings.theme) + '" style="overflow-y:auto;-webkit-overflow-scrolling:touch;touch-action:pan-y;overscroll-behavior:contain">' +
+      '<div id="td-modal" data-td-theme="' + esc(settings.theme) + '" style="width:100%;max-width:520px;height:100%!important;min-height:70vh;overflow-y:auto;-webkit-overflow-scrolling:touch;touch-action:pan-y;overscroll-behavior:contain;border-radius:24px;box-sizing:border-box">' +
       '<div class="td-head"><span class="td-title">酒馆日报</span><span class="td-ver">v' + VERSION + '</span>' +
       '<span class="td-head-btn">' +
-      '<button class="td-btn" data-td-action="update">单独更新<span class="td-dot" id="td-update-dot" style="display:none"></span></button></span></div>' +
+      '<button class="td-btn" data-td-action="update">检查更新<span class="td-dot" id="td-update-dot" style="display:none"></span></button></span></div>' +
       '<div id="td-toast"></div>' +
       '<div class="td-nav"><span class="td-nav-ind" id="td-nav-ind"></span>' +
       [['overview', '总览'], ['review', '回顾'], ['rank', '角色'], ['board', '榜单'], ['settings', '设置']].map(function (p) {
@@ -6201,8 +6236,8 @@ window.__tdEmbeddedMain = function () {
         maybeScan({ force: true, silent: false, showCard: true });
       } else if (action === 'clear-main-cache') {
         clearMainCacheSlots().then(function () {
-          mainCacheInfo = '热更新缓存已清，刷新酒馆后跑本体版本';
-          toast('热更新缓存已清，刷新一下酒馆就回本体版本');
+          mainCacheInfo = '旧热更新缓存已清，本体直跑 v' + VERSION;
+          toast('旧缓存已清，刷新一下酒馆');
           renderBody();
         });
       } else if (action === 'clear-cache') {
@@ -6442,7 +6477,7 @@ window.__tdEmbeddedMain = function () {
     hostWin.__tavernDailyTapHandlers = { downH: downH, upH: upH, clickH: clickH };
   }
 
-  // ---------- 单独更新 ----------
+  // ---------- 检查更新（只查不装：新代码永不存进浏览器，更新走扩展管理） ----------
   function updateRoutes() {
     var bust = '?t=' + Date.now();
     return [
@@ -6623,52 +6658,11 @@ window.__tdEmbeddedMain = function () {
       });
     }
   }
-  // 启动自愈：本体比缓存旧（旧加载头没读 IDB）时，自己把新缓存 eval 起来接管；
-  // 缓存与本体同版时把 localStorage 全文迁一份进 IDB。低版缓存丢弃。
+  // 启动自清（v0.5.0 根治）：启动永不读热更新缓存，本体直跑；
+  // 旧版单独更新存下的缓存启动时顺手清掉，坏缓存再也毒不了入口。
   function selfHealMainCache() {
-    return loadMainCache().then(function (c) {
-      if (!c) { mainCacheInfo = '还没存过热更新，当前本体 v' + VERSION; return null; }
-      if (verCmp(c.version, VERSION) < 0) {
-        mainCacheInfo = '缓存 v' + c.version + ' 比本体旧，已丢弃';
-        try { hostWin.localStorage.removeItem(MAIN_CACHE_KEY); } catch (e) {}
-        return idbDel('main_cache').catch(function () {}).then(function () { return null; });
-      }
-      if (verCmp(c.version, VERSION) === 0) {
-        mainCacheInfo = '已存 v' + c.version + '，与当前运行一致，刷新不会回退';
-        return idbPut('main_cache', c).catch(function () {}).then(function () { return c; });
-      }
-      try { var bf = JSON.parse(hostWin.localStorage.getItem(BOOT_FAIL_KEY) || 'null');
-        if (bf && bf.version === c.version && (bf.count || 0) >= 2) throw new Error('v' + c.version + ' 连续打开失败，跳过清掉'); } catch (e) { if (e && /连续打开失败/.test(e.message)) throw e; }
-      if (hostWin.__tavernDailyCacheEval === c.version) return c;
-      mainCacheInfo = '发现缓存新版 v' + c.version + '，正在切换';
-      log('热更新自愈：本体 v' + VERSION + ' -> 缓存 v' + c.version);
-      var vchk = validateRemoteCode(c.code, c.version);
-      if (!vchk.ok) throw new Error('缓存代码自检没过：' + vchk.err);
-      hostWin.__tavernDailyCacheEval = c.version;
-      hostWin.eval(c.code);
-      var live2 = hostWin.__tavernDaily;
-      if (!live2 || live2.version !== c.version) throw new Error('缓存切换后版本对不上');
-      return c;
-    }).catch(function (e) {
-      // 坏缓存绝不留着反复毒入口：清当前槽，试上一槽，还不行就跑本体
-      log('热更新缓存坏了，已清掉回退：' + e.message);
-      delete hostWin.__tavernDailyCacheEval;
-      try { hostWin.localStorage.removeItem(MAIN_CACHE_KEY); } catch (e2) {}
-      return idbDel('main_cache').catch(function () {}).then(function () {
-        return loadMainCachePrev();
-      }).then(function (prev) {
-        if (prev && verCmp(prev.version, VERSION) > 0 && new RegExp("VERSION\\s*=\\s*'" + prev.version.replace(/\./g, '\\.') + "'").test(prev.code)) {
-          try {
-            hostWin.__tavernDailyCacheEval = prev.version;
-            hostWin.eval(prev.code);
-            toast('新版缓存坏了，已自动回退到 v' + prev.version, 'warning');
-            return prev;
-          } catch (e3) { delete hostWin.__tavernDailyCacheEval; }
-        }
-        if (!destroyed) toast('热更新缓存坏了已清掉，现在跑本体 v' + VERSION, 'warning');
-        return null;
-      }).catch(function () { return null; });
-    });
+    mainCacheInfo = '本体直跑 v' + VERSION + '，启动不读旧缓存';
+    return clearMainCacheSlots().then(function () { return null; }).catch(function () { return null; });
   }
   function checkUpdate(manual) {
     if (ui.updateChecked && !manual) return Promise.resolve();
@@ -6677,7 +6671,7 @@ window.__tdEmbeddedMain = function () {
       if (verCmp(remote.version, VERSION) > 0) {
         ui.updateAvailable = remote.version;
         syncNav();
-        log('发现新版 v' + remote.version + '，点「单独更新」升级');
+        log('发现新版 v' + remote.version + '，去扩展管理里点酒馆日报的更新');
       } else {
         log('已是最新版 v' + VERSION);
       }
@@ -6686,47 +6680,27 @@ window.__tdEmbeddedMain = function () {
     });
   }
   function doUpdate(btn) {
-    if (btn) btn.innerHTML = '<span class="td-spinner"></span>更新中';
+    if (btn) btn.innerHTML = '<span class="td-spinner"></span>检查中';
     fetchRemoteMain().then(function (remote) {
       if (verCmp(remote.version, VERSION) <= 0) {
-        toast('已是最新版 v' + VERSION + '，不会回退到旧版');
+        ui.updateAvailable = '';
+        toast('已是最新版 v' + VERSION);
         if (btn) btn.innerHTML = '<svg class="td-check-svg" width="15" height="15" viewBox="0 0 16 16"><path d="M2.5 8.5 L6 12 L13.5 4" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>已是最新';
         return;
       }
-      // 防复发：先语法自检+隔离冒烟 open，过了才存、才切换；坏版本当场拦截，旧版照常能开
-      var vchk = validateRemoteCode(remote.code, remote.version);
-      if (!vchk.ok) {
-        toast('新版自检没过，已拦截没更新：' + vchk.err + '。旧版照常能用', 'error');
-        log('单独更新拦截坏版本 v' + remote.version + '：' + vchk.err);
-        if (btn) btn.textContent = '单独更新';
-        return;
-      }
-      if (btn) btn.textContent = '自检中…';
-      return smokeTestRemote(remote.code, remote.version).then(function (smoke) {
-        if (!smoke.ok) {
-          toast('新版冒烟测试没过，已拦截没更新：' + smoke.err + '。旧版照常能用', 'error');
-          log('单独更新冒烟拦截 v' + remote.version + '：' + smoke.err);
-          if (btn) btn.textContent = '单独更新';
-          return null;
-        }
-        log('新版 v' + remote.version + ' 自检+冒烟通过，开始存缓存切换');
-        return persistMainCache(remote.version, remote.code);
-      }).then(function (res) {
-        if (!res) return; // 已被自检/冒烟拦截
-        // 先存稳（IDB 主存+回读验证）再切换：存不下就明说，不假装更新成功
-        if (!res.ok) toast('新版拉到了但存不下，刷新会回退旧版。先清一点浏览器存储再更新', 'warning');
-        if (btn) btn.innerHTML = '<svg class="td-check-svg" width="15" height="15" viewBox="0 0 16 16"><path d="M2.5 8.5 L6 12 L13.5 4" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>' + (res.ok ? '更新成功' : '已切换未存稳');
-        toast('已更新到 v' + remote.version + (res.ok ? '，已存好刷新不回退' : '，正在切换'));
-        log('单独更新 v' + VERSION + ' → v' + remote.version + '，持久化' + (res.ok ? '成功' : '失败'));
-        setTimeout(function () { switchToRemoteCode(remote.code, remote.version); }, 300);
-      });
+      ui.updateAvailable = remote.version;
+      syncNav();
+      log('发现新版 v' + remote.version + '，去扩展管理更新（当前 v' + VERSION + '）');
+      toast('有新版 v' + remote.version + '：去扩展管理里点酒馆日报的更新，完事刷新酒馆。脚本版重新导入新脚本', 'warning');
+      if (btn) btn.textContent = '有新版 v' + remote.version;
+      if (ui.open) renderBody();
     }).catch(function () {
       if (btn) {
-        btn.textContent = '单独更新';
+        btn.textContent = '检查更新';
         btn.classList.remove('td-shake'); void btn.offsetWidth; btn.classList.add('td-shake');
       }
-      toast('更新源还没准备好或网络不行，稍后再试', 'warning');
-      log('单独更新失败：所有更新源都没拉到');
+      toast('没查到更新（网络不行或更新源忙），稍后再试，不影响使用', 'warning');
+      log('检查更新失败：所有更新源都没拉到');
     });
   }
 
@@ -6744,12 +6718,18 @@ window.__tdEmbeddedMain = function () {
         item.id = 'td-menu-entry';
         item.setAttribute('data-td-ver', VERSION);
         item.setAttribute('data-no-capture', '1');
-        item.className = 'list-group-item flex-container flexGap5 interactable';
+        item.setAttribute('data-td-owner', 'tavern-daily');
+        item.className = 'list-group-item flex-container flexGap5 interactable tavern-daily-menu-entry';
         item.innerHTML = '<i class="fa-solid fa-newspaper"></i><span>酒馆日报</span>';
-        item.addEventListener('click', function () {
+        // 点击绝不冒泡：防串到别的插件（状态栏等）的全局点击监听把它的面板打开
+        ['pointerdown', 'touchstart', 'mousedown'].forEach(function (t) {
+          item.addEventListener(t, function (ev) { ev.stopPropagation(); }, true);
+        });
+        item.addEventListener('click', function (ev) {
+          ev.preventDefault(); ev.stopPropagation(); ev.stopImmediatePropagation();
           try { menu.style.display = 'none'; } catch (e) {}
           openPanel();
-        });
+        }, true);
         menu.appendChild(item);
       }
     }
@@ -6767,7 +6747,7 @@ window.__tdEmbeddedMain = function () {
           '<input class="menu_button" type="button" value="打开酒馆日报" id="td-settings-open"></div></div>';
         settingsBox.appendChild(box);
         var openBtn = doc.getElementById('td-settings-open');
-        if (openBtn) openBtn.addEventListener('click', function () { openPanel(); });
+        if (openBtn) openBtn.addEventListener('click', function (ev) { ev.preventDefault(); ev.stopPropagation(); ev.stopImmediatePropagation(); openPanel(); }, true);
       }
     }
   }
@@ -7000,7 +6980,7 @@ window.__tdEmbeddedMain = function () {
       getSettings: function () { return settings; },
       setRenderError: function (v) { ui.debugThrowRender = !!v; },
       getScanState: function () { return scanState; },
-      checkUpdate: checkUpdate, doUpdate: doUpdate, persistMainCache: persistMainCache, loadMainCache: loadMainCache, loadMainCachePrev: loadMainCachePrev, clearMainCacheSlots: clearMainCacheSlots, validateRemoteCode: validateRemoteCode, smokeTestRemote: smokeTestRemote, switchToRemoteCode: switchToRemoteCode, ensureEntry: ensureEntry, openPanel: openPanel, selfHealMainCache: selfHealMainCache, getMainCacheInfo: function () { return mainCacheInfo; }, cleanText: cleanText, stripStatusBlocks: stripStatusBlocks, renderSettings: renderSettings, getUi: function () { return ui; }, motionAllowed: motionAllowed, themeCss: themeCss,
+      checkUpdate: checkUpdate, doUpdate: doUpdate, persistMainCache: persistMainCache, loadMainCache: loadMainCache, loadMainCachePrev: loadMainCachePrev, clearMainCacheSlots: clearMainCacheSlots, validateRemoteCode: validateRemoteCode, smokeTestRemote: smokeTestRemote, switchToRemoteCode: switchToRemoteCode, ensureEntry: ensureEntry, openPanel: openPanel, raisePanel: raisePanel, selfHealMainCache: selfHealMainCache, getMainCacheInfo: function () { return mainCacheInfo; }, cleanText: cleanText, stripStatusBlocks: stripStatusBlocks, renderSettings: renderSettings, getUi: function () { return ui; }, motionAllowed: motionAllowed, themeCss: themeCss,
       parseListResponse: parseListResponse, parseChatResponse: parseChatResponse, itemFileName: itemFileName,
       itemFingerprint: itemFingerprint, scanRecent: scanRecent, includeCurrentChat: includeCurrentChat,
       getLog: function () { return logLines.slice(); },
@@ -7027,33 +7007,43 @@ window.__tdEmbeddedMain = function () {
 })();
 
 };
-/* 酒馆日报加载头 v0.4.9：同步启动，绝不异步等 IndexedDB。
- * v0.4.8 教训：加载头先读 IDB 双槽才启动本体，IDB 在真机 WebView 被占/慢时
- * 入口迟迟不注入，表现为更新后点不开、重装也不行（坏缓存不在插件文件里）。
- * 新规则：只同步看 localStorage 镜像——缓存版本严格比本体新才试跑缓存；
- * 缓存 <= 本体直接跑本体，不读代码不清缓存，重装新本体自动压过旧坏缓存。
- * IDB 里独有的新缓存由本体启动后的 selfHealMainCache 异步接管，不挡入口。 */
+/* 酒馆日报加载头 v0.5.0：本体直跑，启动永不读热更新缓存。
+ * v0.4.7-v0.4.9 教训：热更新缓存（IndexedDB/localStorage）坏了会毒入口，
+ * 卸载重装也不删浏览器缓存，用户被锁在外面。v0.5.0 根治：加载头只做两件事——
+ * 顺手清掉旧热更新缓存、同步跑本体。更新只走扩展管理，代码永不存进浏览器。 */
 (function () {
-  var EMBEDDED = '0.4.9';
-  function verCmp(a, b) {
-    var x = String(a).split('.').map(Number), y = String(b).split('.').map(Number);
-    for (var i = 0; i < 3; i++) { if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) - (y[i] || 0); }
-    return 0;
-  }
+  var EMBEDDED = '0.5.0';
   var hostWin = window;
   try { if (window.parent && window.parent !== window && window.parent.document) hostWin = window.parent; } catch (e) {}
-  function lsGet(k) { try { return hostWin.localStorage.getItem(k); } catch (e) { return null; } }
-  function lsDel(k) { try { hostWin.localStorage.removeItem(k); } catch (e) {} }
-  function note(msg) {
-    try { console.log('[酒馆日报]', msg); } catch (e) {}
-    try { if (hostWin.toastr && hostWin.toastr.warning) hostWin.toastr.warning(msg, '酒馆日报'); } catch (e) {}
-  }
+  // 清旧热更新缓存（只清代码缓存，不动统计/设置/快照）
+  ['tavern_daily_main_cache', 'tavern_daily_main_cache_prev',
+   'tavern_daily_main_cache_ptr', 'tavern_daily_boot_fail'].forEach(function (k) {
+    try { hostWin.localStorage.removeItem(k); } catch (e) {}
+  });
+  try { delete hostWin.__tavernDailyCacheEval; } catch (e) {}
+  try {
+    if (hostWin.indexedDB) {
+      var req = hostWin.indexedDB.open('tavern-daily', 1);
+      req.onsuccess = function () {
+        try {
+          var db = req.result;
+          if (!db.objectStoreNames || db.objectStoreNames.contains('kv')) {
+            var tx = db.transaction('kv', 'readwrite');
+            tx.objectStore('kv').delete('main_cache');
+            tx.objectStore('kv').delete('main_cache_prev');
+            tx.oncomplete = function () { try { db.close(); } catch (e) {} };
+          } else { try { db.close(); } catch (e) {} }
+        } catch (e) {}
+      };
+    }
+  } catch (e) {}
   function rescueBar(msg) {
     try {
       var d = hostWin.document;
       if (!d || !d.body || d.getElementById('td-boot-error')) return;
       var bar = d.createElement('div');
       bar.id = 'td-boot-error';
+      bar.setAttribute('data-no-capture', '1');
       bar.style.cssText = 'position:fixed;left:12px;right:12px;bottom:12px;z-index:2147483647;background:#fff8f0;color:#5b3a1e;border:1px solid #e8c9a0;border-radius:14px;padding:14px 16px;font-size:15px;line-height:1.6';
       bar.innerHTML = '<b>酒馆日报没打开</b><br>' + msg + '<br><button id="td-boot-reload" style="margin-top:8px;padding:8px 18px;border-radius:999px;border:1px solid #d9a05b;background:#fff;color:#5b3a1e;font-size:15px">刷新酒馆</button> <button id="td-boot-close" style="margin-top:8px;padding:8px 18px;border-radius:999px;border:1px solid #ccc;background:#fff;font-size:15px">先关掉</button>';
       d.body.appendChild(bar);
@@ -7061,61 +7051,15 @@ window.__tdEmbeddedMain = function () {
       d.getElementById('td-boot-close').addEventListener('click', function () { bar.remove(); });
     } catch (e) {}
   }
-  function bootEmbedded() {
-    try {
-      var fn = hostWin.__tdEmbeddedMain || window.__tdEmbeddedMain;
-      if (!fn) throw new Error('本体代码没加载上');
-      fn();
-      var live = hostWin.__tavernDaily;
-      if (!live || typeof live.open !== 'function') throw new Error('本体没注册打开入口');
-      return true;
-    } catch (e) {
-      rescueBar('本体 v' + EMBEDDED + ' 起不来（' + (e && e.message) + '）。先刷新酒馆；还不行导入救援脚本清热更新缓存，聊天数据不会丢。');
-      return false;
-    }
+  try {
+    var fn = hostWin.__tdEmbeddedMain || window.__tdEmbeddedMain;
+    if (!fn) throw new Error('本体代码没加载上');
+    fn();
+    var live = hostWin.__tavernDaily;
+    if (!live || typeof live.open !== 'function') throw new Error('本体没注册打开入口');
+  } catch (e) {
+    rescueBar('本体 v' + EMBEDDED + ' 起不来（' + (e && e.message) + '）。先刷新酒馆；还不行去扩展管理把酒馆日报禁用再启用，聊天数据不会丢。');
   }
-  function slot(key) {
-    try {
-      var raw = lsGet(key);
-      if (!raw) return null;
-      var c = JSON.parse(raw);
-      if (c && c.code && c.version) { c._key = key; return c; }
-    } catch (e) {}
-    return null;
-  }
-  function bootFailCount(version) {
-    try {
-      var f = JSON.parse(lsGet('tavern_daily_boot_fail') || 'null');
-      return (f && f.version === version) ? (f.count || 0) : 0;
-    } catch (e) { return 0; }
-  }
-  var cand = [slot('tavern_daily_main_cache'), slot('tavern_daily_main_cache_prev')]
-    .filter(function (c) { return c && verCmp(c.version, EMBEDDED) > 0; })
-    .sort(function (a, b) { return verCmp(b.version, a.version); });
-  var seen = {};
-  for (var i = 0; i < cand.length; i++) {
-    var c = cand[i];
-    if (seen[c.version]) continue;
-    seen[c.version] = 1;
-    var m = String(c.code).match(/VERSION\s*=\s*'([\d.]+)'/);
-    if (!m || m[1] !== c.version || bootFailCount(c.version) >= 2) {
-      lsDel(c._key);
-      note('热更新缓存 v' + c.version + ' 不可用，已清掉跑本体');
-      continue;
-    }
-    try {
-      hostWin.__tavernDailyCacheEval = c.version;
-      hostWin.eval(c.code);
-      var live = hostWin.__tavernDaily;
-      if (!live || live.version !== c.version || typeof live.open !== 'function') throw new Error('运行版本对不上');
-      return;
-    } catch (e) {
-      delete hostWin.__tavernDailyCacheEval;
-      lsDel(c._key);
-      note('热更新 v' + c.version + ' 坏了，已清掉回退');
-    }
-  }
-  bootEmbedded();
 })();
 
 try { if (window.parent && window.parent !== window) window.parent.__tdEmbeddedMain = window.__tdEmbeddedMain; } catch (e) {}
