@@ -1,5 +1,5 @@
 window.__tdailyEmbeddedMain = function () {
-/* 酒馆日报 v0.5.7
+/* 酒馆日报 v0.5.8
  * 像年度总结一样看自己在酒馆的日子：几点在聊、和哪张卡聊、聊了多久、
  * 推进了几条剧情线、关键词、题材占比、称号。
  * 日/周/月/年四档，八套美化主题。
@@ -9,14 +9,14 @@ window.__tdailyEmbeddedMain = function () {
  */
 (function () {
   'use strict';
-  var VERSION = '0.5.7';
+  var VERSION = '0.5.8';
   var DEFAULT_PK_SERVER = 'https://tavern-pk.mary123456abcat.workers.dev'; // 官方榜（公开地址）
   var SUMMARY_SCHEMA = 4; // 摘要结构版本：升级不触发全量补扫，缺字段用默认值
   var SCAN_FETCH_LIMIT = 300; // 首次/补扫单次最多拉全文条数，防 1643 条线卡死
   var SCAN_RECENT_DAYS = 90; // 常规扫描只拉近 90 天有活动的线全文
   var BACKFILL_BATCH = 150; // 待补线后台每批上限，空闲分批补完不卡
   var BACKFILL_FAIL_MAX = 2; // 同一条线连续读失败这么多次就先跳过，不堵后面的线
-  var CHANGELOG = 'v0.5.7：单独更新免刷新——点更新有进度条（下载/自检/冒烟/保存/切换），新版在当前页面直接切换重开面板，不用退出酒馆刷新；切换失败自动回滚旧版面板不丢。';
+  var CHANGELOG = 'v0.5.8：点单独更新先查版本，已是最新直接提示不下载；更新进度条带取消按钮，下载超时自动失败恢复，不再卡在10%关不掉。';
   var REPO = '1066952783-coder/SillyTavern-Tavern-Daily';
   var SETTINGS_KEY = 'tavern_daily_settings_v1';
   var CACHE_KEY = 'tavern_daily_cache_v2';
@@ -1258,7 +1258,7 @@ window.__tdailyEmbeddedMain = function () {
         // 后台补扫再慢一点，别和用户操作抢主线程；X/切 tab 不受扫描阻塞
         // 面板开着时每条之间歇一下，把主线程让给滚动和点按
         perfState.yields++;
-        return new Promise(function (r) { setTimeout(r, ui.open ? 50 : 0); }).then(worker);
+        return new Promise(function (r) { setTimeout(r, ui.open ? 8 : 0); }).then(worker); // 分片让帧但不拖慢读取
       };
       scanState.requests++;
       var fetchBody = job.group
@@ -1290,7 +1290,7 @@ window.__tdailyEmbeddedMain = function () {
         log('读「' + job.name + '」的一条线失败：' + e.message);
       }).then(done);
     }
-    var conc = ui.open ? 1 : (opts.backfill ? 3 : 2); // 面板开着时只用1条线慢慢扫，操作优先不卡
+    var conc = ui.open ? 2 : (opts.backfill ? 4 : 3); // 并发读线提速，分片汇总不阻塞点击/关闭
     var workers = []; for (var wi = 0; wi < conc; wi++) workers.push(worker());
     return Promise.all(workers);
   }
@@ -2896,8 +2896,8 @@ window.__tdailyEmbeddedMain = function () {
       '.tdaily-titlecard-name{font-family:var(--tdaily-font-title);font-size:24px;font-weight:700;margin:3px 0 6px}',
       '.tdaily-titlecard-sub{font-size:13px;color:rgba(255,255,255,.9)}',
       '.tdaily-progress{margin-top:14px;background:var(--tdaily-surface);border:1px var(--tdaily-border-style) var(--tdaily-line);border-radius:var(--tdaily-radius);padding:14px 16px}',
-      '.tdaily-progress-track{height:8px;border-radius:4px;background:var(--tdaily-track);margin:10px 0;overflow:hidden}',
-      '.tdaily-progress-fill{height:8px;background:var(--tdaily-accent);border-radius:4px}',
+      '.tdaily-progress-track{height:14px;border-radius:7px;background:var(--tdaily-track);margin:10px 0;overflow:hidden}',
+      '.tdaily-progress-fill{height:14px;background:linear-gradient(90deg,var(--tdaily-accent),var(--tdaily-accent2));border-radius:7px}',
       '.tdaily-theme-grid{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:14px}',
       '.tdaily-theme{border:1px solid var(--tdaily-line);background:var(--tdaily-surface);border-radius:18px;padding:12px;cursor:pointer;text-align:left;color:var(--tdaily-ink);font-family:inherit}',
       '.tdaily-theme.on{border:2px solid var(--tdaily-accent);padding:11px}',
@@ -3208,7 +3208,7 @@ window.__tdailyEmbeddedMain = function () {
       '#tdaily-modal[data-tdaily-theme="bluetears"] .tdaily-card-lab:before{content:"✦ ";color:var(--tdaily-accent2)}',
       '#tdaily-modal[data-tdaily-theme="bluetears"] .tdaily-titlecard{background:linear-gradient(115deg,#14507f,#2e7bab 55%,#e58a6d)}',
       '#tdaily-modal[data-tdaily-theme="bluetears"] .tdaily-orb{border-color:#a8cde8}',
-      '.tdaily-top-progress{position:sticky;top:0;z-index:5;height:5px;border-radius:3px;background:var(--tdaily-track);overflow:hidden;margin:0 0 10px}',
+      '.tdaily-top-progress{position:relative;z-index:5;height:14px;border-radius:7px;background:var(--tdaily-track);overflow:hidden;margin:0 0 10px}',
       '.tdaily-top-progress-fill{height:100%;width:100%;transform-origin:left;border-radius:3px;background:linear-gradient(90deg,var(--tdaily-accent),var(--tdaily-accent2));transition:transform .35s ease-out}',
       '.tdaily-podium{display:flex;align-items:flex-end;gap:10px;margin-top:14px}',
       '.tdaily-podium-col{flex:1;min-width:0;overflow:hidden;box-sizing:border-box;text-align:center;background:var(--tdaily-surface);border:1px solid var(--tdaily-line);border-radius:var(--tdaily-radius);padding:12px 6px 14px;box-shadow:var(--tdaily-shadow)}',
@@ -3781,7 +3781,7 @@ window.__tdailyEmbeddedMain = function () {
       btn.setAttribute('data-no-capture', '1');
       btn.textContent = '✕';
       btn.setAttribute('aria-label', '关闭酒馆日报');
-      btn.style.cssText = 'position:fixed!important;top:14px;right:14px;z-index:2147483647;' +
+      btn.style.cssText = 'position:fixed!important;top:14px;right:14px;z-index:2147483647!important;' +
         'width:44px;height:44px;min-width:44px;min-height:44px;border-radius:50%;border:1px solid rgba(0,0,0,.12);' +
         'background:rgba(255,255,255,.96);color:#3f342c;font-size:19px;line-height:1;cursor:pointer;' +
         'box-shadow:0 4px 16px rgba(0,0,0,.25);pointer-events:auto!important;touch-action:manipulation;padding:0';
@@ -3792,6 +3792,7 @@ window.__tdailyEmbeddedMain = function () {
       (doc.documentElement || doc.body).appendChild(btn);
     }
     btn.style.display = 'block';
+    try { (doc.documentElement || doc.body).appendChild(btn); } catch (e) {} // 永远压在进度条等浮层上面
     ensureForceExit();
     return btn;
   }
@@ -3821,7 +3822,7 @@ window.__tdailyEmbeddedMain = function () {
       btn.textContent = '强制退出';
       btn.setAttribute('aria-label', '强制退出酒馆日报');
       btn.style.cssText = 'position:fixed!important;right:14px;bottom:calc(14px + env(safe-area-inset-bottom,0px));' +
-        'z-index:2147483647;min-width:76px;min-height:40px;padding:8px 14px;border-radius:999px;' +
+        'z-index:2147483647!important;min-width:76px;min-height:40px;padding:8px 14px;border-radius:999px;' +
         'border:1px solid rgba(120,45,35,.35);background:rgba(255,248,245,.97);color:#8a3324;' +
         'font-size:14px;font-weight:700;line-height:1;cursor:pointer;pointer-events:auto!important;' +
         'touch-action:manipulation;box-shadow:0 6px 20px rgba(0,0,0,.28)';
@@ -3832,6 +3833,7 @@ window.__tdailyEmbeddedMain = function () {
       (doc.documentElement || doc.body).appendChild(btn);
     }
     btn.style.display = 'block';
+    try { (doc.documentElement || doc.body).appendChild(btn); } catch (e) {}
     return btn;
   }
   function showErrorBar(msg) {
@@ -3895,6 +3897,14 @@ window.__tdailyEmbeddedMain = function () {
       try { scanState.stop = true; } catch (e) {} // 常规扫描停，后台补全继续
     }
     backfillQueued = false;
+    // 关闭红线：更新中关面板立刻取消下载、拆进度条，绝不留浮层挡路
+    try {
+      ui._updateCancelled = true;
+      if (ui._updateAbort) ui._updateAbort.abort();
+      ui._updateAbort = null; ui._updating = false;
+      doc.querySelectorAll('#tdaily-update-progress').forEach(function (el) { el.remove(); });
+      ui._updateProgress = null;
+    } catch (e) {}
     if (countUpRaf) { try { hostWin.cancelAnimationFrame(countUpRaf); } catch (e) {} countUpRaf = 0; }
     hideErrorBar();
     // 同 id 重复节点全清：只删第一个时第二份 overlay 会留在下面成叠影、还会压住详情层
@@ -6163,7 +6173,7 @@ window.__tdailyEmbeddedMain = function () {
       '<svg class="tdaily-ring" width="64" height="64" viewBox="0 0 64 64">' +
       '<circle class="tdaily-ring-bg" cx="32" cy="32" r="26"></circle>' +
       '<circle class="tdaily-ring-fg" id="tdaily-scan-ring" cx="32" cy="32" r="26" stroke-dasharray="' + circ.toFixed(1) + '" stroke-dashoffset="' + off.toFixed(1) + '"></circle></svg>' +
-      '<span id="tdaily-scan-pct" style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-weight:700;font-size:15px">' + (scanPct() >= 0 ? pct + '%' : '…') + '</span></span>' +
+      '<span id="tdaily-scan-pct" style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-weight:800;font-size:20px">' + (scanPct() >= 0 ? pct + '%' : '…') + '</span></span>' +
       '<span style="flex:1;min-width:0"><div id="tdaily-scan-text">' + esc(scanText()) + '</div>' +
       '<div class="tdaily-progress-track tdaily-scan-track' + (scanPct() >= 0 ? '' : ' tdaily-scan-indeterminate') + '"><div class="tdaily-progress-fill" id="tdaily-scan-bar" style="width:' + pct + '%"></div></div>' +
       '<div class="tdaily-sub" id="tdaily-scan-count">' + esc(scanCountText()) + '</div>' +
@@ -6709,7 +6719,7 @@ window.__tdailyEmbeddedMain = function () {
         if (heatDetail) heatDetail.textContent = ui.heatDay + ' 陪伴 ' + fmtDur(heatMins) + (heatMins > 0 ? '' : '，那天没来酒馆');
         else renderBody();
       } else if (action === 'update') {
-        doUpdate(btn);
+        doUpdate(btn, true); // 只有用户明确点更新按钮才下载，自动检查只提示
       }
       if (action !== 'char-detail') recordClick(action, '已执行', describeTapTarget(e.target));
     } catch (err) {
@@ -6856,37 +6866,74 @@ window.__tdailyEmbeddedMain = function () {
   }
 
   // ---------- 单独更新（v0.5.3 恢复：自检+冒烟全过才存缓存切换，刷新生效） ----------
-  function updateRoutes() {
+  function updateRoutes(file) {
     var bust = '?t=' + Date.now();
+    file = file || 'main.js';
     return [
-      'https://raw.githubusercontent.com/' + REPO + '/main/main.js' + bust,
-      'https://cdn.jsdelivr.net/gh/' + REPO + '@main/main.js' + bust,
-      'https://gh-proxy.com/https://raw.githubusercontent.com/' + REPO + '/main/main.js' + bust,
-      'https://api.github.com/repos/' + REPO + '/contents/main.js'
+      'https://raw.githubusercontent.com/' + REPO + '/main/' + file + bust,
+      'https://cdn.jsdelivr.net/gh/' + REPO + '@main/' + file + bust,
+      'https://gh-proxy.com/https://raw.githubusercontent.com/' + REPO + '/main/' + file + bust,
+      'https://api.github.com/repos/' + REPO + '/contents/' + file
     ];
   }
-  function fetchWithTimeout(url, ms) {
+  function fetchWithTimeout(url, ms, outerSignal) {
     var ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
-    var timer = ctrl ? setTimeout(function () { ctrl.abort(); }, ms) : null;
+    var timedOut = false;
+    var timer = ctrl ? setTimeout(function () { timedOut = true; ctrl.abort(); }, ms) : null;
+    function onOuterAbort() { if (ctrl) ctrl.abort(); }
+    if (outerSignal && ctrl) {
+      if (outerSignal.aborted) ctrl.abort();
+      else if (outerSignal.addEventListener) outerSignal.addEventListener('abort', onOuterAbort);
+    }
     var opts = { cache: 'no-store' };
     if (ctrl) opts.signal = ctrl.signal;
     if (url.indexOf('api.github.com') >= 0) opts.headers = { Accept: 'application/vnd.github.raw' };
-    return hostWin.fetch(url, opts).then(function (r) {
+    function cleanup() {
       if (timer) clearTimeout(timer);
+      if (outerSignal && outerSignal.removeEventListener) outerSignal.removeEventListener('abort', onOuterAbort);
+    }
+    // 无 AbortController 的旧 WebView：Promise.race 兜底超时，绝不无限卡
+    var fetchP = hostWin.fetch(url, opts).then(function (r) {
       if (!r.ok) throw new Error('HTTP ' + r.status);
       return r.text();
-    }, function (e) { if (timer) clearTimeout(timer); throw e; });
+    });
+    var raceP = ctrl ? fetchP : Promise.race([fetchP,
+      new Promise(function (_, reject) { setTimeout(function () { reject(new Error('下载超时')); }, ms); })]);
+    return raceP.then(function (t) { cleanup(); return t; }, function (e) {
+      cleanup();
+      if (outerSignal && outerSignal.aborted) { var ce = new Error('已取消更新'); ce.name = 'AbortError'; ce.cancelled = true; throw ce; }
+      if (timedOut) throw new Error('下载超时');
+      throw e;
+    });
   }
-  function fetchRemoteMain() {
-    var routes = updateRoutes(), i = 0;
+  // 先查小清单 manifest.json 比版本（几百字节），已是最新绝不下载 400KB+ 代码
+  function fetchRemoteVersion(signal) {
+    var routes = updateRoutes('manifest.json'), i = 0;
     function tryNext() {
+      if (signal && signal.aborted) { var ce = new Error('已取消更新'); ce.cancelled = true; return Promise.reject(ce); }
       if (i >= routes.length) return Promise.reject(new Error('所有更新源都没拉到'));
       var url = routes[i++];
-      return fetchWithTimeout(url, 12000).then(function (code) {
+      return fetchWithTimeout(url, 6000, signal).then(function (text) {
+        var ver = '';
+        try { ver = (JSON.parse(text) || {}).version || ''; } catch (e) {}
+        if (!ver) { var m = String(text).match(/"version"\s*:\s*"([\d.]+)"/) || String(text).match(/VERSION\s*=\s*'([\d.]+)'/); if (m) ver = m[1]; }
+        if (!ver) throw new Error('拉到的清单不对');
+        return ver;
+      }).catch(function (e) { if (e && e.cancelled) throw e; return tryNext(); });
+    }
+    return tryNext();
+  }
+  function fetchRemoteMain(signal) {
+    var routes = updateRoutes('main.js'), i = 0;
+    function tryNext() {
+      if (signal && signal.aborted) { var ce = new Error('已取消更新'); ce.cancelled = true; return Promise.reject(ce); }
+      if (i >= routes.length) return Promise.reject(new Error('所有更新源都没拉到'));
+      var url = routes[i++];
+      return fetchWithTimeout(url, 15000, signal).then(function (code) {
         var m = String(code).match(/VERSION\s*=\s*'([\d.]+)'/);
         if (!m) throw new Error('拉到的内容不对');
         return { version: m[1], code: code };
-      }).catch(function () { return tryNext(); });
+      }).catch(function (e) { if (e && e.cancelled) throw e; return tryNext(); });
     }
     return tryNext();
   }
@@ -7074,11 +7121,11 @@ window.__tdailyEmbeddedMain = function () {
   function checkUpdate(manual) {
     if (ui.updateChecked && !manual) return Promise.resolve();
     ui.updateChecked = true;
-    return fetchRemoteMain().then(function (remote) {
-      if (verCmp(remote.version, VERSION) > 0) {
-        ui.updateAvailable = remote.version;
+    return fetchRemoteVersion().then(function (remoteVer) {
+      if (verCmp(remoteVer, VERSION) > 0) {
+        ui.updateAvailable = remoteVer;
         syncNav();
-        log('发现新版 v' + remote.version + '，点标题旁「有新版」或设置「单独更新」就能更新');
+        log('发现新版 v' + remoteVer + '，点标题旁「有新版」或设置「单独更新」就能更新');
       } else {
         log('已是最新版 v' + VERSION);
       }
@@ -7095,8 +7142,10 @@ window.__tdailyEmbeddedMain = function () {
         bar = doc.createElement('div');
         bar.id = 'tdaily-update-progress';
         bar.setAttribute('data-no-capture', '1');
-        bar.style.cssText = 'position:fixed;left:12px;right:12px;top:12px;z-index:2147483647;background:#fff8fb;color:#5b2438;border:1px solid #efc3d4;border-radius:14px;padding:12px 16px;font-size:14px;box-shadow:0 6px 24px rgba(0,0,0,.12)';
-        bar.innerHTML = '<div id="tdaily-update-progress-text"></div><div style="height:8px;border-radius:99px;background:#f3dce6;margin-top:8px;overflow:hidden"><div id="tdaily-update-progress-fill" style="height:100%;width:0%;border-radius:99px;background:#c95d8d;transition:width .3s"></div></div>';
+        bar.style.cssText = 'position:fixed;left:12px;right:12px;top:68px;z-index:2147483645;pointer-events:none;background:#fff8fb;color:#5b2438;border:1px solid #efc3d4;border-radius:14px;padding:12px 16px;font-size:14px;box-shadow:0 6px 24px rgba(0,0,0,.12)';
+        bar.innerHTML = '<div style="display:flex;align-items:center;gap:10px"><div id="tdaily-update-progress-text" style="flex:1;min-width:0;font-size:17px;font-weight:800"></div><button id="tdaily-update-cancel" style="pointer-events:auto;flex:none;min-height:36px;padding:6px 14px;border-radius:999px;border:1px solid #d98aae;background:#fff;color:#8a2f52;font-size:13px">取消</button></div><div style="height:14px;border-radius:99px;background:#f3dce6;margin-top:10px;overflow:hidden"><div id="tdaily-update-progress-fill" style="height:100%;width:0%;border-radius:99px;background:linear-gradient(90deg,#c95d8d,#e58ab0);transition:width .3s"></div></div>';
+        var cancelBtn = bar.querySelector('#tdaily-update-cancel');
+        if (cancelBtn) cancelBtn.addEventListener('click', function (ev) { ev.preventDefault(); ev.stopPropagation(); cancelUpdate(); });
         (doc.documentElement || doc.body).appendChild(bar);
       }
       var t = doc.getElementById('tdaily-update-progress-text');
@@ -7137,9 +7186,22 @@ window.__tdailyEmbeddedMain = function () {
       });
     }
   }
-  function doUpdate(btn) {
+  function cancelUpdate() {
+    if (!ui._updating) { hideUpdateProgress(); return; }
+    ui._updateCancelled = true;
+    try { if (ui._updateAbort) ui._updateAbort.abort(); } catch (e) {}
+    hideUpdateProgress();
+    toast('已取消更新，当前版 v' + VERSION + ' 照常能用');
+    log('单独更新：用户取消');
+  }
+  function doUpdate(btn, explicit) {
+    // 红线：没用户明确点更新按钮，绝不下载。无按钮/非明确调用只检查提示。
+    if (!explicit && !btn) { checkUpdate(true); return Promise.resolve(false); }
     if (ui._updating) { toast('正在更新，别重复点'); return Promise.resolve(false); }
     ui._updating = true;
+    ui._updateCancelled = false;
+    ui._updateAbort = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    var signal = ui._updateAbort ? ui._updateAbort.signal : null;
     function setBtn(t) {
       if (btn) btn.textContent = t;
       var lab = doc.getElementById('tdaily-update-label');
@@ -7148,16 +7210,37 @@ window.__tdailyEmbeddedMain = function () {
     }
     function done(ok) {
       ui._updating = false;
+      ui._updateAbort = null;
       if (!ok) { hideUpdateProgress(); setBtn(ui.updateAvailable ? '更新到 v' + ui.updateAvailable : '单独更新'); syncNav(); }
       return ok;
     }
-    setBtn('下载中…'); showUpdateProgress(10, '正在下载新版…');
-    return fetchRemoteMain().then(function (remote) {
+    setBtn('检查中…'); showUpdateProgress(5, '正在检查新版…');
+    return fetchRemoteVersion(signal).then(function (remoteVer) {
+      if (ui._updateCancelled) return done(false);
+      if (verCmp(remoteVer, VERSION) <= 0) {
+        ui.updateAvailable = '';
+        hideUpdateProgress();
+        toast('已是最新版 v' + VERSION + '，不用更新');
+        log('单独更新：已是最新版 v' + VERSION + '，不下载');
+        ui._updating = false;
+        ui._updateAbort = null;
+        setBtn('已是最新');
+        syncNav();
+        return true;
+      }
+      setBtn('下载中…'); showUpdateProgress(10, '正在下载新版 v' + remoteVer + '…');
+      return fetchRemoteMain(signal);
+    }).then(function (remote) {
+      if (!remote || remote === true) return remote;
+      if (ui._updateCancelled) return done(false);
       if (verCmp(remote.version, VERSION) <= 0) {
         ui.updateAvailable = '';
-        toast('已是最新版 v' + VERSION);
-        setBtn('已是最新');
+        hideUpdateProgress();
+        toast('已是最新版 v' + VERSION + '，不用更新');
         ui._updating = false;
+        ui._updateAbort = null;
+        setBtn('已是最新');
+        syncNav();
         return true;
       }
       ui.updateAvailable = remote.version;
@@ -7173,6 +7256,7 @@ window.__tdailyEmbeddedMain = function () {
       // 2) 沙箱冒烟：真跑新代码 open，验入口/面板高度/关闭键
       setBtn('冒烟测试中…'); showUpdateProgress(60, '正在试打开新版…');
       return smokeTestRemote(remote.code, remote.version).then(function (sm) {
+        if (ui._updateCancelled) return done(false);
         if (!sm.ok) {
           log('单独更新冒烟拦截 v' + remote.version + '：' + sm.err);
           toast('新版 v' + remote.version + ' 冒烟没过（' + sm.err + '），已拦截，当前版照常能用', 'error');
@@ -7187,6 +7271,7 @@ window.__tdailyEmbeddedMain = function () {
           setTimeout(function () { resolve({ idbOk: false, lsOk: false, lsErr: '保存超时', ok: false, timeout: true }); }, 10000);
         });
         return Promise.race([persistP, timeoutP]).then(function (saved) {
+          if (ui._updateCancelled) return done(false);
           if (!saved || !saved.ok) {
             return clearMainCacheSlots().then(function () {
               log('单独更新存缓存失败（' + ((saved && saved.lsErr) || '未知原因') + '），已清掉半成品');
@@ -7220,8 +7305,9 @@ window.__tdailyEmbeddedMain = function () {
         });
       });
     }).catch(function (e) {
+      if (ui._updateCancelled || (e && e.cancelled)) { hideUpdateProgress(); return done(false); }
       log('单独更新失败：' + (e && e.message));
-      toast('没拉到新版（网络不行或更新源忙），稍后再试，不影响使用', 'warning');
+      toast('没拉到新版（' + ((e && e.message) || '网络不行') + '），稍后再试，不影响使用', 'warning');
       return done(false);
     });
   }
@@ -7508,7 +7594,7 @@ window.__tdailyEmbeddedMain = function () {
       getSettings: function () { return settings; },
       setRenderError: function (v) { ui.debugThrowRender = !!v; },
       getScanState: function () { return scanState; },
-      checkUpdate: checkUpdate, doUpdate: doUpdate, persistMainCache: persistMainCache, loadMainCache: loadMainCache, loadMainCachePrev: loadMainCachePrev, clearMainCacheSlots: clearMainCacheSlots, validateRemoteCode: validateRemoteCode, smokeTestRemote: smokeTestRemote, switchToRemoteCode: switchToRemoteCode, hotSwitchToRemote: hotSwitchToRemote, showUpdateProgress: showUpdateProgress, checkPanelCollapse: checkPanelCollapse, ensureEntry: ensureEntry, openPanel: openPanel, raisePanel: raisePanel, selfHealMainCache: selfHealMainCache, getMainCacheInfo: function () { return mainCacheInfo; }, cleanText: cleanText, stripStatusBlocks: stripStatusBlocks, renderSettings: renderSettings, getUi: function () { return ui; }, motionAllowed: motionAllowed, themeCss: themeCss,
+      checkUpdate: checkUpdate, doUpdate: doUpdate, cancelUpdate: cancelUpdate, fetchRemoteVersion: fetchRemoteVersion, persistMainCache: persistMainCache, loadMainCache: loadMainCache, loadMainCachePrev: loadMainCachePrev, clearMainCacheSlots: clearMainCacheSlots, validateRemoteCode: validateRemoteCode, smokeTestRemote: smokeTestRemote, switchToRemoteCode: switchToRemoteCode, hotSwitchToRemote: hotSwitchToRemote, showUpdateProgress: showUpdateProgress, checkPanelCollapse: checkPanelCollapse, ensureEntry: ensureEntry, openPanel: openPanel, raisePanel: raisePanel, selfHealMainCache: selfHealMainCache, getMainCacheInfo: function () { return mainCacheInfo; }, cleanText: cleanText, stripStatusBlocks: stripStatusBlocks, renderSettings: renderSettings, getUi: function () { return ui; }, motionAllowed: motionAllowed, themeCss: themeCss,
       parseListResponse: parseListResponse, parseChatResponse: parseChatResponse, itemFileName: itemFileName,
       itemFingerprint: itemFingerprint, scanRecent: scanRecent, includeCurrentChat: includeCurrentChat,
       getLog: function () { return logLines.slice(); },
@@ -7535,7 +7621,7 @@ window.__tdailyEmbeddedMain = function () {
 })();
 
 };
-/* 酒馆日报加载头 v0.5.7：镜像同步切换 + IndexedDB 异步切换。
+/* 酒馆日报加载头 v0.5.8：镜像同步切换 + IndexedDB 异步切换。
  * 防事故规矩：
  * - 本体入口先同步注入，绝不等 IndexedDB（v0.4.8 异步等 IDB 毒入口教训）。
  * - localStorage 镜像比本体新就同步跑镜像版；镜像没存上（配额）只存了 IndexedDB 时，
@@ -7544,7 +7630,7 @@ window.__tdailyEmbeddedMain = function () {
  * - 缓存 eval 报错/没注册入口/版本对不上：清缓存+记失败，立刻回本体（入口不丢）。
  * - 同一缓存版打开失败计数>=2（塌陷/打不开）：清缓存回本体，绝不反复毒入口。 */
 (function () {
-  var EMBEDDED = '0.5.7';
+  var EMBEDDED = '0.5.8';
   var hostWin = window;
   try { if (window.parent && window.parent !== window && window.parent.document) hostWin = window.parent; } catch (e) {}
   hostWin.__tdailyEmbeddedVersion = EMBEDDED;
