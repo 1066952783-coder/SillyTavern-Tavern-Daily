@@ -1,4 +1,4 @@
-/* 酒馆日报 v0.4.8
+/* 酒馆日报 v0.4.9
  * 像年度总结一样看自己在酒馆的日子：几点在聊、和哪张卡聊、聊了多久、
  * 推进了几条剧情线、关键词、题材占比、称号。
  * 日/周/月/年四档，八套美化主题。
@@ -8,14 +8,14 @@
  */
 (function () {
   'use strict';
-  var VERSION = '0.4.8';
+  var VERSION = '0.4.9';
   var DEFAULT_PK_SERVER = 'https://tavern-pk.mary123456abcat.workers.dev'; // 官方榜（公开地址）
   var SUMMARY_SCHEMA = 4; // 摘要结构版本：升级不触发全量补扫，缺字段用默认值
   var SCAN_FETCH_LIMIT = 300; // 首次/补扫单次最多拉全文条数，防 1643 条线卡死
   var SCAN_RECENT_DAYS = 90; // 常规扫描只拉近 90 天有活动的线全文
   var BACKFILL_BATCH = 150; // 待补线后台每批上限，空闲分批补完不卡
   var BACKFILL_FAIL_MAX = 2; // 同一条线连续读失败这么多次就先跳过，不堵后面的线
-  var CHANGELOG = 'v0.4.8：紧急修更新后点不开：入口每次重绑最新版、打开失败自动清残留重开一次并提示；防复发：更新前语法自检+隔离冒烟跑open、双槽缓存保留上一版、坏版本自动回退、设置里一键清热更新缓存回本体。';
+  var CHANGELOG = 'v0.4.9：紧急救援：加载头不再异步等IndexedDB才启动，同步跑本体、入口立刻注入；热更新缓存不比本体新就完全不读，重装新本体自动压过旧坏缓存。';
   var REPO = '1066952783-coder/SillyTavern-Tavern-Daily';
   var SETTINGS_KEY = 'tavern_daily_settings_v1';
   var CACHE_KEY = 'tavern_daily_cache_v2';
@@ -6636,6 +6636,8 @@
         mainCacheInfo = '已存 v' + c.version + '，与当前运行一致，刷新不会回退';
         return idbPut('main_cache', c).catch(function () {}).then(function () { return c; });
       }
+      try { var bf = JSON.parse(hostWin.localStorage.getItem(BOOT_FAIL_KEY) || 'null');
+        if (bf && bf.version === c.version && (bf.count || 0) >= 2) throw new Error('v' + c.version + ' 连续打开失败，跳过清掉'); } catch (e) { if (e && /连续打开失败/.test(e.message)) throw e; }
       if (hostWin.__tavernDailyCacheEval === c.version) return c;
       mainCacheInfo = '发现缓存新版 v' + c.version + '，正在切换';
       log('热更新自愈：本体 v' + VERSION + ' -> 缓存 v' + c.version);
@@ -6654,7 +6656,7 @@
       return idbDel('main_cache').catch(function () {}).then(function () {
         return loadMainCachePrev();
       }).then(function (prev) {
-        if (prev && verCmp(prev.version, VERSION) > 0 && validateRemoteCode(prev.code, prev.version).ok) {
+        if (prev && verCmp(prev.version, VERSION) > 0 && new RegExp("VERSION\\s*=\\s*'" + prev.version.replace(/\./g, '\\.') + "'").test(prev.code)) {
           try {
             hostWin.__tavernDailyCacheEval = prev.version;
             hostWin.eval(prev.code);
