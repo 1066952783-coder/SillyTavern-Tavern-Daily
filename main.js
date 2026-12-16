@@ -1,4 +1,4 @@
-/* 酒馆日报 v0.5.3
+/* 酒馆日报 v0.5.4
  * 像年度总结一样看自己在酒馆的日子：几点在聊、和哪张卡聊、聊了多久、
  * 推进了几条剧情线、关键词、题材占比、称号。
  * 日/周/月/年四档，八套美化主题。
@@ -8,14 +8,14 @@
  */
 (function () {
   'use strict';
-  var VERSION = '0.5.3';
+  var VERSION = '0.5.4';
   var DEFAULT_PK_SERVER = 'https://tavern-pk.mary123456abcat.workers.dev'; // 官方榜（公开地址）
   var SUMMARY_SCHEMA = 4; // 摘要结构版本：升级不触发全量补扫，缺字段用默认值
   var SCAN_FETCH_LIMIT = 300; // 首次/补扫单次最多拉全文条数，防 1643 条线卡死
   var SCAN_RECENT_DAYS = 90; // 常规扫描只拉近 90 天有活动的线全文
   var BACKFILL_BATCH = 150; // 待补线后台每批上限，空闲分批补完不卡
   var BACKFILL_FAIL_MAX = 2; // 同一条线连续读失败这么多次就先跳过，不堵后面的线
-  var CHANGELOG = 'v0.5.3：恢复插件内「单独更新」：标题旁有新版徽章和设置里都能点，拉新代码先语法自检、再沙箱冒烟验入口/面板高度/关闭键，全过了才存缓存并刷新生效；坏版本当场拦截，打开塌陷自动清缓存回本体。注意：当前是 v0.5.1/v0.5.2 的要先去扩展管理更新到 v0.5.3，之后就能在插件里单独更新。';
+  var CHANGELOG = 'v0.5.4：详情页关得掉（去掉重复的×，返回键直绑，滑动后点关闭不被吞）；点页签不闪屏（安卓一次点按发两个事件，旧版画两遍，现在只画一遍，换页整块一次换上）；标题横排一行；诊断数字平时隐藏、面板异常才显示。';
   var REPO = '1066952783-coder/SillyTavern-Tavern-Daily';
   var SETTINGS_KEY = 'tavern_daily_settings_v1';
   var CACHE_KEY = 'tavern_daily_cache_v2';
@@ -3594,6 +3594,15 @@
       '.tdaily-nav-ind{display:none!important}',
       '.tdaily-nav button{border-bottom:2px solid transparent}',
       '.tdaily-nav button.on{border-bottom:2px solid var(--tdaily-accent)}',
+      /* v0.5.4 标题横排/诊断隐藏/切页不闪：标题绝不被版本号+更新按钮挤竖 */
+      '.tdaily-head{flex-wrap:nowrap}',
+      '.tdaily-title{white-space:nowrap!important;flex:none!important;word-break:keep-all}',
+      '.tdaily-ver{white-space:nowrap;flex:none}',
+      '#tdaily-diag{display:none}',
+      '.tdaily-head-btn{flex:none;margin-left:auto}',
+      '.tdaily-head .tdaily-btn{white-space:nowrap}',
+      '.tdaily-nav button{transition:none!important;transform:none!important}',
+      '.tdaily-body{background:var(--tdaily-bg)}',
       /* 纪念日行：头像+完整名字+天数徽章，整行可点进详情，不挤不竖排 */
       '.tdaily-anniv-row{display:flex;align-items:center;gap:12px;min-height:56px;padding:10px 0;border-bottom:1px solid var(--tdaily-line)}',
       '.tdaily-anniv-row:last-child{border-bottom:none}',
@@ -3716,15 +3725,18 @@
     if (bar) bar.remove();
   }
   // capture 委托：点到退出按钮 id 就关，不依赖面板内部绑定
-  if (!hostWin.__tavernDailyCloseGuard) {
-    hostWin.__tavernDailyCloseGuard = true;
-    doc.addEventListener('click', function (e) {
+  // 关闭守卫按版本换新：旧闭包的 forceClosePanel 关的是旧 ui，热更新后必须换成新版
+  if (hostWin.__tavernDailyCloseGuard !== VERSION) {
+    try { if (hostWin.__tavernDailyCloseHandler) doc.removeEventListener('click', hostWin.__tavernDailyCloseHandler, true); } catch (e) {}
+    hostWin.__tavernDailyCloseGuard = VERSION;
+    hostWin.__tavernDailyCloseHandler = function (e) {
       var t = e.target;
       if (t && (t.id === 'tdaily-emergency-close' || t.id === 'tdaily-close' || t.id === 'tdaily-error-close' || t.id === 'tdaily-force-exit')) {
         e.preventDefault(); e.stopPropagation();
         forceClosePanel(t.id === 'tdaily-force-exit');
       }
-    }, true);
+    };
+    doc.addEventListener('click', hostWin.__tavernDailyCloseHandler, true);
   }
   // 全局错误兜底（只装一次）：面板开着时出错显示人话错误条，绝不白屏卡死
   if (!hostWin.__tavernDailyErrGuard) {
@@ -4507,9 +4519,12 @@
     restorePanelScroll();
   }
   function closeCharDetail() {
-    // 返回：恢复打开详情前的页/周期/滚动位置
+    // 返回：恢复打开详情前的页/周期/滚动位置。只渲染一次：
+    // 委托+直绑双发、双击、后台旧渲染都不许把详情/旧页闪回来
+    if (!ui.detail || ui._closingDetail) return;
+    ui._closingDetail = true;
+    ui._detailGen = (ui._detailGen || 0) + 1; // 作废详情异步填充的旧回调
     cleanupResidualLayers();
-    if (!ui.detail) return;
     var d = ui.detail;
     ui.detail = null;
     ui.page = d.returnPage;
@@ -4523,16 +4538,16 @@
     var modal = doc.getElementById('tdaily-modal');
     if (modal) modal.scrollTop = d.returnScroll || 0;
     restorePanelScroll();
+    setTimeout(function () { ui._closingDetail = false; }, 500);
   }
   function renderCharDetailPage() {
     var d = ui.detail || {};
     var heroImg = '';
     try { heroImg = posterImgs(d.avatar, d.name); } catch (e) { heroImg = ''; }
     return '<div class="tdaily-detail-page" id="tdaily-char-detail">' +
-      '<button class="tdaily-detail-back" data-tdaily-sheet="back">‹ 返回</button>' +
+      '<button class="tdaily-detail-back" data-tdaily-sheet="back">‹ 返回列表</button>' +
       '<div class="tdaily-sheet-hero">' + heroImg +
       '<div class="tdaily-cover-shade"></div>' +
-      '<button class="tdaily-close tdaily-sheet-x" data-tdaily-sheet="close" aria-label="返回">✕</button>' +
       '<div class="tdaily-cover-txt"><div class="tdaily-cover-lab" style="position:static">陪伴详情</div>' +
       '<div class="tdaily-cover-name tdaily-sheet-heroname">' + esc(d.name || '这位角色') + '</div>' +
       '<div class="tdaily-cover-sub" id="tdaily-sheet-sub">正在翻你们的聊天…</div></div></div>' +
@@ -4587,6 +4602,8 @@
     var sheetKey = (avatar || '') + '|' + (name || '');
     if (ui.detail && ui.detail.key === sheetKey) return; // 内联+直绑+委托双发只开一次
     lastSheetKey = sheetKey; lastSheetOpenAt = Date.now();
+    ui._closingDetail = false;
+    var detailGen = ui._detailGen = (ui._detailGen || 0) + 1;
     var t0 = perfNow();
     try { cancelIdleBackfill(); } catch (e) {} // 打开详情时后台补全让路，先保证点开不卡
     try { ensureStyle(); } catch (e) {}
@@ -4616,7 +4633,7 @@
       ? function (fn) { hostWin.requestAnimationFrame(function () { setTimeout(fn, 0); }); }
       : function (fn) { setTimeout(fn, 16); };
     nextFrame(function () {
-      if (!ui.detail || ui.detail.key !== sheetKey) return;
+      if (!ui.detail || ui.detail.key !== sheetKey || ui._detailGen !== detailGen) return; // 已返回就不许把详情画回来
       try { fillCharDetail(avatar, name); }
       catch (err) {
         var body = doc.getElementById('tdaily-sheet-body');
@@ -5676,16 +5693,26 @@
   }
   // 重渲染保留同 src 的旧 img 节点：图片不重解码、不闪白
   function preserveImgs(body, fullHtml) {
+    // v0.5.4 切页不闪：新页先在离屏节点里组好（旧图节点搬过去不重解码），
+    // 再整块一次换上，中间不出现空白帧；换上前锁住旧高度防塌陷闪白
     var old = {};
     body.querySelectorAll('img').forEach(function (im) {
       var k = im.getAttribute('src') + '|' + im.className;
       if (!old[k]) old[k] = im;
     });
-    body.innerHTML = fullHtml;
-    body.querySelectorAll('img').forEach(function (im) {
+    var staging = doc.createElement('div');
+    staging.innerHTML = fullHtml;
+    staging.querySelectorAll('img').forEach(function (im) {
       var k = im.getAttribute('src') + '|' + im.className;
       if (old[k] && old[k] !== im) { im.replaceWith(old[k]); delete old[k]; }
     });
+    var oldH = body.offsetHeight;
+    if (oldH) body.style.minHeight = oldH + 'px';
+    body.replaceChildren.apply(body, Array.prototype.slice.call(staging.childNodes));
+    if (oldH) {
+      var clearH = function () { try { body.style.minHeight = ''; } catch (e) {} };
+      if (hostWin.requestAnimationFrame) hostWin.requestAnimationFrame(clearH); else setTimeout(clearH, 16);
+    }
   }
   // 扫描槽独立更新：形态变了才换槽内 HTML，进度数字走 updateScanUi 局部刷
   function updateScanSlot() {
@@ -5729,6 +5756,27 @@
       });
     } catch (e) {}
   }
+  // 详情返回/先不去直绑：不靠委托猜，滑动后点也不被吞，点一次只退一次
+  function bindDetailCloseClicks() {
+    try {
+      doc.querySelectorAll('#tdaily-body [data-tdaily-sheet="back"],#tdaily-body [data-tdaily-sheet="close"]').forEach(function (el) {
+        if (el._tdCloseBound) return;
+        el._tdCloseBound = true;
+        var firedAt = 0;
+        var fire = function (e) {
+          var nowF = Date.now();
+          if (nowF - firedAt < 400) return; // pointerup/touchend/click 三发只认第一次
+          firedAt = nowF;
+          try { e.preventDefault(); e.stopPropagation(); } catch (err) {}
+          recordClick('sheet-back', '详情页返回（直绑）', describeTapTarget(e.target));
+          closeCharDetail();
+        };
+        el.addEventListener('pointerup', fire);
+        el.addEventListener('touchend', fire, { passive: false });
+        el.addEventListener('click', fire);
+      });
+    } catch (e) {}
+  }
   var scrollDeferTimer = 0;
   function panelScrolling() { return Date.now() < (ui._scrollingUntil || 0); }
   function renderBody() {
@@ -5767,12 +5815,14 @@
     }
     var bodyAfter = doc.getElementById('tdaily-body');
     if (bodyAfter && bodyAfter._lastPageHtml === htmlBefore && htmlBefore != null) {
+      bindDetailCloseClicks(); // 内容没变也确保详情返回键绑着
       renderBody._key = keepKey;
       var renderMs0 = perfNow() - renderT0;
       if (renderMs0 > perfState.maxRenderMs) perfState.maxRenderMs = renderMs0;
       return; // 内容没变不重复绑点击/查抽屉，滑动切页少做功
     }
     bindCharDetailClicks(doc.getElementById('tdaily-body') || doc);
+    bindDetailCloseClicks();
     try {
       doc.querySelectorAll('.tdaily-set-drawer').forEach(function (d) {
         if (d._tdDrawerBound) return;
@@ -6132,11 +6182,12 @@
       try {
         var r = ov.getBoundingClientRect();
         var mr = md ? md.getBoundingClientRect() : r;
-        diag = Math.round(mr.width) + 'x' + Math.round(mr.height) + '/' + p.iw + 'x' + p.ih + (diag ? ' ' + diag : '');
+        var rectDiag = Math.round(mr.width) + 'x' + Math.round(mr.height) + '/' + p.iw + 'x' + p.ih;
+        diag = diag ? rectDiag + ' ' + diag : ''; // v0.5.4 正常不露诊断数字，只异常时显示
         if (p.ih && mr.height < p.ih * 0.5) {
           moveBack();
           var r2 = md ? md.getBoundingClientRect() : ov.getBoundingClientRect();
-          diag += '→' + Math.round(r2.width) + 'x' + Math.round(r2.height);
+          diag = rectDiag + '→' + Math.round(r2.width) + 'x' + Math.round(r2.height) + ' 已撑满';
           log('面板高度塌陷（' + diag + '），已搬回顶层并 px 强制撑满');
         } else {
           // 被盖只认大面积遮挡：小悬浮球/团子路过中心点不算，绝不因此搬面板
@@ -6145,7 +6196,7 @@
             var tr = top.getBoundingClientRect ? top.getBoundingClientRect() : null;
             if (tr && p.iw && tr.width > p.iw * 0.5 && tr.height > p.ih * 0.5) {
               moveBack();
-              diag += ' 被盖:' + (top.id || top.className || top.tagName);
+              diag = rectDiag + ' 被盖:' + (top.id || top.className || top.tagName);
               log('面板被别的插件大面积盖住（' + (top.id || top.className || top.tagName) + '），已提升到最上层');
             }
           }
@@ -6153,7 +6204,7 @@
       } catch (e) {}
       try {
         var dg = doc.getElementById('tdaily-diag');
-        if (dg && diag && dg.textContent !== diag) dg.textContent = diag;
+        if (dg) { if (dg.textContent !== diag) dg.textContent = diag; dg.style.display = diag ? 'inline' : 'none'; }
       } catch (e) {}
       return true;
     } catch (e) { return false; }
@@ -6556,6 +6607,8 @@
     if (!btn) return false;
     var action = btn.getAttribute('data-tdaily-action') || btn.getAttribute('data-tdaily-sheet') ||
       btn.getAttribute('data-tdaily-page') || 'nav';
+    // 详情返回/先不去已直绑：委托放行不重复执行，返回只渲染一次不闪回
+    if ((action === 'back' || action === 'close') && btn._tdCloseBound) return false;
     // 封面真点在卡上时放行给内联 onclick 处理：document capture 委托若 stopPropagation，
     // 内联/直绑永远收不到（真机直绑失效根因之一）；真点在卡上时委托放行给内联处理
     if (action === 'char-detail' && e.target && e.target.closest &&
@@ -6564,9 +6617,10 @@
       btn.getAttribute('data-tdaily-page') || btn.getAttribute('data-tdaily-review-sub') ||
       btn.getAttribute('data-tdaily-review-range') || btn.getAttribute('data-tdaily-theme-id') || '') + '|' + (btn.id || '');
     var now = Date.now();
-    // 只挡同一次点按的双发（pointerup/touchend 后跟随的 click），真连点不挡
-    if (key === lastTapKey && now - lastTapAt < 700 && source !== lastTapSource &&
-        (lastTapSource === 'pointerup' || source === 'click')) return true;
+    // v0.5.4 安卓一次点按连发 pointerup+touchend+click 三个事件，旧版只挡
+    // 不同 source 的双发，pointerup/touchend 同名全放行=切页画两遍闪屏、关闭双发。
+    // 同键 80ms 内只认第一次（同一次点按的事件连发在几十毫秒内；真连点/快速开关不受影响）
+    if (key === lastTapKey && now - lastTapAt < 80) return true;
     lastTapKey = key; lastTapAt = now; lastTapSource = source || 'click';
     try { e.preventDefault(); e.stopPropagation(); } catch (err) {}
     try {
@@ -6584,6 +6638,19 @@
   }
   function installTapGuard() {
     if (hostWin.__tavernDailyTapGuard === VERSION) return;
+    // 热更新后旧版委托还挂在 document 上会和新版双发（切页画两遍闪屏）：先摘旧的
+    try {
+      var oldH = hostWin.__tavernDailyTapHandlers;
+      if (oldH) {
+        doc.removeEventListener('pointerdown', oldH.downH, true);
+        doc.removeEventListener('touchstart', oldH.downH, true);
+        doc.removeEventListener('pointermove', oldH.moveH, true);
+        doc.removeEventListener('touchmove', oldH.moveH, true);
+        doc.removeEventListener('pointerup', oldH.upH, true);
+        doc.removeEventListener('touchend', oldH.upH, true);
+        doc.removeEventListener('click', oldH.clickH, true);
+      }
+    } catch (e) {}
     hostWin.__tavernDailyTapGuard = VERSION;
     var downH = function (e) {
       var dp = tapPoint(e);
@@ -6616,7 +6683,9 @@
     var clickH = function (e) {
       // v0.5.2：滑动松手后浏览器补的 click 全吞（不只封面）——误触页签/按钮会
       // 切页或重渲染并回顶，看起来就是滑动自动跳最上面
-      if (Date.now() < suppressCharClickUntil && e.target && e.target.closest &&
+      var isCloseTap = e.target && e.target.closest &&
+        e.target.closest('[data-tdaily-sheet="back"],[data-tdaily-sheet="close"],#tdaily-emergency-close,#tdaily-force-exit');
+      if (!isCloseTap && Date.now() < suppressCharClickUntil && e.target && e.target.closest &&
           e.target.closest('#tdaily-overlay')) {
         try { e.preventDefault(); e.stopPropagation(); } catch (err) {}
         return;
