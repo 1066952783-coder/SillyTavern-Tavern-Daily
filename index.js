@@ -1,5 +1,5 @@
 window.__tdailyEmbeddedMain = function () {
-/* 酒馆日报 v0.5.6
+/* 酒馆日报 v0.5.7
  * 像年度总结一样看自己在酒馆的日子：几点在聊、和哪张卡聊、聊了多久、
  * 推进了几条剧情线、关键词、题材占比、称号。
  * 日/周/月/年四档，八套美化主题。
@@ -9,14 +9,14 @@ window.__tdailyEmbeddedMain = function () {
  */
 (function () {
   'use strict';
-  var VERSION = '0.5.6';
+  var VERSION = '0.5.7';
   var DEFAULT_PK_SERVER = 'https://tavern-pk.mary123456abcat.workers.dev'; // 官方榜（公开地址）
   var SUMMARY_SCHEMA = 4; // 摘要结构版本：升级不触发全量补扫，缺字段用默认值
   var SCAN_FETCH_LIMIT = 300; // 首次/补扫单次最多拉全文条数，防 1643 条线卡死
   var SCAN_RECENT_DAYS = 90; // 常规扫描只拉近 90 天有活动的线全文
   var BACKFILL_BATCH = 150; // 待补线后台每批上限，空闲分批补完不卡
   var BACKFILL_FAIL_MAX = 2; // 同一条线连续读失败这么多次就先跳过，不堵后面的线
-  var CHANGELOG = 'v0.5.6：时长防丢——重新计算先备份旧统计并全量扫描全部角色全部线，新结果不到旧的一半自动回滚旧数据并提示，绝不再算出只剩几分钟；完整快照不被小数据覆盖；旧缓存键自动迁移合并。时长变小先点重新计算全量找回。';
+  var CHANGELOG = 'v0.5.7：单独更新免刷新——点更新有进度条（下载/自检/冒烟/保存/切换），新版在当前页面直接切换重开面板，不用退出酒馆刷新；切换失败自动回滚旧版面板不丢。';
   var REPO = '1066952783-coder/SillyTavern-Tavern-Daily';
   var SETTINGS_KEY = 'tavern_daily_settings_v1';
   var CACHE_KEY = 'tavern_daily_cache_v2';
@@ -5765,7 +5765,7 @@ window.__tdailyEmbeddedMain = function () {
       group('data', '数据与更新', '当前 v' + VERSION + (ui.updateAvailable ? ' · 有新版 v' + ui.updateAvailable : ''),
         row('清除本地缓存', '下次打开重新全量扫描',
           '<button class="tdaily-btn" data-tdaily-action="clear-cache">清除</button>') +
-        row('单独更新', '当前 v' + VERSION + (ui.updateAvailable ? '，有新版 v' + ui.updateAvailable + '：点右边按钮就在插件里更新，不用去扩展管理' : '。点按钮查新版，有新版直接在插件里更新（先自检冒烟，过了才切换刷新）'),
+        row('单独更新', '当前 v' + VERSION + (ui.updateAvailable ? '，有新版 v' + ui.updateAvailable + '：点右边按钮就在插件里更新，不用去扩展管理' : '。点按钮查新版，有新版直接在插件里更新（先自检冒烟，过了才直接切换，不用刷新）'),
           '<button class="tdaily-btn tdaily-btn-primary" data-tdaily-action="update">' + (ui.updateAvailable ? '更新到 v' + ui.updateAvailable : '单独更新') + '</button>') +
         row('运行方式', esc(mainCacheInfo || '本体直跑 v' + VERSION), '') +
         row('一键清热更新缓存回本体', '单独更新的新版有问题时用：清掉缓存代码，刷新酒馆回本体版。聊天统计和设置不动',
@@ -6923,9 +6923,9 @@ window.__tdailyEmbeddedMain = function () {
           JSON.stringify({ version: version, at: payload.at, store: idbOk ? 'idb' : (lsOk ? 'local' : 'none'), mirror: lsOk }));
       } catch (e) {}
       mainCacheInfo = lsOk
-        ? '已存 v' + version + '（' + (idbOk ? 'IndexedDB+本地镜像' : '本地镜像') + '），刷新切换到新版'
+        ? '已存 v' + version + '（' + (idbOk ? 'IndexedDB+本地镜像' : '本地镜像') + '），下次启动也是新版'
         : (idbOk
-          ? 'v' + version + ' 已存 IndexedDB，但本地镜像没存上（' + lsErr + '，浏览器空间不够）；刷新后会自动读 IndexedDB 切换'
+          ? 'v' + version + ' 已存 IndexedDB，但本地镜像没存上（' + lsErr + '，浏览器空间不够）；下次启动自动切换'
           : 'v' + version + ' 没存下（IndexedDB 和本地镜像都失败），刷新切不过去');
       log('热更新缓存：' + mainCacheInfo);
       return { idbOk: idbOk, lsOk: lsOk, lsErr: lsErr, ok: idbOk || lsOk };
@@ -7086,6 +7086,57 @@ window.__tdailyEmbeddedMain = function () {
       log('这次没检查到更新（更新源还没准备好或网络不行），不影响使用');
     });
   }
+
+  // 更新进度条（抽卡式）：面板顶部固定条，阶段+百分比，切换完成自动消失
+  function showUpdateProgress(pct, text) {
+    try {
+      var bar = doc.getElementById('tdaily-update-progress');
+      if (!bar) {
+        bar = doc.createElement('div');
+        bar.id = 'tdaily-update-progress';
+        bar.setAttribute('data-no-capture', '1');
+        bar.style.cssText = 'position:fixed;left:12px;right:12px;top:12px;z-index:2147483647;background:#fff8fb;color:#5b2438;border:1px solid #efc3d4;border-radius:14px;padding:12px 16px;font-size:14px;box-shadow:0 6px 24px rgba(0,0,0,.12)';
+        bar.innerHTML = '<div id="tdaily-update-progress-text"></div><div style="height:8px;border-radius:99px;background:#f3dce6;margin-top:8px;overflow:hidden"><div id="tdaily-update-progress-fill" style="height:100%;width:0%;border-radius:99px;background:#c95d8d;transition:width .3s"></div></div>';
+        (doc.documentElement || doc.body).appendChild(bar);
+      }
+      var t = doc.getElementById('tdaily-update-progress-text');
+      var f = doc.getElementById('tdaily-update-progress-fill');
+      if (t) t.textContent = text + ' ' + pct + '%';
+      if (f) f.style.width = pct + '%';
+      ui._updateProgress = { pct: pct, text: text };
+    } catch (e) {}
+  }
+  function hideUpdateProgress() {
+    try { var b = doc.getElementById('tdaily-update-progress'); if (b) b.remove(); } catch (e) {}
+    ui._updateProgress = null;
+  }
+  // 免刷新热切换：eval 新代码（它会销毁旧版），重开面板并校验；失败回滚 prev/旧版
+  function hotSwitchToRemote(code, version) {
+    var wasOpen = !!doc.getElementById('tdaily-overlay');
+    try {
+      hostWin.__tavernDailyCacheEval = version;
+      hostWin.eval(code);
+      var live = hostWin.__tavernDaily;
+      if (!live || live.version !== version || typeof live.open !== 'function') throw new Error('切换后版本对不上');
+      if (wasOpen) live.open();
+      if (wasOpen && !doc.getElementById('tdaily-overlay')) throw new Error('新版面板没打开');
+      return Promise.resolve(true);
+    } catch (e) {
+      log('免刷新切换失败，回滚旧版：' + e.message);
+      return loadMainCachePrev().then(function (prev) {
+        try {
+          if (prev && prev.code) {
+            hostWin.__tavernDailyCacheEval = prev.version;
+            hostWin.eval(prev.code);
+            var live2 = hostWin.__tavernDaily;
+            if (live2 && wasOpen) live2.open();
+            return false;
+          }
+        } catch (e2) {}
+        return false;
+      });
+    }
+  }
   function doUpdate(btn) {
     if (ui._updating) { toast('正在更新，别重复点'); return Promise.resolve(false); }
     ui._updating = true;
@@ -7097,10 +7148,10 @@ window.__tdailyEmbeddedMain = function () {
     }
     function done(ok) {
       ui._updating = false;
-      if (!ok) { setBtn(ui.updateAvailable ? '更新到 v' + ui.updateAvailable : '单独更新'); syncNav(); }
+      if (!ok) { hideUpdateProgress(); setBtn(ui.updateAvailable ? '更新到 v' + ui.updateAvailable : '单独更新'); syncNav(); }
       return ok;
     }
-    setBtn('检查中…');
+    setBtn('下载中…'); showUpdateProgress(10, '正在下载新版…');
     return fetchRemoteMain().then(function (remote) {
       if (verCmp(remote.version, VERSION) <= 0) {
         ui.updateAvailable = '';
@@ -7112,7 +7163,7 @@ window.__tdailyEmbeddedMain = function () {
       ui.updateAvailable = remote.version;
       syncNav();
       // 1) 语法/标记自检，坏版本当场拦截，绝不存缓存
-      setBtn('自检中…');
+      setBtn('自检中…'); showUpdateProgress(35, '正在自检新版…');
       var v = validateRemoteCode(remote.code, remote.version);
       if (!v.ok) {
         log('单独更新拦截坏版本 v' + remote.version + '：' + v.err);
@@ -7120,7 +7171,7 @@ window.__tdailyEmbeddedMain = function () {
         return done(false);
       }
       // 2) 沙箱冒烟：真跑新代码 open，验入口/面板高度/关闭键
-      setBtn('冒烟测试中…');
+      setBtn('冒烟测试中…'); showUpdateProgress(60, '正在试打开新版…');
       return smokeTestRemote(remote.code, remote.version).then(function (sm) {
         if (!sm.ok) {
           log('单独更新冒烟拦截 v' + remote.version + '：' + sm.err);
@@ -7130,7 +7181,7 @@ window.__tdailyEmbeddedMain = function () {
         // 3) 存缓存双槽：镜像存上刷新同步切换；镜像没存上但 IndexedDB 存上了，
         // 明说并靠加载头异步读 IndexedDB 切换（v0.5.4 事故：只存 IDB 却假装已存、刷新不切换）；
         // 两边都没存上才算失败。保存加超时，按钮绝不卡在「检查中…」装死。
-        setBtn('保存中…');
+        setBtn('保存中…'); showUpdateProgress(80, '正在保存新版…');
         var persistP = persistMainCache(remote.version, remote.code);
         var timeoutP = new Promise(function (resolve) {
           setTimeout(function () { resolve({ idbOk: false, lsOk: false, lsErr: '保存超时', ok: false, timeout: true }); }, 10000);
@@ -7145,22 +7196,27 @@ window.__tdailyEmbeddedMain = function () {
           }
           if (!saved.lsOk) {
             log('单独更新：本地镜像没存上（' + saved.lsErr + '），已存 IndexedDB，刷新后自动切换');
-            toast('本地镜像没存上（空间不够），新版已存好，刷新后自动切换到 v' + remote.version, 'warning');
+            toast('本地镜像没存上（空间不够），新版已存好，当前页直接切换到 v' + remote.version, 'warning');
           }
           try { hostWin.localStorage.removeItem(BOOT_FAIL_KEY); } catch (e) {}
           mainCacheInfo = saved.lsOk
-            ? '已存新版 v' + remote.version + '，刷新生效'
-            : '已存新版 v' + remote.version + '（IndexedDB，本地镜像没存上），刷新后自动切换';
-          log('单独更新成功：v' + VERSION + ' → v' + remote.version + '（自检+冒烟全过），刷新生效');
-          toast('已更新到 v' + remote.version + '，正在刷新酒馆生效');
-          setBtn('已更新 v' + remote.version + '，刷新中…');
-          ui._updating = false;
-          hostWin.__tdailyReloadScheduled = remote.version;
-          setTimeout(function () {
-            if (hostWin.__tdailyNoReload) return;
-            try { hostWin.location.reload(); } catch (e) {}
-          }, 900);
-          return true;
+            ? '已存新版 v' + remote.version + '，当前页切换'
+            : '已存新版 v' + remote.version + '（IndexedDB，本地镜像没存上），当前页切换';
+          log('单独更新成功：v' + VERSION + ' → v' + remote.version + '（自检+冒烟全过），免刷新切换');
+          showUpdateProgress(95, '正在切换到新版…');
+          setBtn('切换中…');
+          return hotSwitchToRemote(remote.code, remote.version).then(function (switched) {
+            ui._updating = false;
+            if (switched) {
+              showUpdateProgress(100, '已更新到 v' + remote.version);
+              setTimeout(hideUpdateProgress, 1200);
+              toast('已更新到 v' + remote.version + '，不用刷新');
+            } else {
+              hideUpdateProgress();
+              toast('新版切换没成功，已回滚旧版，面板照常能用', 'error');
+            }
+            return switched;
+          });
         });
       });
     }).catch(function (e) {
@@ -7452,7 +7508,7 @@ window.__tdailyEmbeddedMain = function () {
       getSettings: function () { return settings; },
       setRenderError: function (v) { ui.debugThrowRender = !!v; },
       getScanState: function () { return scanState; },
-      checkUpdate: checkUpdate, doUpdate: doUpdate, persistMainCache: persistMainCache, loadMainCache: loadMainCache, loadMainCachePrev: loadMainCachePrev, clearMainCacheSlots: clearMainCacheSlots, validateRemoteCode: validateRemoteCode, smokeTestRemote: smokeTestRemote, switchToRemoteCode: switchToRemoteCode, checkPanelCollapse: checkPanelCollapse, ensureEntry: ensureEntry, openPanel: openPanel, raisePanel: raisePanel, selfHealMainCache: selfHealMainCache, getMainCacheInfo: function () { return mainCacheInfo; }, cleanText: cleanText, stripStatusBlocks: stripStatusBlocks, renderSettings: renderSettings, getUi: function () { return ui; }, motionAllowed: motionAllowed, themeCss: themeCss,
+      checkUpdate: checkUpdate, doUpdate: doUpdate, persistMainCache: persistMainCache, loadMainCache: loadMainCache, loadMainCachePrev: loadMainCachePrev, clearMainCacheSlots: clearMainCacheSlots, validateRemoteCode: validateRemoteCode, smokeTestRemote: smokeTestRemote, switchToRemoteCode: switchToRemoteCode, hotSwitchToRemote: hotSwitchToRemote, showUpdateProgress: showUpdateProgress, checkPanelCollapse: checkPanelCollapse, ensureEntry: ensureEntry, openPanel: openPanel, raisePanel: raisePanel, selfHealMainCache: selfHealMainCache, getMainCacheInfo: function () { return mainCacheInfo; }, cleanText: cleanText, stripStatusBlocks: stripStatusBlocks, renderSettings: renderSettings, getUi: function () { return ui; }, motionAllowed: motionAllowed, themeCss: themeCss,
       parseListResponse: parseListResponse, parseChatResponse: parseChatResponse, itemFileName: itemFileName,
       itemFingerprint: itemFingerprint, scanRecent: scanRecent, includeCurrentChat: includeCurrentChat,
       getLog: function () { return logLines.slice(); },
@@ -7479,7 +7535,7 @@ window.__tdailyEmbeddedMain = function () {
 })();
 
 };
-/* 酒馆日报加载头 v0.5.6：镜像同步切换 + IndexedDB 异步切换。
+/* 酒馆日报加载头 v0.5.7：镜像同步切换 + IndexedDB 异步切换。
  * 防事故规矩：
  * - 本体入口先同步注入，绝不等 IndexedDB（v0.4.8 异步等 IDB 毒入口教训）。
  * - localStorage 镜像比本体新就同步跑镜像版；镜像没存上（配额）只存了 IndexedDB 时，
@@ -7488,7 +7544,7 @@ window.__tdailyEmbeddedMain = function () {
  * - 缓存 eval 报错/没注册入口/版本对不上：清缓存+记失败，立刻回本体（入口不丢）。
  * - 同一缓存版打开失败计数>=2（塌陷/打不开）：清缓存回本体，绝不反复毒入口。 */
 (function () {
-  var EMBEDDED = '0.5.6';
+  var EMBEDDED = '0.5.7';
   var hostWin = window;
   try { if (window.parent && window.parent !== window && window.parent.document) hostWin = window.parent; } catch (e) {}
   hostWin.__tdailyEmbeddedVersion = EMBEDDED;
