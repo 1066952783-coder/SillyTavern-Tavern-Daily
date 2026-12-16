@@ -1,4 +1,4 @@
-/* 酒馆日报 v0.4.4
+/* 酒馆日报 v0.4.5
  * 像年度总结一样看自己在酒馆的日子：几点在聊、和哪张卡聊、聊了多久、
  * 推进了几条剧情线、关键词、题材占比、称号。
  * 日/周/月/年四档，八套美化主题。
@@ -8,14 +8,14 @@
  */
 (function () {
   'use strict';
-  var VERSION = '0.4.4';
+  var VERSION = '0.4.5';
   var DEFAULT_PK_SERVER = 'https://tavern-pk.mary123456abcat.workers.dev'; // 官方榜（公开地址）
   var SUMMARY_SCHEMA = 4; // 摘要结构版本：升级不触发全量补扫，缺字段用默认值
   var SCAN_FETCH_LIMIT = 300; // 首次/补扫单次最多拉全文条数，防 1643 条线卡死
   var SCAN_RECENT_DAYS = 90; // 常规扫描只拉近 90 天有活动的线全文
   var BACKFILL_BATCH = 150; // 待补线后台每批上限，空闲分批补完不卡
   var BACKFILL_FAIL_MAX = 2; // 同一条线连续读失败这么多次就先跳过，不堵后面的线
-  var CHANGELOG = 'v0.4.4：按谷歌设计清单全审——每套主题文字对比度达标、按钮点击区放大到44px防误触、小字统一13px、间距统一刻度、去掉英文小标和重阴影大渐变、动画更短更顺。';
+  var CHANGELOG = 'v0.4.5：角色排行名字完整显示不再省略号截断（名字独占一行、时长楼层下一行）；排行先显示30名、点加载更多分批看，滑动更顺；看他按钮点按反馈和诊断更明确。';
   var REPO = '1066952783-coder/SillyTavern-Tavern-Daily';
   var SETTINGS_KEY = 'tavern_daily_settings_v1';
   var CACHE_KEY = 'tavern_daily_cache_v2';
@@ -3542,6 +3542,22 @@
       /* 颜色不单独表意：开关带状态字已在行内，选中页签加粗+下划指示，进度带百分比文字 */
       '.td-nav button.on{font-weight:700}',
       '.td-period-seg button.on,.td-board-seg button.on{font-weight:700;text-decoration:underline;text-underline-offset:4px}',
+      /* v0.4.5 名字完整+排行分批：名字独占一行绝不省略号，看他不挤名字 */
+      '.td-rank{align-items:center;gap:12px}',
+      '.td-rank-main{flex:1;min-width:0}',
+      '.td-rank-name{display:block;white-space:normal;overflow:visible;text-overflow:clip;overflow-wrap:anywhere;line-height:1.4}',
+      '.td-rank-name-long{font-size:15px}',
+      '.td-rank-name-xlong{font-size:14px}',
+      '.td-rank-note{display:block;text-align:left;white-space:normal;overflow:visible;text-overflow:clip;margin-top:2px;line-height:1.5}',
+      '.td-rank-track{margin-top:8px}',
+      '.td-rank-go{min-height:44px;min-width:72px;flex:none;align-self:center}',
+      '.td-rank-go.td-pressed{background:var(--td-accent)!important;color:var(--td-on-accent)}',
+      '.td-rank-more{display:block;width:100%;min-height:48px;margin-top:16px}',
+      '.td-board-name{flex-wrap:wrap;white-space:normal;overflow:visible}',
+      '.td-board-name-txt,.td-pk-mini-name,.td-tier-recent-name,.td-cover-name,.td-sheet-heroname{white-space:normal;overflow:visible;text-overflow:clip;overflow-wrap:anywhere}',
+      '.td-pk-mini-meta{white-space:normal;overflow:visible;text-overflow:clip}',
+      '.td-tier-recent{max-width:96px}',
+      '.td-line-ava{width:52px;height:64px;flex:none}',
     ].join('\n');
     return themeCssCache;
   }
@@ -3561,7 +3577,7 @@
   }
 
   // ---------- 面板 ----------
-  var ui = { range: 'day', page: 'overview', open: false, updateAvailable: '', updateChecked: false, debugThrowRender: false, year: new Date().getFullYear(), reviewRange: 'week', reviewYear: new Date().getFullYear(), reviewSub: 'stats', rankRange: 'week', detail: null }; // range/year 只是当前页渲染上下文，不是全局切换
+  var ui = { range: 'day', page: 'overview', open: false, updateAvailable: '', updateChecked: false, debugThrowRender: false, year: new Date().getFullYear(), reviewRange: 'week', reviewYear: new Date().getFullYear(), reviewSub: 'stats', rankRange: 'week', rankShow: 30, detail: null }; // range/year 只是当前页渲染上下文，不是全局切换
   var VALID_PAGES = ['overview', 'review', 'rank', 'board', 'settings'];
   function validPage(p) {
     if (p === 'lines') { ui.reviewSub = 'memory'; return 'review'; } // 旧回忆页签迁到回顾·回忆
@@ -3735,6 +3751,7 @@
       ? ' onload="if(this.naturalWidth&&this.naturalWidth<420)this.classList.add(\'td-img-lowres\')"'
       : '';
     return '<img class="' + cls + '" src="' + src + '" alt="" loading="lazy" ' +
+      (cls === 'td-line-ava' ? 'width="52" height="64" ' : '') +
       'decoding="async"' + onload + ' onerror="' + onerr + '">' +
       '<span class="' + fbCls + '" aria-hidden="true">' + fb + '</span>';
   }
@@ -5318,17 +5335,22 @@
   function renderRank(st) {
     var L = rankPeriodLabel();
     var maxMin = st.ranking.length ? st.ranking[0].minutes : 1;
-    var rows = st.ranking.slice(0, 8).map(function (c, i) {
+    var showN = Math.max(30, ui.rankShow || 30); // 长列表分批：先30名，加载更多再加30，不一次画上百行
+    var rows = st.ranking.slice(0, showN).map(function (c, i) {
+      var nameCls = 'td-rank-name' + (String(c.name || '').length > 14 ? ' td-rank-name-xlong' : String(c.name || '').length > 8 ? ' td-rank-name-long' : '');
       return '<div class="td-rank"><span class="td-rank-no' + (i === 0 ? ' first' : '') + '">' + (i + 1) + '</span>' +
         avatarImg(c.avatar, c.name, 'td-line-ava', 'td-line-fb') +
-        '<div class="td-rank-main"><div class="td-rank-top"><span class="td-rank-name">' + esc(c.name) + '</span>' +
-        '<span class="td-rank-note">' + fmtDur(c.minutes) + ' · ' + c.floors + ' 楼</span></div>' +
+        '<div class="td-rank-main"><span class="' + nameCls + '">' + esc(c.name) + '</span>' +
+        '<span class="td-rank-note">' + fmtDur(c.minutes) + ' · ' + c.floors + ' 楼</span>' +
         '<div class="td-rank-track"><div class="td-rank-fill' + (i === 0 ? ' first' : '') + '" style="background:' +
         ['var(--td-accent2)','var(--td-accent)','var(--td-accent3)','var(--td-gold)'][i % 4] +
         ';width:' +
         Math.max(4, Math.round(c.minutes / maxMin * 100)) + '%"></div></div></div>' +
-        '<button class="td-rank-go td-clickable"' + charAttrs(c.avatar, c.name) + '>看他 ›</button></div>';
+        '<button class="td-rank-go td-clickable" aria-label="看' + esc(c.name) + '的陪伴详情"' + charAttrs(c.avatar, c.name) + '>看他 ›</button></div>';
     }).join('');
+    var moreBtn = st.ranking.length > showN
+      ? '<button class="td-btn td-rank-more" data-td-action="rank-more">加载更多（已显示 ' + Math.min(showN, st.ranking.length) + ' / 共 ' + st.ranking.length + ' 位）</button>'
+      : (st.ranking.length > 30 ? '<p class="td-sub" style="margin-top:16px;text-align:center">共 ' + st.ranking.length + ' 位，都显示完了</p>' : '');
     return '<div class="td-masthead">' +
       '<div class="td-masthead-title">' + L + '角色排行</div>' +
       '<div class="td-masthead-sub">' + L + '最常陪你的人，按陪伴时长排。下面的周期只管这一页；关键词和题材在「回顾」页。</div>' +
@@ -5337,7 +5359,7 @@
       (scanState.running
         ? '<p class="td-sub" id="td-rank-scanning" style="margin-top:10px">扫描中，数据还不全，排行先按已扫到的算，扫完会自动更新。</p>'
         : '') +
-      (rows || '<div class="td-board-state">' + emptyArt() +
+      (rows ? rows + moreBtn : '<div class="td-board-state">' + emptyArt() +
         '<div class="td-board-state-title">' + L + '还没有排行</div>' +
         '<p>这段时间还没聊过，换个周期看看，或者去开一条新线。</p></div>');
   }
@@ -5915,7 +5937,7 @@
     var reviewSubBtn = t.closest ? t.closest('[data-td-review-sub]') : null;
     if (reviewSubBtn) { ui.reviewSub = reviewSubBtn.getAttribute('data-td-review-sub'); renderBody(); return; }
     var rankRangeBtn = t.closest ? t.closest('[data-td-rank-range]') : null;
-    if (rankRangeBtn) { ui.rankRange = rankRangeBtn.getAttribute('data-td-rank-range'); renderBody(); maybeBackfillPending(); return; }
+    if (rankRangeBtn) { ui.rankRange = rankRangeBtn.getAttribute('data-td-rank-range'); ui.rankShow = 30; renderBody(); maybeBackfillPending(); return; }
     var pageBtn = t.closest ? t.closest('[data-td-page]') : null;
     if (pageBtn) {
       if (ui.detail) { recordClick('char-detail', '切页签清掉详情页', '页签'); ui.detail = null; }
@@ -5929,7 +5951,9 @@
     if (!btn) { recordClick('', '没找到可点元素', describeTapTarget(e.target)); return; }
     var action = btn.getAttribute('data-td-action');
     try {
-      if (action === 'theme') {
+      if (action === 'rank-more') {
+        ui.rankShow = (ui.rankShow || 30) + 30; renderBody();
+      } else if (action === 'theme') {
         settings.theme = btn.getAttribute('data-td-theme-id');
         saveSettings(); renderBody();
         toast('已换成「' + (THEMES.filter(function (x) { return x.id === settings.theme; })[0] || {}).name + '」');
@@ -6183,7 +6207,7 @@
         // 每一次面板内按下都记目标类名，哪怕没认出 action，下次截图一眼定位
         if (ui.open && e.target && e.target.closest && e.target.closest('#td-overlay')) {
           recordClick('按下', btn
-            ? '认出 ' + (btn.getAttribute('data-td-action') || btn.getAttribute('data-td-page') || btn.getAttribute('data-td-sheet') || 'nav')
+            ? '认出 ' + (btn.getAttribute('data-td-action') || btn.getAttribute('data-td-page') || btn.getAttribute('data-td-sheet') || 'nav') + (btn.getAttribute('data-td-name') ? '：' + btn.getAttribute('data-td-name') : '')
             : '没认出可点元素', describeTapTarget(e.target));
         }
         if (btn && btn.getAttribute('data-td-action') === 'char-detail') {
