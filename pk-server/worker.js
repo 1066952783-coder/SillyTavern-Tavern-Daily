@@ -39,7 +39,7 @@ const TIER_MAP = {
 function json(data, status = 200) {
   return new Response(JSON.stringify(data), {
     status,
-    headers: { 'Content-Type': 'application/json; charset=utf-8', ...CORS },
+    headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', ...CORS },
   });
 }
 function clampNum(v, max) {
@@ -288,7 +288,7 @@ export default {
       const rows = range === 'total' ? boards.total
         : range === 'month' ? (boards.month.month === date.slice(0, 7) ? boards.month.rows : [])
         : (boards.today.date === date ? boards.today.rows : []);
-      return json({ range, date, rows: rows.slice(0, 50).map(publicRow), champion: currentChampion(boards, date) });
+      return json({ range, date, updatedAt: Date.now(), rows: rows.slice(0, 50).map(publicRow), champion: currentChampion(boards, date) });
     }
 
     // 浏览器打开根路径：简单 HTML 榜单页（面板被 CSP 拦截时也能看）
@@ -327,7 +327,7 @@ export default {
         table('综合榜', boards.total, 'total', false) +
         '<p class="rule">蝉联规则：每天结算今日榜第一名，同一个人连续夺冠天数 +1，改名不断蝉联；换人或断档重新从 1 天算。改名不丢排名。</p>' +
         '</main></body></html>';
-      return new Response(html, { headers: { 'Content-Type': 'text/html; charset=utf-8', ...CORS } });
+      return new Response(html, { headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', ...CORS } });
     }
 
     return json({ error: '没这个接口，用 POST /report、POST /remove 或 GET /board' }, 404);

@@ -1,4 +1,4 @@
-/* 酒馆日报 v0.6.1
+/* 酒馆日报 v0.6.2
  * 像年度总结一样看自己在酒馆的日子：几点在聊、和哪张卡聊、聊了多久、
  * 推进了几条剧情线、关键词、题材占比、称号。
  * 日/周/月/年四档，八套美化主题。
@@ -8,14 +8,14 @@
  */
 (function () {
   'use strict';
-  var VERSION = '0.6.1';
+  var VERSION = '0.6.2';
   var DEFAULT_PK_SERVER = 'https://tavern-pk.mary123456abcat.workers.dev'; // 官方榜（公开地址）
   var SUMMARY_SCHEMA = 4; // 摘要结构版本：升级不触发全量补扫，缺字段用默认值
   var SCAN_FETCH_LIMIT = 300; // 首次/补扫单次最多拉全文条数，防 1643 条线卡死
   var SCAN_RECENT_DAYS = 90; // 常规扫描只拉近 90 天有活动的线全文
   var BACKFILL_BATCH = 150; // 待补线后台每批上限，空闲分批补完不卡
   var BACKFILL_FAIL_MAX = 2; // 同一条线连续读失败这么多次就先跳过，不堵后面的线
-  var CHANGELOG = 'v0.6.1：修角色排行楼层全一样——去重指纹太粗（同时间+同状态栏开头就误判重复），现在按全文+字数+时间去重，分支复制仍不重复算；旧缓存统计时也自动纠正，不用重扫。';
+  var CHANGELOG = 'v0.6.2：修排行榜两台手机对不上——拉榜强制绕过浏览器缓存（no-store+时间戳），打开榜单页必拉最新，上报后自动拉最新榜，榜下显示数据更新时间；服务器同步可能慢几十秒，刷新后以更新时间为准。刷新酒馆不再回退旧版：热更新缓存新版优先、旧副本自停。';
   var REPO = '1066952783-coder/SillyTavern-Tavern-Daily';
   var SETTINGS_KEY = 'tavern_daily_settings_v1';
   var CACHE_KEY = 'tavern_daily_cache_v2';
@@ -4442,6 +4442,7 @@
     var ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
     var timer = ctrl ? setTimeout(function () { try { ctrl.abort(); } catch (e) {} }, 10000) : null;
     var o = opts || {};
+    if (!o.cache) o.cache = 'no-store'; // 榜单绝不吃浏览器HTTP缓存，两台手机才对得上
     if (ctrl) o.signal = ctrl.signal;
     return hostWin.fetch(url, o).then(function (r) {
       if (timer) clearTimeout(timer);
@@ -4500,7 +4501,7 @@
       pkAutoState.boardError = '';
       return Promise.resolve(pkAutoState.boardRows);
     }
-    var url = pkServerBase() + '/board?range=' + range + '&date=' + dateKey(Date.now());
+    var url = pkServerBase() + '/board?range=' + range + '&date=' + dateKey(Date.now()) + '&_=' + Date.now(); // 时间戳绕HTTP/边缘缓存
     log('拉取排行榜：' + range + ' 榜');
     pkAutoState.boardLoading = true;
     // 拉不到自动退避重试2次（网络抖动常见），日志只记最后结果不刷屏
@@ -5218,8 +5219,10 @@
         '<div class="tdaily-my-strip-gap">你的' + rangeLab + ' ' + fmtDur(myVal) + '</div></div></div>' +
         '<div class="tdaily-board-skel" aria-hidden="true"><i></i><i></i><i></i></div>';
     }
+    var fetchedAt = pkAutoState.boardFetchedAt[range] || 0;
+    var fetchedTxt = fetchedAt ? ('数据更新于 ' + ('0' + new Date(fetchedAt).getHours()).slice(-2) + ':' + ('0' + new Date(fetchedAt).getMinutes()).slice(-2) + ':' + ('0' + new Date(fetchedAt).getSeconds()).slice(-2) + ' · 服务器同步可能慢几十秒，对不上点刷新 · ') : '';
     return '<div class="tdaily-card tdaily-board-card" id="tdaily-pk-board-card">' + boardHeadHtml(title, sub) + tabs + body +
-      '<div class="tdaily-board-foot">只显示昵称、时长和段位，改名不丢排名 · 蝉联按天结算，改名不断 · ' +
+      '<div class="tdaily-board-foot">' + fetchedTxt + '只显示昵称、时长和段位，改名不丢排名 · 蝉联按天结算，改名不断 · ' +
       '<a href="' + esc(pkServerBase()) + '/" target="_blank" rel="noopener">在浏览器打开榜单</a></div></div>';
   }
   // 总览只留紧凑入口卡，完整榜单在「榜单」页；总览不拉榜，保流畅
@@ -5294,8 +5297,8 @@
     var fresh = hadCache && Date.now() - (pkAutoState.boardFetchedAt[range] || 0) < PK_BOARD_CACHE;
     reportPkAuto().then(function (did) {
       if (!ui.open || ui.page !== 'board') return;
-      if (!did && fresh) return; // 缓存还新且没新上报，不重复拉
-      return fetchPkBoard(range, { force: !!did })
+      // 打开榜单页必拉最新（先显示缓存垫底）；上报成功更要拉，免得自己那行还是旧的
+      return fetchPkBoard(range, { force: true })
         .then(function () { if (ui.open && ui.page === 'board') renderBody(); });
     });
   }
@@ -6525,6 +6528,22 @@
       try { toast('日报刚更新完还没接上，刷新一下酒馆再点', 'warning'); } catch (e) {}
       return;
     }
+    // 加载头正在异步切换到热更新新版：等它切完再开，绝不先开旧版面板
+    try {
+      var ptr = JSON.parse(hostWin.localStorage.getItem(MAIN_CACHE_KEY + '_ptr') || 'null');
+      if (hostWin.__tdailySwitchPending && ptr && ptr.version && verCmp(ptr.version, VERSION) > 0 && !hostWin.__tdailyOpenWaited) {
+        hostWin.__tdailyOpenWaited = true;
+        var waitT0 = Date.now();
+        var waitTimer = setInterval(function () {
+          var live = hostWin.__tavernDaily;
+          if ((live && verCmp(live.version, VERSION) > 0) || !hostWin.__tdailySwitchPending || Date.now() - waitT0 > 4000) {
+            clearInterval(waitTimer); hostWin.__tdailyOpenWaited = false;
+            if (live && live.open && live._iid !== instanceId) live.open(); else openPanel();
+          }
+        }, 100);
+        return;
+      }
+    } catch (e) {}
     var openT0 = perfNow();
     try {
       openPanelInner();
@@ -7138,16 +7157,19 @@
     });
   }
   function loadMainCache() {
+    // IDB 与本地镜像谁新用谁：旧 IDB 不许盖掉新镜像（刷新回退旧版的根源之一）
+    var mirror = null;
+    try {
+      var raw = hostWin.localStorage.getItem(MAIN_CACHE_KEY);
+      if (raw) { var c = JSON.parse(raw); if (c && c.version && c.code) mirror = c; }
+    } catch (e) {}
     return idbGet('main_cache').then(function (v) {
-      if (v && v.version && v.code) return v;
-      throw new Error('idb empty');
-    }).catch(function () {
-      try {
-        var raw = hostWin.localStorage.getItem(MAIN_CACHE_KEY);
-        if (raw) { var c = JSON.parse(raw); if (c && c.version && c.code) return c; }
-      } catch (e) {}
-      return null;
-    });
+      if (v && v.version && v.code) {
+        if (mirror && verCmp(mirror.version, v.version) > 0) return mirror;
+        return v;
+      }
+      return mirror;
+    }).catch(function () { return mirror; });
   }
   function loadMainCachePrev() {
     return idbGet('main_cache_prev').then(function (v) {
