@@ -1,4 +1,4 @@
-/* 酒馆日报 v0.6.6
+/* 酒馆日报 v0.6.7
  * 像年度总结一样看自己在酒馆的日子：几点在聊、和哪张卡聊、聊了多久、
  * 推进了几条剧情线、关键词、题材占比、称号。
  * 日/周/月/年四档，八套美化主题。
@@ -8,14 +8,14 @@
  */
 (function () {
   'use strict';
-  var VERSION = '0.6.6';
+  var VERSION = '0.6.7';
   var DEFAULT_PK_SERVER = 'https://tavern-pk.mary123456abcat.workers.dev'; // 官方榜（公开地址）
   var SUMMARY_SCHEMA = 7; // v7: 开场白/空/纯状态栏只计陪伴时长不计楼（v6整条删掉把累计830算成696），升级自动重读全文纠正
   var SCAN_FETCH_LIMIT = 300; // 首次/补扫单次最多拉全文条数，防 1643 条线卡死
   var SCAN_RECENT_DAYS = 90; // 常规扫描只拉近 90 天有活动的线全文
   var BACKFILL_BATCH = 200; // 待补线后台每批上限，空闲分批补完不卡
   var BACKFILL_FAIL_MAX = 2; // 同一条线连续读失败这么多次就先跳过，不堵后面的线
-  var CHANGELOG = 'v0.6.6：累计时长修准——开场白只算陪伴时长不算楼数（上一版整条删掉开场白，几千条线每条少算读开场白的时间，累计被算小一百多小时），升级后自动重扫纠正；完整快照不被更小的数据覆盖，累计明显变小会先按旧记录显示并提示自动核对；今日封面时长和下面总时长统一口径，不再一个3小时一个2小时。v0.6.5：补全进度修准——已补全/还差/百分比/进度条统一一个数，进度只增不减并持久化，关面板继续补、开面板也慢慢补不再死活不变；补全提速（每批200条、并发提高、不再每批重算全量统计和反复整库保存）；设置里补全进度下直接能看状态、速度、预计和最近补全记录。v0.6.4：楼数口径修准——1楼=1条实际消息，你和AI都算，开场白/系统/隐藏/空消息不算，新开线只看开场白不再显示1楼；分支复制只算一次，周期按发出/回完时间归属，旧统计打开就自动重扫纠正（全是7楼不用手动重新计算），多角色同楼数异常自动自检重扫。v0.6.3：升级后旧统计自动重扫纠正楼层（全是7楼不用卸载）；打开日报就检查更新，有新版标题旁提示、自己点才更新，绝不自动更新。v0.6.2：修排行榜两台手机对不上——拉榜强制绕过浏览器缓存（no-store+时间戳），打开榜单页必拉最新，上报后自动拉最新榜，榜下显示数据更新时间；服务器同步可能慢几十秒，刷新后以更新时间为准。刷新酒馆不再回退旧版：热更新缓存新版优先、旧副本自停。';
+  var CHANGELOG = 'v0.6.7：补全死循环修掉——分支副本算已处理不再永远待补，补全真结束不再反复开批次；进度按真实摘要算（旧高水位不再把还差上千条显示成还差3条100%），没补完百分比最高99%；点重新计算优先打断后台补全立刻开始，不再排队等不到；设置按钮点下立刻有按下反馈并记诊断，长按松手也算点。v0.6.6：累计时长修准——开场白只算陪伴时长不算楼数（上一版整条删掉开场白，几千条线每条少算读开场白的时间，累计被算小一百多小时），升级后自动重扫纠正；完整快照不被更小的数据覆盖，累计明显变小会先按旧记录显示并提示自动核对；今日封面时长和下面总时长统一口径，不再一个3小时一个2小时。v0.6.5：补全进度修准——已补全/还差/百分比/进度条统一一个数，进度只增不减并持久化，关面板继续补、开面板也慢慢补不再死活不变；补全提速（每批200条、并发提高、不再每批重算全量统计和反复整库保存）；设置里补全进度下直接能看状态、速度、预计和最近补全记录。v0.6.4：楼数口径修准——1楼=1条实际消息，你和AI都算，开场白/系统/隐藏/空消息不算，新开线只看开场白不再显示1楼；分支复制只算一次，周期按发出/回完时间归属，旧统计打开就自动重扫纠正（全是7楼不用手动重新计算），多角色同楼数异常自动自检重扫。v0.6.3：升级后旧统计自动重扫纠正楼层（全是7楼不用卸载）；打开日报就检查更新，有新版标题旁提示、自己点才更新，绝不自动更新。v0.6.2：修排行榜两台手机对不上——拉榜强制绕过浏览器缓存（no-store+时间戳），打开榜单页必拉最新，上报后自动拉最新榜，榜下显示数据更新时间；服务器同步可能慢几十秒，刷新后以更新时间为准。刷新酒馆不再回退旧版：热更新缓存新版优先、旧副本自停。';
   var REPO = '1066952783-coder/SillyTavern-Tavern-Daily';
   var SETTINGS_KEY = 'tavern_daily_settings_v1';
   var CACHE_KEY = 'tavern_daily_cache_v2';
@@ -933,7 +933,8 @@
     ensureCacheShape();
     var old = cache.chats[job.key];
     if (old && !old.estimated && Array.isArray(old.msgs) && old.msgs.length) {
-      old.pending = true;
+      if (job.branchDup) { old.branchDup = true; old.pending = false; delete cache.pending[job.key]; }
+      else old.pending = true;
       return old;
     }
     var lastTs = jobLastTs(job);
@@ -948,7 +949,7 @@
       estimated: true, pending: true
     };
     if (job.group) s.isGroup = true;
-    if (job.branchDup) s.branchDup = true;
+    if (job.branchDup) { s.branchDup = true; s.pending = false; delete cache.pending[job.key]; } // 分支副本只估算=已处理，绝不留待补队列反复补
     cache.chats[job.key] = s;
     scanState.estimated++;
     return s;
@@ -1188,9 +1189,12 @@
       // （旧版关面板→stop→backfillPaused=true，开面板又暂停补全，两头堵死=死活不变）
       if (scanState.stop && scanState.stopReason === 'user') backfillPaused = true;
       if (scanState.backfill) { var bpFin = backfillProgress(); log('本批补全结束：已补全 ' + bpFin.done + '/' + bpFin.total + '（' + bpFin.pct + '%），还差 ' + bpFin.pending + ' 条'); }
-      if (!backfillPaused && Object.keys(cache.pending).length) {
+      pruneDonePending();
+      if (!backfillPaused && !(recalcState.running && recalcState.phase === '排队') && actionablePendingCount() > 0) {
         backfillQueued = false;
-        scheduleIdleBackfill(150); // 分批补完为止，面板开/关都继续
+        scheduleIdleBackfill(150); // 分批补完为止，面板开/关都继续；只剩分支副本/卡住线就真结束不循环开批次
+      } else if (scanState.backfill && !Object.keys(cache.pending).length) {
+        log('补全队列已清空，补全结束，不再开新批次');
       }
       return true;
     });
@@ -1391,13 +1395,23 @@
     var n = 0;
     Object.keys(cache.pending).forEach(function (k) {
       var sm = cache.chats[k], pend = cache.pending[k];
+      // 分支副本只估算就是完成，指纹对不上也清出队列（3条分支永远待补根源）
+      if (sm && sm.branchDup) { sm.pending = false; delete cache.pending[k]; n++; return; }
       if (summaryDone(sm) && fpMatches(sm.fp, (pend && pend.item) || {})) { delete cache.pending[k]; n++; }
     });
     return n;
   }
+  function actionablePendingCount() {
+    ensureCacheShape(); pruneDonePending();
+    return Object.keys(cache.pending).filter(function (k) {
+      var j = cache.pending[k], sm = cache.chats[k];
+      return j && j.file && (j.failCount || 0) < BACKFILL_FAIL_MAX && !(sm && sm.branchDup);
+    }).length;
+  }
   function backfillProgress() {
     ensureCacheShape();
     dedupeCacheKeys();
+    pruneDonePending(); // 分支副本/已补好线先清出队列，进度与队列同源
     var chatKeys = Object.keys(cache.chats);
     var queueOnly = Object.keys(cache.pending).filter(function (k) { return !cache.chats[k]; }).length;
     var total = chatKeys.length + queueOnly;
@@ -1407,11 +1421,12 @@
     var stuck = pendKeys.filter(function (k) { return (cache.pending[k].failCount || 0) >= BACKFILL_FAIL_MAX; }).length;
     var high = cache.bpHigh || null;
     if (!high) { try { high = JSON.parse(hostWin.localStorage.getItem(BP_HIGH_KEY) || 'null'); } catch (e) { high = null; } }
+    if (high && high.schema !== SUMMARY_SCHEMA) high = null; // 摘要升级要重读全文，旧高水位不许掩盖真实待补（还差1343显示还差3根源）
     if (high && total > 0 && high.total && total < high.total * 0.5) high = null; // 清缓存/换库重置
     var done = doneRaw;
     if (high && high.done > done) done = Math.min(high.done, total);
     if (doneRaw > ((high && high.done) || 0) || (high && high.total !== total && doneRaw >= high.done)) {
-      high = { done: Math.max(doneRaw, (high && high.done) || 0), total: total, at: Date.now() };
+      high = { done: Math.max(doneRaw, (high && high.done) || 0), total: total, at: Date.now(), schema: SUMMARY_SCHEMA };
       cache.bpHigh = high;
       try { hostWin.localStorage.setItem(BP_HIGH_KEY, JSON.stringify(high)); } catch (e) {}
       done = Math.min(high.done, total);
@@ -1435,7 +1450,7 @@
       : (typeof backfillPaused !== 'undefined' && backfillPaused) ? '已暂停，点下面「重试这些线」或重新扫描继续'
       : '排队中，马上继续补';
     return { done: done, doneRaw: doneRaw, total: total, pending: pending, queue: pendKeys.length,
-      stuck: stuck, pct: total ? Math.round(done / total * 100) : 100,
+      stuck: stuck, pct: !total ? 100 : (pending > 0 ? Math.min(99, Math.floor(done / total * 100)) : 100), // 没补完绝不四舍五入成100%
       etaSec: pending ? backfillRate.etaSec : 0, ratePerMin: rate, running: running, status: status,
       lastAt: high && high.at ? high.at : 0 };
   }
@@ -1447,10 +1462,11 @@
   var backfillTimer = 0, backfillPaused = false;
   function scheduleIdleBackfill(delayMs) {
     if (destroyed || backfillPaused) return;
+    if (typeof recalcState !== 'undefined' && recalcState.running && recalcState.phase === '排队') return; // 重新计算优先，补全不许抢跑重启
     if (backfillTimer && (delayMs || 8000) >= 3000) return;
     if (backfillTimer) cancelIdleBackfill(); // 更急的调度顶掉慢的
     ensureCacheShape();
-    if (!Object.keys(cache.pending).length) return;
+    if (!actionablePendingCount()) return; // 只剩分支/卡住线不再调度空批次
     var fire = function () {
       backfillTimer = 0;
       if (destroyed || backfillPaused) return;
@@ -1470,18 +1486,21 @@
   }
   // 后台分批补待补线（面板开/关都行），不堵 UI，可关可切 tab
   function scanPendingBackfill(onProgress) {
+    if (recalcState.running && recalcState.phase === '排队') return Promise.resolve(false); // 重新计算排队中，补全让路
     if (scanState.running || destroyed) { backfillQueued = true; return Promise.resolve(false); }
     return waitCacheReady().then(function () {
       if (!cacheReadySettled) return false; // 缓存没读完不补扫
       ensureCacheShape();
       pruneDonePending(); // 已补好的线清出队列，不重复拉全文（慢+进度乱根源）
       var allPending = Object.keys(cache.pending).map(function (k) { return cache.pending[k]; })
-        .filter(function (j) { var sm = cache.chats[j.key]; return j && j.key && j.file && !(summaryDone(sm) && fpMatches(sm.fp, j.item || {})); });
+        .filter(function (j) { var sm = cache.chats[j.key]; return j && j.key && j.file && !(sm && sm.branchDup) && !(summaryDone(sm) && fpMatches(sm.fp, j.item || {})); });
       var jobs = allPending.filter(function (j) { return (j.failCount || 0) < BACKFILL_FAIL_MAX; })
         .sort(function (a, b) { return (a.failCount || 0) - (b.failCount || 0) || jobLastTs(b) - jobLastTs(a); })
         .slice(0, BACKFILL_BATCH); // 只取本批，不再每批把剩余上千条重新排队处理（O(n²) 越补越慢）
       if (!jobs.length) {
-        if (allPending.length) log('还有 ' + allPending.length + ' 条线连续读失败先跳过，不堵补全；点重新扫描/重新计算会再试');
+        pruneDonePending();
+        if (allPending.length) log('还有 ' + allPending.length + ' 条线连续读失败先跳过，补全到此结束不反复开批次；点重新扫描/重新计算会再试');
+        else log('补全队列已清空，补全结束');
         return false;
       }
       backfillRate = { startAt: Date.now(), startDone: backfillProgress().done, etaSec: 0 };
@@ -1501,8 +1520,9 @@
   }
   function maybeBackfillPending(onProgress) {
     if (backfillPaused) return; // 只有用户点停止才暂停；开/关面板都继续补
+    if (recalcState.running && recalcState.phase === '排队') return;
     ensureCacheShape();
-    if (!Object.keys(cache.pending).length) return;
+    if (!actionablePendingCount()) return;
     if (scanState.running) { backfillQueued = true; return; }
     scanPendingBackfill(onProgress || function () {
       updateScanUi(); // 开着面板只刷进度数字，不整页重渲染
@@ -1529,24 +1549,26 @@
       return Promise.resolve(false);
     }
     if (scanState.running) {
-      // 忙碌不装没反应：立刻显示排队，扫描/补全一结束自动开始
+      // 重新计算优先：立刻打断后台补全/扫描批次（在飞的几条读完就停），不再排队等补全一轮轮重启永不开始
       recalcState = { running: true, stop: false, phase: '排队', done: 0, total: 1,
-        message: '正在' + (scanState.backfill ? '补全' : '扫描') + '，等它结束自动开始重新计算，不用再点' };
+        message: '已收到，正在停下后台' + (scanState.backfill ? '补全' : '扫描') + '，马上开始重新计算…' };
       recalcProgressUi(); toast(recalcState.message);
-      log('重新计算已排队：等当前' + (scanState.backfill ? '补全' : '扫描') + '结束自动开始');
+      log('重新计算优先：打断当前' + (scanState.backfill ? '补全' : '扫描') + '批次，停下后立刻开始');
+      cancelIdleBackfill(); backfillQueued = false;
+      scanState.stop = true; scanState.stopReason = 'recalc';
       return new Promise(function (resolve) {
         var waited = 0;
         recalcQueuedTimer = setInterval(function () {
-          waited += 1000;
+          waited += 200;
           if (recalcState.stop || destroyed) { clearInterval(recalcQueuedTimer); recalcState.running = false; recalcState.message = '已取消重新计算'; recalcProgressUi(); resolve(false); return; }
           if (!scanState.running) {
             clearInterval(recalcQueuedTimer); recalcState.running = false;
             resolve(recalculateAllTimes(onProgress));
           } else if (waited % 10000 === 0) {
-            recalcState.message = '还在等' + (scanState.backfill ? '补全' : '扫描') + '结束（已等 ' + Math.round(waited / 1000) + ' 秒），结束后自动重新计算';
+            recalcState.message = '正在停下后台' + (scanState.backfill ? '补全' : '扫描') + '（已等 ' + Math.round(waited / 1000) + ' 秒），停下立刻重新计算';
             recalcProgressUi();
           }
-        }, 1000);
+        }, 200);
       });
     }
     recalcState = { running: true, stop: false, phase: '备份', done: 0, total: 0, message: '准备重新计算…' };
@@ -1571,23 +1593,24 @@
           Math.min(scanProcessed(), st.found || 0) + '/' + (st.found || 0) + ' 条');
       }, { fullScan: true, silent: true }).then(function () {
         resetPendingFails();
-        ensureCacheShape();
-        var initialPending = Object.keys(cache.pending).length;
+        ensureCacheShape(); pruneDonePending(); // 分支副本算完成，不进重新计算待补数
+        recalcState.phase = '补全';
+        var initialPending = actionablePendingCount();
       recalcState.total = Math.max(1, initialPending);
       note(initialPending ? '先补全待补的 ' + initialPending + ' 条线，再重算时间…' : '没有待补线，直接用最新算法重算…');
       function loop() {
-        ensureCacheShape();
-        var pending = Object.keys(cache.pending).length;
+        ensureCacheShape(); pruneDonePending();
+        var pending = actionablePendingCount();
         recalcState.done = Math.max(0, initialPending - pending);
         if (recalcState.stop || destroyed) return Promise.resolve('stopped');
         if (!pending) return Promise.resolve('done');
         note('补全中：还差 ' + pending + ' 条线（已补 ' + recalcState.done + '/' + initialPending + '）');
         return scanPendingBackfill(function () {
-          var left = Object.keys(cache.pending || {}).length;
+          var left = actionablePendingCount();
           recalcState.done = Math.max(0, initialPending - left);
           recalcProgressUi();
         }).then(function () {
-          var left2 = Object.keys(cache.pending || {}).length;
+          var left2 = actionablePendingCount();
           if (left2 >= pending) return 'stuck'; // 读失败的线补不动，别死循环
           return loop();
         });
@@ -1668,6 +1691,7 @@
       if (bk && branchSeen[bk]) {
         job.branchDup = true;
         scanState.branchDup++;
+        delete cache.pending[job.key]; // 分支副本算已处理
         ensureEstimatedSummary(job);
         cacheDirty = true;
         return;
@@ -6932,6 +6956,7 @@
     if (rankRangeBtn) { ui.rankRange = rankRangeBtn.getAttribute('data-tdaily-rank-range'); ui.rankShow = 30; renderBody(); maybeBackfillPending(); return; }
     var pageBtn = t.closest ? t.closest('[data-tdaily-page]') : null;
     if (pageBtn) {
+      recordClick('page:' + pageBtn.getAttribute('data-tdaily-page'), '已收到，正在切页', String(pageBtn.textContent || '').trim().slice(0, 24));
       if (ui.detail) { recordClick('char-detail', '切页签清掉详情页', '页签'); ui.detail = null; }
       ui.page = validPage(pageBtn.getAttribute('data-tdaily-page'));
       syncNav(); // 选中态立刻变
@@ -6946,6 +6971,7 @@
       ? btnOverride : (t.closest ? t.closest('[data-tdaily-action]') : null);
     if (!btn) { recordClick('', '没找到可点元素', describeTapTarget(e.target)); return; }
     var action = btn.getAttribute('data-tdaily-action');
+    try { btn.classList.add('tdaily-pressed'); setTimeout(function () { try { btn.classList.remove('tdaily-pressed'); } catch (e2) {} }, 450); } catch (e3) {}
     try {
       if (action === 'rank-more') {
         ui.rankShow = (ui.rankShow || 30) + 30; renderBody();
@@ -7249,19 +7275,22 @@
           }, 60);
           return;
         }
-        if (btn && btn.getAttribute('data-tdaily-action') === 'char-detail') {
-          btn.classList.add('tdaily-pressed'); // 立刻可见反馈：点到了
-          setTimeout(function () { try { btn.classList.remove('tdaily-pressed'); } catch (err) {} }, 400);
+        if (btn && (btn.getAttribute('data-tdaily-action') || btn.getAttribute('data-tdaily-sheet'))) {
+          btn.classList.add('tdaily-pressed'); // 所有按钮按下立刻可见反馈，不等松手/重渲染
+          setTimeout(function () { try { btn.classList.remove('tdaily-pressed'); } catch (err) {} }, 450);
         }
       } catch (err) {}
     };
     var upH = function (e) {
       var p = tapPoint(e);
+      var upBtn = null; try { upBtn = findTapButton(e); } catch (err) {}
+      var longPress = tapDown && Date.now() - tapDown.t > 600;
       if (tapDown && (tapDown.moved || Math.abs(p.x - tapDown.x) > 8 || Math.abs(p.y - tapDown.y) > 8 ||
-          Date.now() - tapDown.t > 600)) {
+          (longPress && upBtn && upBtn.getAttribute('data-tdaily-action') === 'char-detail'))) {
         tapDown = null;
         suppressCharClickUntil = Date.now() + 400; // 滑动松手后浏览器补的 click 不许误触进详情
-        return; // 滚动/长按不算点
+        if (upBtn) recordClick(upBtn.getAttribute('data-tdaily-action') || 'nav', '滑动/长按封面不算点，已忽略', describeTapTarget(e.target));
+        return; // 滚动不算点；普通按钮长按松手照样算点（以前>600ms全吞=像没用）
       }
       tapDown = null;
       handlePanelTap(e, 'pointerup');
@@ -8039,7 +8068,7 @@
       checkUpdate: checkUpdate, doUpdate: doUpdate, cancelUpdate: cancelUpdate, fetchRemoteVersion: fetchRemoteVersion, persistMainCache: persistMainCache, loadMainCache: loadMainCache, loadMainCachePrev: loadMainCachePrev, clearMainCacheSlots: clearMainCacheSlots, validateRemoteCode: validateRemoteCode, smokeTestRemote: smokeTestRemote, switchToRemoteCode: switchToRemoteCode, hotSwitchToRemote: hotSwitchToRemote, showUpdateProgress: showUpdateProgress, checkPanelCollapse: checkPanelCollapse, ensureEntry: ensureEntry, openPanel: openPanel, raisePanel: raisePanel, selfHealMainCache: selfHealMainCache, getMainCacheInfo: function () { return mainCacheInfo; }, cleanText: cleanText, stripStatusBlocks: stripStatusBlocks, renderSettings: renderSettings, getUi: function () { return ui; }, motionAllowed: motionAllowed, themeCss: themeCss,
       parseListResponse: parseListResponse, parseChatResponse: parseChatResponse, itemFileName: itemFileName,
       itemFingerprint: itemFingerprint, scanRecent: scanRecent, includeCurrentChat: includeCurrentChat,
-      getLog: function () { return logLines.slice(); }, getBackfillLog: function () { return bfLogLines.slice(); }, summaryDone: summaryDone, pruneDonePending: pruneDonePending, dedupeCacheKeys: dedupeCacheKeys, canonicalChatKey: canonicalChatKey, deferJob: deferJob, backfillText: backfillText, backfillStatusText: backfillStatusText,
+      actionablePendingCount: actionablePendingCount, getLog: function () { return logLines.slice(); }, getBackfillLog: function () { return bfLogLines.slice(); }, summaryDone: summaryDone, pruneDonePending: pruneDonePending, dedupeCacheKeys: dedupeCacheKeys, canonicalChatKey: canonicalChatKey, deferJob: deferJob, backfillText: backfillText, backfillStatusText: backfillStatusText,
       estimateGenres: estimateGenres, gachaTagsFor: gachaTagsFor, gachaInfoFor: gachaInfoFor,
       normalizeModel: normalizeModel, extractModel: extractModel, extractModelDetail: extractModelDetail, cleanModelName: cleanModelName, computeSleep: computeSleep, computeModels: computeModels,
       parseListResponse2: parseListResponse, computeRankTier: computeRankTier, encodePk: encodePk, decodePk: decodePk, pkLeaderboard: pkLeaderboard, pkReportPayload: pkReportPayload, renderPkBoardRows: renderPkBoardRows, renderMemory: renderMemory, tierLadderHtml: tierLadderHtml, renderPk: renderPk, recalculateAllTimes: recalculateAllTimes, backupStatsCache: backupStatsCache, restoreStatsBackup: restoreStatsBackup, loadStatsBackup: loadStatsBackup, isStatsCollapse: isStatsCollapse, mergeCacheData: mergeCacheData, getRecalcState: function () { return recalcState; }, kwWeight: kwWeight, renamePk: renamePk, addPkAlias: addPkAlias, playerFp: playerFp, renderBoardPage: renderBoardPage, consentCardHtml: consentCardHtml, pkJoined: pkJoined, joinPk: joinPk, exitPk: exitPk, removePkRow: removePkRow, openCharDetail: openCharDetail, closeCharDetail: closeCharDetail, goChatWithChar: goChatWithChar, currentCharIdx: currentCharIdx, boardAvatar: boardAvatar, avatarImg: avatarImg, hdOriginalUrl: hdOriginalUrl, hdShouldSwap: hdShouldSwap, hdSwap: hdSwap, hdRestore: hdRestore, hdSetEnabled: hdSetEnabled, hdScanRoot: hdScanRoot, getHdState: function () { return { observing: !!hdObserver, swapped: hdSwapped, queued: hdQueue.length }; }, THEMES: THEMES, migrateTheme: migrateTheme, THEME_MIGRATE: THEME_MIGRATE, renderBoardEntry: renderBoardEntry, renderReview: renderReview, renderRank: renderRank, renderOverview: renderOverview, scanCountText: scanCountText, scanPct: scanPct, scanProcessed: scanProcessed, updateScanUi: updateScanUi, loadSnapshot: loadSnapshot, saveSnapshot: saveSnapshot, freezeStats: freezeStats, unfreezeStats: unfreezeStats, getFrozenStats: function () { return frozenStats; }, persistBoardCache: persistBoardCache, restoreBoardCache: restoreBoardCache, hdInOwnPanel: hdInOwnPanel, charKeywords: charKeywords, posterImgs: posterImgs, loadOpenSnapshot: loadOpenSnapshot, saveOpenSnapshot: saveOpenSnapshot, preserveImgs: preserveImgs, updateScanSlot: updateScanSlot, DEFAULT_PK_SERVER: DEFAULT_PK_SERVER, loadPk: loadPk, backupIdentity: backupIdentity, restoreIdentity: restoreIdentity, applyIdentity: applyIdentity, identitySnapshot: identitySnapshot, reportPkAuto: reportPkAuto, fetchPkBoard: fetchPkBoard, manualRefreshBoard: manualRefreshBoard, getPkAutoState: function () { return pkAutoState; }, resetPkAutoThrottle: resetPkAutoThrottle, shapeFingerprint: shapeFingerprint, availableYears: availableYears, rangeBounds: rangeBounds,
