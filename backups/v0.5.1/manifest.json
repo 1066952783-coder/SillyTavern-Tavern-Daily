@@ -1,0 +1,11 @@
+{
+  "display_name": "酒馆日报",
+  "loading_order": 100,
+  "requires": [],
+  "optional": [],
+  "js": "index.js",
+  "author": "ff",
+  "version": "0.5.1",
+  "homePage": "https://github.com/1066952783-coder/SillyTavern-Tavern-Daily",
+  "auto_update": true
+}
