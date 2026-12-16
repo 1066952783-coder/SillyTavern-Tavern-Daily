@@ -1,4 +1,4 @@
-/* 酒馆日报 v0.6.0
+/* 酒馆日报 v0.6.1
  * 像年度总结一样看自己在酒馆的日子：几点在聊、和哪张卡聊、聊了多久、
  * 推进了几条剧情线、关键词、题材占比、称号。
  * 日/周/月/年四档，八套美化主题。
@@ -8,14 +8,14 @@
  */
 (function () {
   'use strict';
-  var VERSION = '0.6.0';
+  var VERSION = '0.6.1';
   var DEFAULT_PK_SERVER = 'https://tavern-pk.mary123456abcat.workers.dev'; // 官方榜（公开地址）
   var SUMMARY_SCHEMA = 4; // 摘要结构版本：升级不触发全量补扫，缺字段用默认值
   var SCAN_FETCH_LIMIT = 300; // 首次/补扫单次最多拉全文条数，防 1643 条线卡死
   var SCAN_RECENT_DAYS = 90; // 常规扫描只拉近 90 天有活动的线全文
   var BACKFILL_BATCH = 150; // 待补线后台每批上限，空闲分批补完不卡
   var BACKFILL_FAIL_MAX = 2; // 同一条线连续读失败这么多次就先跳过，不堵后面的线
-  var CHANGELOG = 'v0.6.0：图片加载提速，首屏头像立刻出、列表先缩略图、封面先缩略图再渐进原图、失败自动重试加名字首字占位绝不空白；滑动更顺，滚动中暂停动画和原图切换、减阴影重绘。';
+  var CHANGELOG = 'v0.6.1：修角色排行楼层全一样——去重指纹太粗（同时间+同状态栏开头就误判重复），现在按全文+字数+时间去重，分支复制仍不重复算；旧缓存统计时也自动纠正，不用重扫。';
   var REPO = '1066952783-coder/SillyTavern-Tavern-Daily';
   var SETTINGS_KEY = 'tavern_daily_settings_v1';
   var CACHE_KEY = 'tavern_daily_cache_v2';
@@ -648,7 +648,7 @@
       var modelDetail = extractModelDetail(m);
       var model = modelDetail.family;
       // 瘦身元组：actTs 与 ts 接近就不存（读时回落 ts），genWait 取整秒，尾部空值截断
-      var tuple = [ts, m.is_user ? 1 : 0, len, hashStr(String(m.send_date || ts) + '|' + (m.name || '') + '|' + mes.slice(0, 200)),
+      var tuple = [ts, m.is_user ? 1 : 0, len, hashStr(String(m.send_date || ts) + '|' + (m.name || '') + '|' + mes.length + '|' + mes),
         rerollN, Math.round(genWaitN / 1000) * 1000, Math.abs(actTs - ts) > 60000 ? actTs : 0, model,
         modelDetail.raw && modelDetail.raw !== model ? modelDetail.raw : ''];
       while (tuple.length > 4 && !tuple[tuple.length - 1]) tuple.pop();
@@ -2386,8 +2386,11 @@
       for (var mi = 0; mi < msgsArr.length; mi++) {
         var m = msgsArr[mi], ts = m[0];
         if (ts >= boundsStart && ts <= boundsEnd) todayFloors++;
-        if (seen[m[3]]) continue;
-        seen[m[3]] = 1;
+        // 去重键带时间+字数：旧缓存指纹太粗（同状态栏开头误撞）统计时自动纠正；
+        // 同一条线内的消息永不互杀，只去分支副本跨线复制的那份
+        var dedupKey = m[3] + '|' + ts + '|' + (m[2] || 0);
+        if (seen[dedupKey] && seen[dedupKey] !== s.file) continue;
+        if (!seen[dedupKey]) seen[dedupKey] = s.file;
         if (ts) {
           var flOnce = tupleFloor(m);
           if (buildDerived) {
@@ -2722,6 +2725,8 @@
       onlineMin: Math.round(onlineSec / 60), onlineKnown: onlineKnown,
       firstMsgTs: firstMsgTs, lastMsgTs: lastMsgTs,
       hasData: summaries.length > 0, scannedLines: summaries.length,
+      sanity: { floorsSum: ranking.reduce(function (a, c) { return a + c.floors; }, 0),
+        floorsOk: ranking.reduce(function (a, c) { return a + c.floors; }, 0) === inRange.length },
       pendingLines: Object.keys(cache.pending || {}).length,
       estimatedLines: estimatedLines
     };
@@ -5773,7 +5778,7 @@
       rankSegHtml() +
       (scanState.running
         ? '<p class="tdaily-sub" id="tdaily-rank-scanning" style="margin-top:10px">扫描中，数据还不全，排行先按已扫到的算，扫完会自动更新。</p>'
-        : '') +
+        : (st.pendingLines ? '<p class="tdaily-sub" style="margin-top:10px">还有 ' + st.pendingLines + ' 条线待补全，楼层和时长先按已扫到的算，补完会自动更新；关掉面板也会后台补。</p>' : '')) +
       (rows ? rows + moreBtn : '<div class="tdaily-board-state">' + emptyArt() +
         '<div class="tdaily-board-state-title">' + L + '还没有排行</div>' +
         '<p>这段时间还没聊过，换个周期看看，或者去开一条新线。</p></div>');
