@@ -1,4 +1,4 @@
-/* 酒馆日报 v0.4.3
+/* 酒馆日报 v0.4.4
  * 像年度总结一样看自己在酒馆的日子：几点在聊、和哪张卡聊、聊了多久、
  * 推进了几条剧情线、关键词、题材占比、称号。
  * 日/周/月/年四档，八套美化主题。
@@ -8,14 +8,14 @@
  */
 (function () {
   'use strict';
-  var VERSION = '0.4.3';
+  var VERSION = '0.4.4';
   var DEFAULT_PK_SERVER = 'https://tavern-pk.mary123456abcat.workers.dev'; // 官方榜（公开地址）
   var SUMMARY_SCHEMA = 4; // 摘要结构版本：升级不触发全量补扫，缺字段用默认值
   var SCAN_FETCH_LIMIT = 300; // 首次/补扫单次最多拉全文条数，防 1643 条线卡死
   var SCAN_RECENT_DAYS = 90; // 常规扫描只拉近 90 天有活动的线全文
   var BACKFILL_BATCH = 150; // 待补线后台每批上限，空闲分批补完不卡
   var BACKFILL_FAIL_MAX = 2; // 同一条线连续读失败这么多次就先跳过，不堵后面的线
-  var CHANGELOG = 'v0.4.3：头像奖牌更萌、称号卡改清透奶油、详情打开更快、滑动不再误触进详情、节选剥掉状态栏、设置改抽屉、榜单先引导起昵称、单独更新存进 IndexedDB 刷新不回退旧版。';
+  var CHANGELOG = 'v0.4.4：按谷歌设计清单全审——每套主题文字对比度达标、按钮点击区放大到44px防误触、小字统一13px、间距统一刻度、去掉英文小标和重阴影大渐变、动画更短更顺。';
   var REPO = '1066952783-coder/SillyTavern-Tavern-Daily';
   var SETTINGS_KEY = 'tavern_daily_settings_v1';
   var CACHE_KEY = 'tavern_daily_cache_v2';
@@ -3471,6 +3471,77 @@
       '.td-consent .td-pk-input{width:100%;box-sizing:border-box}',
       '.td-consent{border:1px solid var(--td-line);background:var(--td-surface)}',
       '.td-detail-page .td-sheet-btns .td-btn{touch-action:manipulation}',
+
+      /* v0.4.4 谷歌设计全审：对比度AA/44px点击区/字阶收敛/间距刻度/去装饰/流畅 */
+      '#td-modal{--td-on-accent:#ffffff}',
+      '#td-modal[data-td-theme="nocturne"]{--td-accent2:#8d5f3d;--td-accent3:#4d7064;--td-gold:#816429;}',
+      '#td-modal[data-td-theme="cream"]{--td-accent:#36755d;--td-accent2:#985945;--td-accent3:#4f6d81;--td-gold:#80653b;}',
+      '#td-modal[data-td-theme="mist"]{--td-accent:#275c89;--td-accent2:#7e4c3c;--td-accent3:#336153;--td-gold:#635835;}',
+      '#td-modal[data-td-theme="sakura"]{--td-accent:#994264;--td-accent2:#894d62;--td-accent3:#3a6857;--td-gold:#785a30;}',
+      '#td-modal[data-td-theme="celadon"]{--td-accent:#436e60;--td-accent2:#aa4835;--td-accent3:#7f6128;--td-gold:#76643d;}',
+      '#td-modal[data-td-theme="peach"]{--td-accent:#2d735a;--td-accent2:#9e5236;--td-accent3:#94546a;--td-gold:#85612a;--td-quote:#995639;}',
+      '#td-modal[data-td-theme="bluetears"]{--td-accent2:#276790;--td-accent3:#8c5442;--td-gold:#73603c;}',
+      '#td-modal[data-td-theme="pinkgold"]{--td-accent2:#8d5f3d;--td-accent3:#4d7064;--td-gold:#866320;}',
+      '#td-modal[data-td-theme="magazine"]{--td-accent2:#995438;--td-accent3:#4d697d;--td-gold:#826129;}',
+      '#td-modal[data-td-theme="mint"]{--td-accent2:#9c5925;--td-accent3:#407461;--td-gold:#87652a;}',
+      '#td-modal[data-td-theme="warmpaper"]{--td-accent:#7f531c;--td-accent2:#82521d;--td-accent3:#54613b;--td-gold:#785711;--td-quote:#765732;}',
+      '#td-modal[data-td-theme="pinkmilk"]{--td-accent:#903e51;--td-accent2:#864738;--td-accent3:#4a5c4c;--td-gold:#70541b;--td-quote:#834656;}',
+      '#td-modal[data-td-theme="foggrey"]{--td-accent:#fcf9ee;--td-ink:#fbf9f1;--td-sub:#faf9f3;--td-accent2:#f7faf3;--td-accent3:#f7faf7;--td-gold:#fcf9ee;--td-quote:#faf9f4;--td-on-accent:#2e332b;}',
+      '.td-btn-primary{color:var(--td-on-accent)}',
+      /* 点击区≥44px，间距防误触 */
+      '.td-btn,.td-nav button,.td-period-seg button,.td-sub-seg button,.td-board-seg button,.td-range button,.td-seg-ctl button,.td-years button,.td-rank-go,.td-detail-back,.td-set-drawer-head,.td-theme,.td-board-note button,.td-scan-mini button,.td-model-details summary{min-height:44px}',
+      '.td-btn{padding:8px 16px;font-size:14px;line-height:1.5}',
+      '.td-nav button{padding:12px 0;font-size:15px}',
+      '.td-period-seg button,.td-sub-seg button,.td-board-seg button{padding:12px 4px;font-size:14px}',
+      '.td-rank-go{padding:12px 16px;font-size:14px}',
+      '.td-detail-back{padding:12px 16px;margin:0 0 12px}',
+      '.td-set-drawer-head{padding:12px 16px}',
+      '.td-switch{width:52px;height:44px;background:transparent;border:none}',
+      '.td-switch:before{content:"";position:absolute;left:2px;top:8px;width:48px;height:28px;border-radius:999px;background:var(--td-track);border:1px solid var(--td-line);box-sizing:border-box}',
+      '.td-switch.on{background:transparent}',
+      '.td-switch.on:before{background:var(--td-accent);border-color:var(--td-accent)}',
+      '.td-switch i{top:10px;left:4px;width:24px;height:24px;box-shadow:none}',
+      '.td-switch.on i{transform:translateX(20px)}',
+      '.td-switch:active i{transform:scale(.94)}',
+      '.td-switch.on:active i{transform:translateX(20px) scale(.94)}',
+      '.td-close{width:44px;height:44px}',
+      'button.td-chip,.td-chip button{min-height:44px}',
+      '.td-kw span{min-height:44px;display:inline-flex;align-items:center}',
+      /* 字阶：正文13/14/15三档+展示档，行高1.5，名字不截断 */
+      '#td-modal{font-size:14px;line-height:1.5}',
+      '.td-axis,.td-board-count,.td-board-date,.td-board-dur small,.td-board-entry-sub,.td-board-foot,.td-board-gap,.td-board-kicker,.td-board-list-title,.td-board-meta,.td-board-name-xlong,.td-board-note,.td-board-rule,.td-board-top,.td-bpod-lab,.td-bpod-medal,.td-bpod-name-long,.td-card-lab,.td-click-hint,.td-concept,.td-cover-cta,.td-cover-hint,.td-cover-lab,.td-excerpt-time,.td-excerpt-who,.td-genre-lab,.td-kw-chip small,.td-kw-ctx,.td-line-meta,.td-line-sub,.td-log,.td-me-badge,.td-model-details summary,.td-my-strip-gap,.td-my-strip-of,.td-orb-cap,.td-orb-sub,.td-pill,.td-pk-area,.td-pk-mini-meta,.td-podium-dur,.td-podium-floors,.td-rank-note,.td-scan-mini,.td-scan-pill,.td-section-sub,.td-seg-note,.td-set-drawer-sub,.td-sheet-lab,.td-streak-pill,.td-theme-desc,.td-theme-group-lab,.td-tier-pill,.td-tier-recent-name,.td-tier-row-min,.td-tier-row-note,.td-tier-row-state,.td-ver{font-size:13px;line-height:1.5}',
+      '.td-sub,.td-set-desc,.td-masthead-sub{font-size:14px;line-height:1.5}',
+      '.td-masthead-kicker{display:none}',
+      '#td-modal[data-td-theme="nocturne"] .td-head:after{content:none}',
+      '.td-board-name,.td-rank-name,.td-tier-recent-name{overflow-wrap:anywhere;white-space:normal}',
+      /* 间距刻度 4/8/12/16/24/32；删嵌套卡阴影 */
+      '.td-body{padding:12px 16px 32px}',
+      '.td-card{padding:16px;margin-top:16px;box-shadow:none}',
+      '.td-head{padding:12px 64px 0 16px;min-height:56px;box-sizing:border-box}',
+      '.td-nav{padding:0 8px;gap:4px}',
+      '#td-scan-slot{margin:0 16px}',
+      '.td-set-drawer{margin-top:12px;box-shadow:none}',
+      '.td-set-drawer .td-set-list{padding:4px 16px 8px}',
+      '.td-guide-step{gap:12px;margin-top:16px}',
+      '.td-row{padding:12px 0}',
+      '.td-card .td-card{box-shadow:none;border:none;padding:0;margin-top:12px}',
+      /* 颜色角色与流畅：去大渐变/重阴影，动画≤300ms只动transform/opacity */
+      '#td-modal[data-td-theme]{background:var(--td-bg)}',
+      '#td-modal .td-card,#td-modal .td-line-card,#td-modal .td-board-wrap,#td-modal .td-cover{box-shadow:none}',
+      '.td-btn,.td-theme,.td-line-card,.td-chip,.td-close,.td-seg-ctl button,.td-board-seg button,.td-years button,.td-nav button,.td-range button,.td-period-seg button,.td-sub-seg button,.td-rank-go,.td-detail-back,.td-clickable{transition:transform .18s ease-out,background-color .18s ease,color .18s ease}',
+      '.td-btn:active,.td-theme:active,.td-chip:active,.td-close:active,.td-board-seg button:active,.td-nav button:active,.td-period-seg button:active,.td-sub-seg button:active,.td-rank-go:active,.td-detail-back:active{transform:scale(.97)}',
+      '.td-switch i{transition:transform .18s ease-out}',
+      '.td-nav-ind,.td-range-ind{transition:none}',
+      '#td-modal .td-bar,#td-modal .td-kw span,#td-modal .td-titlecard,#td-modal .td-rank-fill,#td-modal .td-thread-fill,#td-modal .td-node,#td-modal .td-orb,#td-modal .td-orb:before{animation:none!important}',
+      '@media (prefers-reduced-motion:reduce){#td-modal *,#td-modal *:before,#td-modal *:after{animation:none!important;transition:none!important}}',
+      /* 主操作与关闭不滚动可见：头+页签吸顶，详情主按钮吸底（关闭键本就fixed） */
+      '.td-head{position:sticky;top:0;z-index:7;background:var(--td-bg)}',
+      '.td-nav{position:sticky;top:56px;z-index:7;background:var(--td-bg)}',
+      '.td-detail-page .td-sheet-btns{position:sticky;bottom:12px;z-index:6;background:var(--td-surface);border:1px solid var(--td-line);border-radius:999px;padding:4px}',
+      '.td-detail-page .td-sheet-btns .td-btn{min-height:48px}',
+      /* 颜色不单独表意：开关带状态字已在行内，选中页签加粗+下划指示，进度带百分比文字 */
+      '.td-nav button.on{font-weight:700}',
+      '.td-period-seg button.on,.td-board-seg button.on{font-weight:700;text-decoration:underline;text-underline-offset:4px}',
     ].join('\n');
     return themeCssCache;
   }
@@ -5258,7 +5329,7 @@
         Math.max(4, Math.round(c.minutes / maxMin * 100)) + '%"></div></div></div>' +
         '<button class="td-rank-go td-clickable"' + charAttrs(c.avatar, c.name) + '>看他 ›</button></div>';
     }).join('');
-    return '<div class="td-masthead"><div class="td-masthead-kicker">CHARACTERS</div>' +
+    return '<div class="td-masthead">' +
       '<div class="td-masthead-title">' + L + '角色排行</div>' +
       '<div class="td-masthead-sub">' + L + '最常陪你的人，按陪伴时长排。下面的周期只管这一页；关键词和题材在「回顾」页。</div>' +
       '<div class="td-masthead-rule"><i></i><b></b><i></i></div></div>' +
@@ -5272,7 +5343,7 @@
   }
   function renderReview(st) {
     var L = reviewPeriodLabel();
-    var head = '<div class="td-masthead"><div class="td-masthead-kicker">REVIEW</div>' +
+    var head = '<div class="td-masthead">' +
       '<div class="td-masthead-title">' + (ui.reviewSub === 'memory' ? '回忆' : L + '回顾') + '</div>' +
       '<div class="td-masthead-sub">' + (ui.reviewSub === 'memory'
         ? '那年今日、随机重温、纪念日和近 365 天热力图。回忆不分周期。'
@@ -5335,7 +5406,7 @@
       }).join('') + '</span>';
     }
     function switchBtn(action, on, label) {
-      return '<button class="td-switch' + (on ? ' on' : '') + '" data-td-action="' + action + '" aria-label="' + label + '"><i></i></button>';
+      return '<button class="td-switch' + (on ? ' on' : '') + '" data-td-action="' + action + '" aria-label="' + label + '" role="switch" aria-checked="' + (on ? 'true' : 'false') + '"><i></i></button>';
     }
     function themeRowHtml(t) {
       var on = settings.theme === t.id;
