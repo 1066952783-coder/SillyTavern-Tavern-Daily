@@ -1,5 +1,5 @@
 window.__tdailyEmbeddedMain = function () {
-/* 酒馆日报 v0.6.7
+/* 酒馆日报 v0.6.8
  * 像年度总结一样看自己在酒馆的日子：几点在聊、和哪张卡聊、聊了多久、
  * 推进了几条剧情线、关键词、题材占比、称号。
  * 日/周/月/年四档，八套美化主题。
@@ -9,14 +9,14 @@ window.__tdailyEmbeddedMain = function () {
  */
 (function () {
   'use strict';
-  var VERSION = '0.6.7';
+  var VERSION = '0.6.8';
   var DEFAULT_PK_SERVER = 'https://tavern-pk.mary123456abcat.workers.dev'; // 官方榜（公开地址）
   var SUMMARY_SCHEMA = 7; // v7: 开场白/空/纯状态栏只计陪伴时长不计楼（v6整条删掉把累计830算成696），升级自动重读全文纠正
   var SCAN_FETCH_LIMIT = 300; // 首次/补扫单次最多拉全文条数，防 1643 条线卡死
   var SCAN_RECENT_DAYS = 90; // 常规扫描只拉近 90 天有活动的线全文
   var BACKFILL_BATCH = 200; // 待补线后台每批上限，空闲分批补完不卡
   var BACKFILL_FAIL_MAX = 2; // 同一条线连续读失败这么多次就先跳过，不堵后面的线
-  var CHANGELOG = 'v0.6.7：补全死循环修掉——分支副本算已处理不再永远待补，补全真结束不再反复开批次；进度按真实摘要算（旧高水位不再把还差上千条显示成还差3条100%），没补完百分比最高99%；点重新计算优先打断后台补全立刻开始，不再排队等不到；设置按钮点下立刻有按下反馈并记诊断，长按松手也算点。v0.6.6：累计时长修准——开场白只算陪伴时长不算楼数（上一版整条删掉开场白，几千条线每条少算读开场白的时间，累计被算小一百多小时），升级后自动重扫纠正；完整快照不被更小的数据覆盖，累计明显变小会先按旧记录显示并提示自动核对；今日封面时长和下面总时长统一口径，不再一个3小时一个2小时。v0.6.5：补全进度修准——已补全/还差/百分比/进度条统一一个数，进度只增不减并持久化，关面板继续补、开面板也慢慢补不再死活不变；补全提速（每批200条、并发提高、不再每批重算全量统计和反复整库保存）；设置里补全进度下直接能看状态、速度、预计和最近补全记录。v0.6.4：楼数口径修准——1楼=1条实际消息，你和AI都算，开场白/系统/隐藏/空消息不算，新开线只看开场白不再显示1楼；分支复制只算一次，周期按发出/回完时间归属，旧统计打开就自动重扫纠正（全是7楼不用手动重新计算），多角色同楼数异常自动自检重扫。v0.6.3：升级后旧统计自动重扫纠正楼层（全是7楼不用卸载）；打开日报就检查更新，有新版标题旁提示、自己点才更新，绝不自动更新。v0.6.2：修排行榜两台手机对不上——拉榜强制绕过浏览器缓存（no-store+时间戳），打开榜单页必拉最新，上报后自动拉最新榜，榜下显示数据更新时间；服务器同步可能慢几十秒，刷新后以更新时间为准。刷新酒馆不再回退旧版：热更新缓存新版优先、旧副本自停。';
+  var CHANGELOG = 'v0.6.8：打开不再归零——先显上次完整数据秒开，后台悄悄更新当前聊天和增量扫描，不用等数据变回来；补全能真结束——文件不存在/读不到的线明说条数、按估算计并跳过，不再永远卡99%，暂时读失败约1分钟后自动退避重试；补全提速、预计时间跨批次滚动算更准；顶部进度改成页签下浅色小卡+4px细条，填充和数字严格一致。v0.6.7：补全死循环修掉——分支副本算已处理不再永远待补，补全真结束不再反复开批次；进度按真实摘要算（旧高水位不再把还差上千条显示成还差3条100%），没补完百分比最高99%；点重新计算优先打断后台补全立刻开始，不再排队等不到；设置按钮点下立刻有按下反馈并记诊断，长按松手也算点。v0.6.6：累计时长修准——开场白只算陪伴时长不算楼数（上一版整条删掉开场白，几千条线每条少算读开场白的时间，累计被算小一百多小时），升级后自动重扫纠正；完整快照不被更小的数据覆盖，累计明显变小会先按旧记录显示并提示自动核对；今日封面时长和下面总时长统一口径，不再一个3小时一个2小时。v0.6.5：补全进度修准——已补全/还差/百分比/进度条统一一个数，进度只增不减并持久化，关面板继续补、开面板也慢慢补不再死活不变；补全提速（每批200条、并发提高、不再每批重算全量统计和反复整库保存）；设置里补全进度下直接能看状态、速度、预计和最近补全记录。v0.6.4：楼数口径修准——1楼=1条实际消息，你和AI都算，开场白/系统/隐藏/空消息不算，新开线只看开场白不再显示1楼；分支复制只算一次，周期按发出/回完时间归属，旧统计打开就自动重扫纠正（全是7楼不用手动重新计算），多角色同楼数异常自动自检重扫。v0.6.3：升级后旧统计自动重扫纠正楼层（全是7楼不用卸载）；打开日报就检查更新，有新版标题旁提示、自己点才更新，绝不自动更新。v0.6.2：修排行榜两台手机对不上——拉榜强制绕过浏览器缓存（no-store+时间戳），打开榜单页必拉最新，上报后自动拉最新榜，榜下显示数据更新时间；服务器同步可能慢几十秒，刷新后以更新时间为准。刷新酒馆不再回退旧版：热更新缓存新版优先、旧副本自停。';
   var REPO = '1066952783-coder/SillyTavern-Tavern-Daily';
   var SETTINGS_KEY = 'tavern_daily_settings_v1';
   var CACHE_KEY = 'tavern_daily_cache_v2';
@@ -618,7 +618,10 @@ window.__tdailyEmbeddedMain = function () {
     if (!s.kwByDay) s.kwByDay = {};
     if (!s.kwCtxByDay) s.kwCtxByDay = {};
     if (!s.modelByDay) s.modelByDay = {};
-    if (!s.estimated) s.totalFloors = s.msgs.reduce(function (a, m) { return a + (m[9] ? 0 : 1); }, 0); // 自检：总楼数=实际消息数（开场白等只计时长不计楼 m[9]）
+    if (!s.estimated && s._floorsFor !== s.msgs.length) { // 楼数按消息数缓存，不每算全量reduce（切tab卡顿）
+      s.totalFloors = s.msgs.reduce(function (a, m) { return a + (m[9] ? 0 : 1); }, 0);
+      s._floorsFor = s.msgs.length;
+    }
     if (!s.firstTs && s.msgs.length) s.firstTs = s.msgs[0][0] || 0;
     if (!s.lastTs && s.msgs.length) s.lastTs = s.msgs[s.msgs.length - 1][0] || 0;
     // 不在这里盖新 schema：旧摘要没重读全文前保持旧版标记，扫描据此强制重读
@@ -923,11 +926,43 @@ window.__tdailyEmbeddedMain = function () {
     var oldPend = cache.pending[job.key] || {};
     return { group: !!job.group, id: job.id || '', avatar: job.avatar || '', name: job.name || '',
       file: job.file, key: job.key, item: job.item || {}, lastTs: jobLastTs(job), reason: reason || 'deferred',
-      failCount: job.failCount != null ? job.failCount : (oldPend.failCount || 0) };
+      failCount: job.failCount != null ? job.failCount : (oldPend.failCount || 0),
+      nextRetryAt: job.nextRetryAt != null ? job.nextRetryAt : (oldPend.nextRetryAt || 0),
+      lastError: job.lastError || oldPend.lastError || '' };
   }
   function resetPendingFails() {
     ensureCacheShape();
-    Object.keys(cache.pending).forEach(function (k) { cache.pending[k].failCount = 0; });
+    Object.keys(cache.pending).forEach(function (k) { cache.pending[k].failCount = 0; cache.pending[k].nextRetryAt = 0; });
+    // 手动继续补全/重新计算：读不到的线也给一次机会，重新排队真读
+    var requeued = 0;
+    Object.keys(cache.chats).forEach(function (k) {
+      var sm = cache.chats[k];
+      if (sm && sm.unreadable) {
+        requeued++;
+        sm.unreadable = false; sm.pending = true;
+        cache.pending[k] = { group: !!sm.isGroup, id: sm.isGroup ? String(sm.avatar || '').replace(/^group:/, '') : '',
+          avatar: sm.isGroup ? '' : (sm.avatar || ''), name: sm.charName || '', file: sm.file, key: k,
+          item: {}, lastTs: sm.lastTs || 0, reason: 'failed', failCount: 0, nextRetryAt: 0, lastError: '' };
+      }
+    });
+    if (requeued && cache.bpHigh) { // 用户明确重试才允许done相应回落，不被高水位掩盖成已补完
+      cache.bpHigh.done = Math.max(0, (cache.bpHigh.done || 0) - requeued);
+      try { hostWin.localStorage.setItem('tavern_daily_bp_high_v1', JSON.stringify(cache.bpHigh)); } catch (e) {}
+    }
+  }
+  // 永久失败（文件没了/空内容）vs 暂时失败（超时/网络/5xx）：前者跳过估算真结束，后者退避重试
+  function isPermanentReadError(e) {
+    var m = String((e && e.message) || e || '');
+    return /返回\s*(404|410)\b|文件不存在|not found|内容为空|chat not found/i.test(m);
+  }
+  var BACKFILL_FAIL_TOTAL_MAX = 8; // 暂时失败累计这么多次仍读不到，也按读不到跳过估算，不无限刷请求
+  function markUnreadable(job, errMsg) {
+    ensureCacheShape();
+    var sm = ensureEstimatedSummary(job);
+    sm.unreadable = true; sm.pending = false; sm.unreadableReason = String(errMsg || '读不到');
+    delete cache.pending[job.key];
+    cacheDirty = true;
+    return sm;
   }
   // 更早/超限的线：只用 recent 元数据（楼数/最后时间）估算占位，标记待补，不拉全文
   function ensureEstimatedSummary(job) {
@@ -935,9 +970,10 @@ window.__tdailyEmbeddedMain = function () {
     var old = cache.chats[job.key];
     if (old && !old.estimated && Array.isArray(old.msgs) && old.msgs.length) {
       if (job.branchDup) { old.branchDup = true; old.pending = false; delete cache.pending[job.key]; }
-      else old.pending = true;
+      else if (!old.unreadable) old.pending = true;
       return old;
     }
+    if (old && old.unreadable && !job.branchDup) { old.pending = false; return old; }
     var lastTs = jobLastTs(job);
     var floors = itemChatItems(job.item);
     var s = {
@@ -961,6 +997,7 @@ window.__tdailyEmbeddedMain = function () {
     // 内容真变了下次扫描会重新发现，不靠待补队列记。
     var doneOld = cache.chats[job.key];
     if (summaryDone(doneOld) && fpMatches(doneOld.fp, job.item || {})) { delete cache.pending[job.key]; scanState.deferred++; return; }
+    if (doneOld && doneOld.unreadable) { doneOld.unreadable = false; } // 文件又出现/变了，重新给机会真读
     // 已补好但指纹变了（新消息/编辑/重roll）：必须排队全读，提速不牺牲准确
     if (reason !== 'branch') cache.pending[job.key] = serializeJob(job, reason);
     ensureEstimatedSummary(job);
@@ -1040,12 +1077,16 @@ window.__tdailyEmbeddedMain = function () {
     var i = 0, lastErr = null;
     function next() {
       if (i >= attempts.length) return Promise.reject(lastErr || new Error('聊天读不到'));
-      return postJson('/api/chats/get', attempts[i++], timeoutMs || 12000).then(function (resp) {
+      return postJson('/api/chats/get', attempts[i++], timeoutMs || 8000).then(function (resp) {
         var arr = parseChatResponse(resp);
         if (arr) return arr;
         lastErr = new Error('聊天内容形状认不出');
         return next();
-      }).catch(function (e) { lastErr = e; if (/超时/.test(e.message || '')) throw e; return next(); });
+      }).catch(function (e) {
+        lastErr = e;
+        if (/超时/.test(e.message || '') || isPermanentReadError(e)) throw e; // 404文件不存在换参数也读不到，不白等第二次
+        return next();
+      });
     }
     return next();
   }
@@ -1096,6 +1137,7 @@ window.__tdailyEmbeddedMain = function () {
     scanState.error = message;
     scanState.showCard = false; // 有数据时错误只出小条，绝不大卡盖正文
     scanState.silent = hasUsableData();
+    unfreezeStats();
     scanState.lastRun = Date.now();
     saveScanDiag();
     log(message);
@@ -1155,7 +1197,8 @@ window.__tdailyEmbeddedMain = function () {
       scanState.running = false;
       scanState.showCard = false; scanState.silent = true; // 完成立刻收起大卡
       ensureCacheShape();
-      if (!Object.keys(cache.pending || {}).length) { unfreezeStats(); saveSnapshot(); }
+      unfreezeStats(); // 批次/扫描结束必解冻，pending卡住也不能把数字冻死
+      saveSnapshot(); // 少量pending也更新今日快照（累计防腰斩守卫在saveSnapshot内）
       scanState.phase = 'done';
       scanState.lastProgressAt = Date.now();
       scanState.lastRun = Date.now();
@@ -1175,12 +1218,12 @@ window.__tdailyEmbeddedMain = function () {
       saveScanDiag();
       log((scanState.stop ? '扫描已停止，已扫的部分都存好了，下次接着扫。' : '扫描完成。') + scanState.summary);
       if (scanState.backfill && !scanState.stop && !Object.keys(cache.pending).length) {
-        backfillRate = { startAt: 0, startDone: 0, etaSec: 0 };
-        toast('聊天记录全部补全完了，时长已按全量更新');
-        log('补全完成：全部线已补全，时长按全量实算');
+        var bpDone = backfillProgress();
+        toast(bpDone.unreadable ? '补全结束：' + bpDone.unreadable + ' 条读不到已按估算计，其余全量合并' : '聊天记录全部补全完了，时长已按全量更新');
+        log('补全完成：已处理 ' + bpDone.done + '/' + bpDone.total + (bpDone.unreadable ? '，其中 ' + bpDone.unreadable + ' 条读不到按估算计' : '，全部实算'));
       }
-      if (!Object.keys(cache.pending || {}).length) precomputeStatsSoon(); // 补全中不每批重算全量统计（越补越慢根源之一）
-      if (ui.open) updateScanSlot(); // 不依赖回调，先把扫描卡收掉
+      if (!Object.keys(cache.pending || {}).length) precomputeStatsSoon();
+      if (ui.open) { updateScanSlot(); renderBody(); } // 结束必重渲染一次（滚动/打字由renderBody自己让路）
       if (onProgress) onProgress(scanState);
       try {
         if (ui.open && ui.page === 'board') loadPkBoardUi();
@@ -1191,9 +1234,9 @@ window.__tdailyEmbeddedMain = function () {
       if (scanState.stop && scanState.stopReason === 'user') backfillPaused = true;
       if (scanState.backfill) { var bpFin = backfillProgress(); log('本批补全结束：已补全 ' + bpFin.done + '/' + bpFin.total + '（' + bpFin.pct + '%），还差 ' + bpFin.pending + ' 条'); }
       pruneDonePending();
-      if (!backfillPaused && !(recalcState.running && recalcState.phase === '排队') && actionablePendingCount() > 0) {
+      if (!backfillPaused && !(recalcState.running && recalcState.phase === '排队') && Object.keys(cache.pending).length) {
         backfillQueued = false;
-        scheduleIdleBackfill(150); // 分批补完为止，面板开/关都继续；只剩分支副本/卡住线就真结束不循环开批次
+        scheduleIdleBackfill(150); // 有可补的马上续批；只剩退避等待的，schedule会按重试时间排
       } else if (scanState.backfill && !Object.keys(cache.pending).length) {
         log('补全队列已清空，补全结束，不再开新批次');
       }
@@ -1299,16 +1342,16 @@ window.__tdailyEmbeddedMain = function () {
       var done = function () {
         scanState.done++;
         scanState.lastProgressAt = Date.now();
-        if (cacheDirty && scanState.done % 50 === 0) saveCache();
+        if (cacheDirty && scanState.done % 100 === 0) saveCache(); // 整库保存贵，批次结束force存，中途少存
         if (onProgress) onProgress(scanState);
         // 后台补扫再慢一点，别和用户操作抢主线程；X/切 tab 不受扫描阻塞
         // 面板开着时每条之间歇一下，把主线程让给滚动和点按
         perfState.yields++;
-        return new Promise(function (r) { setTimeout(r, ui.open ? 8 : 0); }).then(worker); // 分片让帧但不拖慢读取
+        return new Promise(function (r) { setTimeout(r, ui.open ? 4 : 0); }).then(worker); // 分片让帧但不拖慢读取
       };
       scanState.requests++;
       var fetchBody = job.group
-        ? postJson('/api/chats/group/get', { id: job.file }).then(function (resp) {
+        ? postJson('/api/chats/group/get', { id: job.file }, 8000).then(function (resp) {
             var raw = parseChatResponse(resp);
             if (!raw || !raw.length) throw new Error('群聊内容为空');
             return raw;
@@ -1329,14 +1372,22 @@ window.__tdailyEmbeddedMain = function () {
       }).catch(function (e) {
         scanState.readFail++; scanState.errors++;
         job.failCount = (job.failCount || 0) + 1;
+        job.lastError = e.message || String(e);
         ensureCacheShape();
-        cache.pending[job.key] = serializeJob(job, 'failed');
-        ensureEstimatedSummary(job);
+        if (isPermanentReadError(e) || job.failCount >= BACKFILL_FAIL_TOTAL_MAX) {
+          markUnreadable(job, job.lastError);
+          log('读「' + job.name + '」的一条线读不到（' + job.lastError + '），已跳过并按估算计，补全不再卡在这条');
+        } else {
+          // 暂时失败退避：失败1次约60秒、2次约120秒…上限5分钟，到点自动重试
+          job.nextRetryAt = Date.now() + Math.min(300000, 60000 * Math.pow(2, Math.min(2, job.failCount - 1)));
+          cache.pending[job.key] = serializeJob(job, 'failed');
+          ensureEstimatedSummary(job);
+          log('读「' + job.name + '」的一条线暂时失败：' + job.lastError + '，约 ' + Math.round((job.nextRetryAt - Date.now()) / 1000) + ' 秒后自动重试');
+        }
         cacheDirty = true;
-        log('读「' + job.name + '」的一条线失败：' + e.message);
       }).then(done);
     }
-    var conc = ui.open ? 3 : (opts.backfill ? 6 : 4); // 并发读线提速，分片汇总不阻塞点击/关闭
+    var conc = ui.open ? 3 : (opts.backfill ? 8 : 6); // 面板开着克制并发保流畅，关着放开提速
     var workers = []; for (var wi = 0; wi < conc; wi++) workers.push(worker());
     return Promise.all(workers);
   }
@@ -1345,10 +1396,10 @@ window.__tdailyEmbeddedMain = function () {
   // 口径：done=已有完整新版摘要的线（分支副本估算占位算已处理），pending=total-done。
   // 不用 pending 队列长度算进度：队列会被常规扫描塞进已补好的线，进度就会倒退。
   // 高水位持久化：done 只增不减（清缓存/总量腰斩才重置）。
-  var backfillRate = { startAt: 0, startDone: 0, etaSec: 0 };
+  var backfillRate = { samples: [], etaSec: 0, ratePerMin: 0 }; // 跨批次滚动采样，不每批归零
   var BP_HIGH_KEY = 'tavern_daily_bp_high_v1';
   function summaryDone(sm) {
-    return !!sm && (!!sm.branchDup || (!sm.estimated && !summaryNeedsUpgrade(sm)));
+    return !!sm && (!!sm.branchDup || !!sm.unreadable || (!sm.estimated && !summaryNeedsUpgrade(sm)));
   }
   // 同一条线双份缓存合并：旧键格式（.jsonl 后缀/编码头像/旧版本键）与新键并存时
   // 总线数会虚高近双倍（1646 vs 3286）。以摘要自带 avatar+file 为准归一，保留完整的那份。
@@ -1371,6 +1422,9 @@ window.__tdailyEmbeddedMain = function () {
   }
   function dedupeCacheKeys() {
     ensureCacheShape();
+    var chatCountNow = Object.keys(cache.chats).length;
+    if (cache._dedupCount === chatCountNow) return 0; // 线数没变不每帧全库去重（切tab卡顿源）
+    cache._dedupCount = chatCountNow;
     var merged = 0, out = {};
     Object.keys(cache.chats).forEach(function (k) {
       var sm = cache.chats[k], ck = canonicalChatKey(k, sm);
@@ -1397,16 +1451,31 @@ window.__tdailyEmbeddedMain = function () {
     Object.keys(cache.pending).forEach(function (k) {
       var sm = cache.chats[k], pend = cache.pending[k];
       // 分支副本只估算就是完成，指纹对不上也清出队列（3条分支永远待补根源）
-      if (sm && sm.branchDup) { sm.pending = false; delete cache.pending[k]; n++; return; }
+      if (sm && (sm.branchDup || sm.unreadable)) { sm.pending = false; delete cache.pending[k]; n++; return; }
       if (summaryDone(sm) && fpMatches(sm.fp, (pend && pend.item) || {})) { delete cache.pending[k]; n++; }
     });
     return n;
   }
+  function pendingRetryWaitMs() {
+    ensureCacheShape();
+    var now = Date.now(), wait = 0;
+    Object.keys(cache.pending).forEach(function (k) {
+      var j = cache.pending[k];
+      if (j && (j.failCount || 0) >= BACKFILL_FAIL_MAX && (j.nextRetryAt || 0) > now) {
+        var w = j.nextRetryAt - now;
+        if (!wait || w < wait) wait = w;
+      }
+    });
+    return wait;
+  }
   function actionablePendingCount() {
     ensureCacheShape(); pruneDonePending();
+    var now = Date.now();
     return Object.keys(cache.pending).filter(function (k) {
       var j = cache.pending[k], sm = cache.chats[k];
-      return j && j.file && (j.failCount || 0) < BACKFILL_FAIL_MAX && !(sm && sm.branchDup);
+      if (!j || !j.file || (sm && (sm.branchDup || sm.unreadable))) return false;
+      if ((j.failCount || 0) < BACKFILL_FAIL_MAX) return true;
+      return (j.nextRetryAt || 0) <= now; // 退避到点就自动再试，不永久卡住
     }).length;
   }
   function backfillProgress() {
@@ -1416,43 +1485,51 @@ window.__tdailyEmbeddedMain = function () {
     var chatKeys = Object.keys(cache.chats);
     var queueOnly = Object.keys(cache.pending).filter(function (k) { return !cache.chats[k]; }).length;
     var total = chatKeys.length + queueOnly;
-    var doneRaw = 0;
-    for (var i = 0; i < chatKeys.length; i++) if (summaryDone(cache.chats[chatKeys[i]])) doneRaw++;
+    var doneRaw = 0, unreadable = 0;
+    for (var i = 0; i < chatKeys.length; i++) { var smBp = cache.chats[chatKeys[i]]; if (summaryDone(smBp)) doneRaw++; if (smBp && smBp.unreadable) unreadable++; }
     var pendKeys = Object.keys(cache.pending);
-    var stuck = pendKeys.filter(function (k) { return (cache.pending[k].failCount || 0) >= BACKFILL_FAIL_MAX; }).length;
+    var nowBp = Date.now();
+    var stuck = pendKeys.filter(function (k) { var j = cache.pending[k]; return (j.failCount || 0) >= BACKFILL_FAIL_MAX && (j.nextRetryAt || 0) > nowBp; }).length;
+    var retryWaitMs = pendingRetryWaitMs();
     var high = cache.bpHigh || null;
     if (!high) { try { high = JSON.parse(hostWin.localStorage.getItem(BP_HIGH_KEY) || 'null'); } catch (e) { high = null; } }
     if (high && high.schema !== SUMMARY_SCHEMA) high = null; // 摘要升级要重读全文，旧高水位不许掩盖真实待补（还差1343显示还差3根源）
     if (high && total > 0 && high.total && total < high.total * 0.5) high = null; // 清缓存/换库重置
     var done = doneRaw;
-    if (high && high.done > done) done = Math.min(high.done, total);
-    if (doneRaw > ((high && high.done) || 0) || (high && high.total !== total && doneRaw >= high.done)) {
+    if (high && high.done > done) done = Math.min(high.done, total); // done只增不减，跨打开/跨批次不倒退
+    var newLines = (high && high.total && total > high.total) ? total - high.total : 0; // 真发现新线total变大，done不退、文案说明
+    if (doneRaw > ((high && high.done) || 0)) {
       high = { done: Math.max(doneRaw, (high && high.done) || 0), total: total, at: Date.now(), schema: SUMMARY_SCHEMA };
       cache.bpHigh = high;
       try { hostWin.localStorage.setItem(BP_HIGH_KEY, JSON.stringify(high)); } catch (e) {}
       done = Math.min(high.done, total);
     } else if (high) cache.bpHigh = high;
     var pending = Math.max(0, total - done);
-    if (scanState.running && scanState.backfill) {
-      if (!backfillRate.startAt) { backfillRate.startAt = Date.now(); backfillRate.startDone = done; }
-      var elapsed = (Date.now() - backfillRate.startAt) / 1000;
-      var gained = done - backfillRate.startDone;
-      backfillRate.etaSec = gained > 0 && elapsed > 2 ? Math.round(Math.max(0, pending - stuck) / (gained / elapsed)) : 0;
+    // 滚动速度：保留最近2分钟的(done,时间)采样，跨批次连续算，ETA不跳变
+    if (!Array.isArray(backfillRate.samples)) backfillRate.samples = [];
+    var lastSample = backfillRate.samples[backfillRate.samples.length - 1];
+    if (!lastSample || lastSample.done !== done) backfillRate.samples.push({ at: nowBp, done: done });
+    backfillRate.samples = backfillRate.samples.filter(function (x) { return nowBp - x.at <= 120000; });
+    var rate = 0, etaSec = 0;
+    if (backfillRate.samples.length >= 2) {
+      var first = backfillRate.samples[0], gained = done - first.done, elapsed = (nowBp - first.at) / 1000;
+      if (gained > 0 && elapsed > 2) {
+        rate = Math.round(gained / elapsed * 60);
+        etaSec = Math.round(Math.max(0, pending - stuck) / (gained / elapsed));
+      }
     }
-    var rate = 0;
-    if (backfillRate.startAt) {
-      var el2 = (Date.now() - backfillRate.startAt) / 1000;
-      var gn = done - backfillRate.startDone;
-      if (gn > 0 && el2 > 2) rate = Math.round(gn / el2 * 60);
-    }
+    backfillRate.ratePerMin = rate; backfillRate.etaSec = etaSec;
     var running = !!(scanState.running && scanState.backfill);
-    var status = !pending ? '已全部补全'
+    var retrySec = retryWaitMs ? Math.max(1, Math.ceil(retryWaitMs / 1000)) : 0;
+    var status = !pending ? (unreadable ? '已补全结束（' + unreadable + ' 条读不到已跳过估算）' : '已全部补全')
+      : (stuck && stuck >= pending) ? stuck + ' 条读失败，约 ' + retrySec + ' 秒后自动重试'
       : running ? '正在补全' + (ui.open ? '（面板开着也补）' : '（关着面板也在补）')
-      : (typeof backfillPaused !== 'undefined' && backfillPaused) ? '已暂停，点下面「重试这些线」或重新扫描继续'
+      : (typeof backfillPaused !== 'undefined' && backfillPaused) ? '已暂停，点下面「继续补全」或重新扫描继续'
       : '排队中，马上继续补';
     return { done: done, doneRaw: doneRaw, total: total, pending: pending, queue: pendKeys.length,
-      stuck: stuck, pct: !total ? 100 : (pending > 0 ? Math.min(99, Math.floor(done / total * 100)) : 100), // 没补完绝不四舍五入成100%
-      etaSec: pending ? backfillRate.etaSec : 0, ratePerMin: rate, running: running, status: status,
+      stuck: stuck, unreadable: unreadable, retrySec: retrySec, newLines: newLines,
+      pct: !total ? 100 : (pending > 0 ? Math.min(99, Math.floor(done / total * 100)) : 100), // 没补完绝不四舍五入成100%
+      etaSec: pending ? etaSec : 0, ratePerMin: pending ? rate : 0, running: running, status: status,
       lastAt: high && high.at ? high.at : 0 };
   }
   function fmtEta(sec) {
@@ -1467,15 +1544,18 @@ window.__tdailyEmbeddedMain = function () {
     if (backfillTimer && (delayMs || 8000) >= 3000) return;
     if (backfillTimer) cancelIdleBackfill(); // 更急的调度顶掉慢的
     ensureCacheShape();
-    if (!actionablePendingCount()) return; // 只剩分支/卡住线不再调度空批次
+    var retryWait = pendingRetryWaitMs();
+    if (!actionablePendingCount() && !retryWait) return; // 真没待补才不调度
     var fire = function () {
       backfillTimer = 0;
       if (destroyed || backfillPaused) return;
       if (scanState.running) { scheduleIdleBackfill(2000); return; } // 扫描占着就排队等，不丢调度
       maybeBackfillPending();
     };
-    // 面板关闭也补：普通定时器最可靠（部分 WebView 的 idle 回调迟迟不触发=补全停滞）
-    backfillTimer = setTimeout(fire, Math.min(delayMs || 1000, 2000));
+    // 面板关闭也补：普通定时器最可靠。只剩退避等待时按重试时间排（上限5分钟），到点自动再试
+    var waitMs = actionablePendingCount() ? Math.min(delayMs || 1000, 2000)
+      : Math.min(300000, Math.max(delayMs || 1000, retryWait));
+    backfillTimer = setTimeout(fire, waitMs);
   }
   function cancelIdleBackfill() {
     if (!backfillTimer) return;
@@ -1495,18 +1575,21 @@ window.__tdailyEmbeddedMain = function () {
       pruneDonePending(); // 已补好的线清出队列，不重复拉全文（慢+进度乱根源）
       var allPending = Object.keys(cache.pending).map(function (k) { return cache.pending[k]; })
         .filter(function (j) { var sm = cache.chats[j.key]; return j && j.key && j.file && !(sm && sm.branchDup) && !(summaryDone(sm) && fpMatches(sm.fp, j.item || {})); });
-      var jobs = allPending.filter(function (j) { return (j.failCount || 0) < BACKFILL_FAIL_MAX; })
+      var nowJobs = Date.now();
+      var jobs = allPending.filter(function (j) { return (j.failCount || 0) < BACKFILL_FAIL_MAX || (j.nextRetryAt || 0) <= nowJobs; })
         .sort(function (a, b) { return (a.failCount || 0) - (b.failCount || 0) || jobLastTs(b) - jobLastTs(a); })
         .slice(0, BACKFILL_BATCH); // 只取本批，不再每批把剩余上千条重新排队处理（O(n²) 越补越慢）
       if (!jobs.length) {
         pruneDonePending();
-        if (allPending.length) log('还有 ' + allPending.length + ' 条线连续读失败先跳过，补全到此结束不反复开批次；点重新扫描/重新计算会再试');
-        else log('补全队列已清空，补全结束');
+        if (allPending.length) {
+          var waitSec = Math.max(1, Math.ceil(pendingRetryWaitMs() / 1000));
+          log('还有 ' + allPending.length + ' 条线读失败退避中，约 ' + waitSec + ' 秒后自动重试');
+          scheduleIdleBackfill(pendingRetryWaitMs());
+        } else log('补全队列已清空，补全结束');
         return false;
       }
-      backfillRate = { startAt: Date.now(), startDone: backfillProgress().done, etaSec: 0 };
       var allChars = getCharacters();
-      freezeStats();
+      // 补全不冻结统计：已补好的线+待补估算实时算，数字不等全部补完才更新
       initScanState(allChars, false, { phase: 'backfill', silent: true, showCard: false });
       scanState.backfillRoute = '待补线后台补全'; // 不覆盖常规扫描诊断路线
       scanState.backfill = true;
@@ -1523,16 +1606,9 @@ window.__tdailyEmbeddedMain = function () {
     if (backfillPaused) return; // 只有用户点停止才暂停；开/关面板都继续补
     if (recalcState.running && recalcState.phase === '排队') return;
     ensureCacheShape();
-    if (!actionablePendingCount()) return;
+    if (!actionablePendingCount()) { if (pendingRetryWaitMs()) scheduleIdleBackfill(pendingRetryWaitMs()); return; }
     if (scanState.running) { backfillQueued = true; return; }
-    scanPendingBackfill(onProgress || function () {
-      updateScanUi(); // 开着面板只刷进度数字，不整页重渲染
-      if (!ui.open) return;
-      // 补全中只刷进度小条，绝不整页重渲染（闪屏根因）；全部补完才整页切换一次
-      if (scanState.running) { updateScanUi(); return; }
-      if (!Object.keys(cache.pending || {}).length) renderBody();
-      else updateScanUi();
-    });
+    scanPendingBackfill(onProgress || function () { updateScanUi(); }); // 补全中只刷进度卡，批次结束finishScan重渲染一次
   }
   // 重新计算所有时间：先把待补线全部补全，再清时长缓存用最新算法重算。进度可见可停。
   var recalcState = { running: false, stop: false, phase: '', done: 0, total: 0, message: '' };
@@ -1888,11 +1964,17 @@ window.__tdailyEmbeddedMain = function () {
       if (!avatar) avatar = 'current:' + name;
       var file = stripJsonl(c.chatId || c.chat_id || '') || '__current__';
       var key = avatar + '|' + file;
-      var s = summarizeChat(c.chat, { avatar: avatar, charName: name, file: file === '__current__' ? '当前聊天' : file, fp: 'current' });
-      if (String(avatar).indexOf('group:') === 0) s.isGroup = true;
       var old = cache.chats[key];
-      if (!old || s.totalFloors >= old.totalFloors) {
-        cache.chats[key] = s; cacheDirty = true;
+      var lastMsg = msgs[msgs.length - 1] || {};
+      var curFp = c.chat.length + '|' + (lastMsg.send_date || '') + '|' + String(lastMsg.mes || '').length +
+        '|' + hashStr(String(lastMsg.mes || '').slice(-200));
+      if (old && !old.estimated && old.currentFp === curFp) return true; // 当前线没变不重复重算关键词
+      var s = summarizeChat(c.chat, { avatar: avatar, charName: name, file: file === '__current__' ? '当前聊天' : file, fp: 'current' });
+      s.currentFp = curFp;
+      if (String(avatar).indexOf('group:') === 0) s.isGroup = true;
+      if (!old || old.estimated || s.totalFloors >= old.totalFloors) {
+        cache.chats[key] = s; cacheDirty = true; invalidateStats();
+        if (cache.pending[key]) delete cache.pending[key];
       }
       return true;
     } catch (e) { return false; }
@@ -2410,10 +2492,10 @@ window.__tdailyEmbeddedMain = function () {
   var SNAPSHOT_KEY = 'tavern_daily_snapshot_v1';
   var OPEN_SNAP_KEY = 'tavern_daily_open_snap_v1';
   var openSnapSavedAt = 0;
-  function saveOpenSnapshot(html) {
+  function saveOpenSnapshot(html, force) {
     var now = Date.now();
-    if (now - openSnapSavedAt < 30000) return;
-    if (!html || html.length > 150000) return;
+    if (!force && now - openSnapSavedAt < 5000) return;
+    if (!html || html.length > 400000) return; // 上限放宽，存不上就没法秒显上次数据
     try {
       hostWin.localStorage.setItem(OPEN_SNAP_KEY, JSON.stringify({ date: dateKey(now), at: now, html: html }));
       openSnapSavedAt = now;
@@ -2438,24 +2520,33 @@ window.__tdailyEmbeddedMain = function () {
   function saveSnapshot() {
     try {
       ensureCacheShape();
-      if (Object.keys(cache.pending || {}).length) return false; // 没补完不算完整
+      if (!Object.keys(cache.chats || {}).length) return false; // 空缓存绝不覆盖快照（打开归零根源之一）
       var prevSnap = loadSnapshot();
-      var day = computeStatsInner('day', Date.now());
-      var week = computeStatsInner('week', Date.now());
-      var month = computeStatsInner('month', Date.now());
+      // 少量pending也更新快照：2条卡住时今日快照不能永远停在旧值；累计防腰斩守卫在下面
+      var day = computeStats('day', Date.now());
+      var rawAll = day.snapshotRawMinutes != null ? day.snapshotRawMinutes : (day.allMinutes || 0); // 守卫看原始值，不被快照兜底绕过
+      if (!(rawAll > 0) && prevSnap && prevSnap.allMinutes > 0) return false;
       var nowD = new Date();
       // 小数据绝不覆盖完整快照：以前只拦腰斩（<50%），696/830=84% 就把830快照冲掉了。
       // 现在累计比上次完整记录小超过3%就不覆盖，保留旧快照并记异常，等重扫核对。
-      if (prevSnap && prevSnap.allMinutes >= 600 && (day.allMinutes || 0) < prevSnap.allMinutes * 0.97) {
-        durationAnomaly = { snapMinutes: prevSnap.allMinutes, rawMinutes: Math.round(day.allMinutes || 0), at: Date.now() };
-        log('新统计小于上次完整快照（' + fmtDur(day.allMinutes || 0) + ' vs ' + fmtDur(prevSnap.allMinutes) + '），保留旧快照不覆盖，先按旧记录显示');
+      if (prevSnap && prevSnap.allMinutes >= 600 && rawAll < prevSnap.allMinutes * 0.97) {
+        durationAnomaly = { snapMinutes: prevSnap.allMinutes, rawMinutes: Math.round(rawAll), at: Date.now() };
+        log('新统计小于上次完整快照（' + fmtDur(rawAll) + ' vs ' + fmtDur(prevSnap.allMinutes) + '），保留旧快照不覆盖，先按旧记录显示');
         return false;
       }
       durationAnomaly = null;
+      var dm = day.dailyMinutes || {}, weekMin = 0, monthMin = 0;
+      var weekStart = rangeBounds('week', Date.now()).start, monthStart = rangeBounds('month', Date.now()).start;
+      Object.keys(dm).forEach(function (dk) {
+        var t = parseTs(dk + 'T12:00:00');
+        if (t >= weekStart) weekMin += dm[dk];
+        if (t >= monthStart) monthMin += dm[dk];
+      });
       statsSnapshot = { at: Date.now(), date: dateKey(Date.now()),
-        weekKey: dateKey(rangeBounds('week', Date.now()).start), monthKey: nowD.getFullYear() + '-' + (nowD.getMonth() + 1),
-        allMinutes: Math.round(day.allMinutes || 0), todayMinutes: Math.round(day.totalMinutes || 0),
-        weekMinutes: Math.round(week.totalMinutes || 0), monthMinutes: Math.round(month.totalMinutes || 0) };
+        weekKey: dateKey(weekStart), monthKey: nowD.getFullYear() + '-' + (nowD.getMonth() + 1),
+        allMinutes: Math.round(rawAll), todayMinutes: Math.round(day.totalMinutes || 0),
+        weekMinutes: Math.round(weekMin), monthMinutes: Math.round(monthMin),
+        pending: Object.keys(cache.pending || {}).length, unreadable: day.unreadableLines || 0 };
       hostWin.localStorage.setItem(SNAPSHOT_KEY, JSON.stringify(statsSnapshot));
       return true;
     } catch (e) { return false; }
@@ -2476,11 +2567,11 @@ window.__tdailyEmbeddedMain = function () {
     if (!Object.keys(cache.chats || {}).length) return;
     freezingStats = true;
     try {
-      frozenStats = {
-        day: computeStatsInner('day', Date.now()),
-        week: computeStatsInner('week', Date.now()),
-        month: computeStatsInner('month', Date.now()),
-        all: computeStatsInner('year', Date.now(), 'all')
+      frozenStats = { // 走computeStats吃预热memo，不每轮4档全量现算
+        day: computeStats('day', Date.now()),
+        week: computeStats('week', Date.now()),
+        month: computeStats('month', Date.now()),
+        all: computeStats('year', Date.now(), 'all')
       };
     } catch (e) { frozenStats = null; }
     freezingStats = false;
@@ -2492,19 +2583,19 @@ window.__tdailyEmbeddedMain = function () {
     return [cache.updatedAt, Object.keys(cache.chats).length, scanState.lines, scanState.readOk, Object.keys(cache.pending || {}).length, settings.gapMin].join('|');
   }
   function invalidateStats() { statsMemo = {}; }
-  function computeStats(range, now, yearSel) {
+  function computeStats(range, now, yearSel, light) {
     now = now || Date.now();
-    if (!freezingStats && frozenStats && (scanState.running || Object.keys(cache.pending || {}).length)) {
+    if (!freezingStats && frozenStats && scanState.running && !scanState.backfill) { // 只在常规扫描运行期冻结，pending卡住不冻数字
       var fz = range === 'year' && yearSel === 'all' ? frozenStats.all : frozenStats[range];
       if (fz) return fz;
     }
-    var memoKey = [range, yearSel === undefined ? ui.year : yearSel, settings.gapMin, settings.sleepDays,
+    var memoKey = [range, light ? 'light' : 'full', yearSel === undefined ? ui.year : yearSel, settings.gapMin, settings.sleepDays,
       settings.gachaLink === false ? 0 : 1, cache.updatedAt, Object.keys(cache.chats).length,
       scanState.lines, Object.keys(cache.pending || {}).length, dateKey(now)].join('|');
     var memoHit = statsMemo[memoKey];
     if (memoHit && now - memoHit.at < 30000) return memoHit.value;
     var computeT0 = perfNow();
-    var result = computeStatsInner(range, now, yearSel);
+    var result = computeStatsInner(range, now, yearSel, light);
     // 累计不低于上次完整快照（半成品/缓存丢失不许把830冲成3分钟）；
     // 真全量重算出更大或接近的值时快照会被新值更新，不会一直顶着旧数。
     var snap = loadSnapshot();
@@ -2520,9 +2611,9 @@ window.__tdailyEmbeddedMain = function () {
       durationAnomaly = null; // 重扫核对回来接近旧记录，异常解除
     }
     result.durationAnomaly = durationAnomaly;
-    if (scanState.running || Object.keys(cache.pending || {}).length) {
-      var floorMin = snapshotFloor(range);
-      if (floorMin > (result.totalMinutes || 0)) result.totalMinutes = floorMin;
+    if (scanState.running || Object.keys(cache.pending || {}).length || !result.scannedLines || !(result.totalMinutes > 0)) {
+      var floorMin = snapshotFloor(range); // 空缓存/归零结果用同周期快照兜底，打开不归零
+      if (floorMin > (result.totalMinutes || 0)) { result.totalMinutes = floorMin; result.snapshotFloor = true; }
     }
     var computeMs = perfNow() - computeT0;
     if (computeMs > perfState.maxComputeMs) perfState.maxComputeMs = computeMs;
@@ -2544,7 +2635,7 @@ window.__tdailyEmbeddedMain = function () {
       maxSameFloors: maxSame, sameFloorVal: sameVal, anomaly: anomaly };
   }
   var lastFloorSanity = null;
-  function computeStatsInner(range, now, yearSel) {
+  function computeStatsInner(range, now, yearSel, light) {
     var bounds = rangeBounds(range, now, yearSel);
     ensureCacheShape();
     var summaries = Object.keys(cache.chats).map(function (k) { return normalizeSummaryDefaults(cache.chats[k]); });
@@ -2556,7 +2647,7 @@ window.__tdailyEmbeddedMain = function () {
     var inRange = [], allTs = [], allEntries = [], realEntries = [], sleepActs = [], daySet = {};
     var rawInRange = 0, dedupKilled = 0;
     var estFloors = 0, estFloorsByYear = {};
-    var seenByAvatar = {}, estimatedLines = 0;
+    var seenByAvatar = {}, estimatedLines = 0, unreadableLines = 0;
     var sleepFrom = range === 'day' ? bounds.start - 86400000
       : range === 'year' ? bounds.start
       : Math.max(bounds.start, now - 30 * 86400000) - 86400000;
@@ -2570,8 +2661,9 @@ window.__tdailyEmbeddedMain = function () {
     for (var si = 0; si < summaries.length; si++) {
       var s = summaries[si];
       if (s.estimated) {
-        // 待补线只有元数据：不造假消息进今日/楼层/关键词，时长按楼数估算单独计
+        // 待补/读不到线只有元数据：不造假消息进今日/楼层/关键词，时长按楼数估算单独计入累计
         estimatedLines++;
+        if (s.unreadable) unreadableLines++;
         if (!s.branchDup) {
           var ef = Math.max(0, s.totalFloors || 0);
           estFloors += ef;
@@ -2613,7 +2705,7 @@ window.__tdailyEmbeddedMain = function () {
           daySet[Math.floor((ts - tzOffsetMs) / 86400000)] = 1;
         }
         var actTs = m[6] || ts;
-        if (actTs >= sleepFrom && actTs <= sleepTo) {
+        if (!light && actTs >= sleepFrom && actTs <= sleepTo) {
           sleepActs.push({ actTs: actTs, charName: s.charName });
         }
         if (floorTs >= boundsStart && floorTs <= boundsEnd) {
@@ -2652,6 +2744,7 @@ window.__tdailyEmbeddedMain = function () {
     });
     Object.keys(byChar).forEach(function (k) {
       var c = byChar[k];
+      if (light) { c.sessions = []; c.minutes = 0; return; } // 角色页时长下面从derived同源会话填，不重复merge
       c.sessions = mergeSessions(c.msgs, gapMin); // inRange 已排序，按角色追加天然有序
       c.minutes = c.sessions.reduce(function (a, s) { return a + s.minutes; }, 0);
     });
@@ -2660,7 +2753,7 @@ window.__tdailyEmbeddedMain = function () {
 
     // 时段桶：按会话区间分钟分布
     var buckets = new Array(24).fill(0);
-    sessions.forEach(function (s) {
+    if (!light) sessions.forEach(function (s) {
       var t = s.start;
       while (t < s.end) {
         var d = new Date(t);
@@ -2677,25 +2770,32 @@ window.__tdailyEmbeddedMain = function () {
     }
     // 时间线段（按角色会话）
     var segments = [];
-    ranking.forEach(function (c) {
+    if (!light) ranking.forEach(function (c) {
       c.sessions.forEach(function (s) {
         segments.push({ start: s.start, end: s.last, minutes: s.minutes, floors: s.msgs, charName: c.name, avatar: c.avatar, label: segmentName(s.start, s.minutes) });
       });
     });
     segments.sort(function (a, b) { return a.start - b.start; });
 
+    // 关键词/题材：角色页(light)不用，跳过省切tab时间
+    var keywords = [], genres = [], bigGenres = [], genreSource = '', gachaMatched = 0;
+    if (!light) {
     // 关键词（聚合时再净化一遍：全部角色名+用户名碎片、虚词，旧缓存也干净）
-    var nameSeen = {}, allNames = [];
-    function addName(n) { if (n && !nameSeen[n]) { nameSeen[n] = 1; allNames.push(n); } }
-    Object.keys(charsByAvatar).forEach(function (av) { addName(charsByAvatar[av].name); });
-    ranking.forEach(function (c) { addName(c.name); });
-    summaries.forEach(function (s) { addName(s.charName); });
-    var c0 = ctx();
-    if (c0 && c0.name1) allNames.push(c0.name1);
-    var fragKey = allNames.length + '|' + hashStr(allNames.join('|'));
-    var kwFragSet = computeStatsInner._fragCache && computeStatsInner._fragCache.key === fragKey
-      ? computeStatsInner._fragCache.set : nameFragments(allNames);
-    computeStatsInner._fragCache = { key: fragKey, set: kwFragSet };
+    var fragKey = summaries.length + '|' + Object.keys(charsByAvatar).length + '|' + (cache.updatedAt || 0);
+    var kwFragSet;
+    if (computeStatsInner._fragCache && computeStatsInner._fragCache.key === fragKey) {
+      kwFragSet = computeStatsInner._fragCache.set;
+    } else {
+      var nameSeen = {}, allNames = [];
+      var addName = function (n) { if (n && !nameSeen[n]) { nameSeen[n] = 1; allNames.push(n); } };
+      Object.keys(charsByAvatar).forEach(function (av) { addName(charsByAvatar[av].name); });
+      ranking.forEach(function (c) { addName(c.name); });
+      summaries.forEach(function (s) { addName(s.charName); });
+      var c0 = ctx();
+      if (c0 && c0.name1) allNames.push(c0.name1);
+      kwFragSet = nameFragments(allNames);
+      computeStatsInner._fragCache = { key: fragKey, set: kwFragSet };
+    }
     var kwCounts = {}, kwByAvatar = {}, kwDocFreq = {}, kwDays = {}, kwTopCard = {}, kwCtx = {};
     var kwDocTotal = 0, kwDayTsCache = {}, kwBadCache = {}, boundsDayKey = dateKey(bounds.start);
     summaries.forEach(function (s) {
@@ -2802,6 +2902,7 @@ window.__tdailyEmbeddedMain = function () {
       if (rest > 0) genres.push({ name: '其他', pct: rest });
     }
     if (unclassified && unclassified.pct > 0) genres.push(unclassified);
+    } // end !light 关键词/题材
 
     // 连续天数 / 新认识（daySet/firstByChar 已在一遍扫描里算好）
     var streak = 0;
@@ -2915,7 +3016,7 @@ window.__tdailyEmbeddedMain = function () {
     });
     ranking.sort(function (a, b) { return b.minutes - a.minutes || b.floors - a.floors; });
     segments = [];
-    ranking.forEach(function (c) {
+    if (!light) ranking.forEach(function (c) {
       ((derivedCache.byAvatarSessions || {})[c.avatar] || []).forEach(function (x) {
         if (x.end < bounds.start || x.start > bounds.end) return;
         segments.push({ start: Math.max(x.start, bounds.start), end: x.last, minutes: Math.max(0, (Math.min(x.end, bounds.end) - Math.max(x.start, bounds.start)) / 60000), floors: x.msgs, charName: c.name, avatar: c.avatar, label: segmentName(x.start, x.minutes) });
@@ -2924,7 +3025,7 @@ window.__tdailyEmbeddedMain = function () {
     segments.sort(function (a, b) { return a.start - b.start; });
     // 时段桶与本档总时长同源（会话区间按小时切）
     buckets = new Array(24).fill(0);
-    (derivedCache.allSessions || []).forEach(function (x) {
+    if (!light) (derivedCache.allSessions || []).forEach(function (x) {
       var t2 = Math.max(x.start, bounds.start), e2 = Math.min(x.end, bounds.end);
       while (t2 < e2) {
         var dh = new Date(t2);
@@ -2958,6 +3059,7 @@ window.__tdailyEmbeddedMain = function () {
       hasData: summaries.length > 0, scannedLines: summaries.length,
       sanity: (lastFloorSanity = floorSanity(ranking, floorsTotal, rawInRange, dedupKilled)),
       pendingLines: backfillProgress().pending, // 与设置页进度同一数据源
+      unreadableLines: unreadableLines,
       estimatedLines: estimatedLines
     };
   }
@@ -3132,8 +3234,8 @@ window.__tdailyEmbeddedMain = function () {
       '.tdaily-titlecard-name{font-family:var(--tdaily-font-title);font-size:24px;font-weight:700;margin:3px 0 6px}',
       '.tdaily-titlecard-sub{font-size:13px;color:rgba(255,255,255,.9)}',
       '.tdaily-progress{margin-top:14px;background:var(--tdaily-surface);border:1px var(--tdaily-border-style) var(--tdaily-line);border-radius:var(--tdaily-radius);padding:14px 16px}',
-      '.tdaily-progress-track{height:14px;border-radius:7px;background:var(--tdaily-track);margin:10px 0;overflow:hidden}',
-      '.tdaily-progress-fill{height:14px;background:linear-gradient(90deg,var(--tdaily-accent),var(--tdaily-accent2));border-radius:7px}',
+      '.tdaily-progress-track{height:4px;border-radius:99px;background:var(--tdaily-track);margin:10px 0;overflow:hidden}',
+      '.tdaily-progress-fill{height:100%;background:linear-gradient(90deg,var(--tdaily-accent2),var(--tdaily-accent));border-radius:99px}',
       '.tdaily-theme-grid{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:14px}',
       '.tdaily-theme{border:1px solid var(--tdaily-line);background:var(--tdaily-surface);border-radius:18px;padding:12px;cursor:pointer;text-align:left;color:var(--tdaily-ink);font-family:inherit}',
       '.tdaily-theme.on{border:2px solid var(--tdaily-accent);padding:11px}',
@@ -3444,8 +3546,13 @@ window.__tdailyEmbeddedMain = function () {
       '#tdaily-modal[data-tdaily-theme="bluetears"] .tdaily-card-lab:before{content:"✦ ";color:var(--tdaily-accent2)}',
       '#tdaily-modal[data-tdaily-theme="bluetears"] .tdaily-titlecard{background:linear-gradient(115deg,#14507f,#2e7bab 55%,#e58a6d)}',
       '#tdaily-modal[data-tdaily-theme="bluetears"] .tdaily-orb{border-color:#a8cde8}',
-      '.tdaily-top-progress{position:relative;z-index:5;height:14px;border-radius:7px;background:var(--tdaily-track);overflow:hidden;margin:0 0 10px}',
-      '.tdaily-top-progress-fill{height:100%;width:100%;transform-origin:left;border-radius:3px;background:linear-gradient(90deg,var(--tdaily-accent),var(--tdaily-accent2));transition:transform .35s ease-out}',
+      '.tdaily-progress-card{margin:14px 2px 4px;padding:11px 13px 12px;background:var(--tdaily-surface);border:1px solid var(--tdaily-line);border-radius:16px;box-sizing:border-box}',
+      '.tdaily-progress-row{display:flex;justify-content:space-between;align-items:baseline;gap:12px;font-size:13px;color:var(--tdaily-sub)}',
+      '.tdaily-progress-row b{font-size:13.5px;color:var(--tdaily-ink)}',
+      '.tdaily-progress-pct{font-weight:750;color:var(--tdaily-accent);white-space:nowrap}',
+      '.tdaily-top-progress{height:4px;border-radius:99px;background:var(--tdaily-track);overflow:hidden;margin:9px 0 8px}',
+      '.tdaily-top-progress-fill{height:100%;border-radius:99px;background:linear-gradient(90deg,var(--tdaily-accent2),var(--tdaily-accent))}',
+      '.tdaily-progress-note{font-size:12.5px;line-height:1.55;color:var(--tdaily-sub)}',
       '.tdaily-podium{display:flex;align-items:flex-end;gap:10px;margin-top:14px}',
       '.tdaily-podium-col{flex:1;min-width:0;overflow:hidden;box-sizing:border-box;text-align:center;background:var(--tdaily-surface);border:1px solid var(--tdaily-line);border-radius:var(--tdaily-radius);padding:12px 6px 14px;box-shadow:var(--tdaily-shadow)}',
       '.tdaily-podium-col.first{padding-top:18px;border-color:var(--tdaily-gold);background:linear-gradient(180deg,var(--tdaily-peak-bg),var(--tdaily-surface))}',
@@ -3768,10 +3875,9 @@ window.__tdailyEmbeddedMain = function () {
       '.tdaily-kw-chip{background:var(--tdaily-chip);border:1px solid var(--tdaily-line);border-radius:999px;padding:6px 13px;font-size:14px;font-weight:650;color:var(--tdaily-ink)}',
       '.tdaily-kw-chip small{color:var(--tdaily-sub);font-weight:400;margin-left:5px;font-size:12px}',
       '.tdaily-big small{color:var(--tdaily-sub);opacity:1}',
-      '#tdaily-scan-slot{position:relative;height:5px;margin:0 18px}',
-      '#tdaily-scan-slot:empty{height:5px}',
-      '#tdaily-scan-slot .tdaily-top-progress{position:absolute;left:0;right:0;top:0;margin:0;height:5px}',
-      '.tdaily-scan-pill{position:absolute;right:0;top:9px;z-index:6;background:var(--tdaily-surface);border:1px solid var(--tdaily-line);color:var(--tdaily-sub);font-size:11.5px;border-radius:999px;padding:3px 10px;pointer-events:none;white-space:nowrap}',
+      '#tdaily-scan-slot{position:relative;margin:0 18px}',
+      '#tdaily-scan-slot:empty{margin:0}',
+      '.tdaily-scan-pill{display:inline-block;background:var(--tdaily-surface);border:1px solid var(--tdaily-line);color:var(--tdaily-sub);font-size:11.5px;border-radius:999px;padding:3px 10px;pointer-events:none;white-space:nowrap;margin-top:8px}',
       '#tdaily-scan-slot .tdaily-progress,#tdaily-scan-slot .tdaily-scan-error,#tdaily-scan-slot .tdaily-scan-mini{margin-top:10px}',
       '#tdaily-modal .tdaily-bar,#tdaily-modal .tdaily-kw span,#tdaily-modal .tdaily-titlecard,#tdaily-modal .tdaily-rank-fill,#tdaily-modal .tdaily-thread-fill,#tdaily-modal .tdaily-node{animation:none!important}',
       '.tdaily-mem-ava{width:100%;height:118px;border-radius:14px;object-fit:cover;object-position:50% 15%}',
@@ -3782,8 +3888,7 @@ window.__tdailyEmbeddedMain = function () {
       '.tdaily-topfb{width:76px;height:96px}',
       '.tdaily-ava{object-position:50% 15%}',
       /* v0.3.8 扫描槽不溢出盖正文 + 段位卡排版 + 点击反馈 */
-      '#tdaily-scan-slot{height:auto;min-height:5px}',
-      '#tdaily-scan-slot .tdaily-top-progress{position:relative;height:5px;margin:0}',
+      '#tdaily-scan-slot{height:auto;min-height:0}',
       '#tdaily-scan-slot .tdaily-progress{margin:10px 0 4px}',
       '.tdaily-orb{width:96px;height:96px;flex:none}',
       '.tdaily-orb-tier{white-space:nowrap;overflow:visible}',
@@ -4145,6 +4250,13 @@ window.__tdailyEmbeddedMain = function () {
   }
   function forceClosePanel(forced) {
     var wasOpen = ui.open || !!doc.getElementById('tdaily-overlay');
+    if (wasOpen) { // 关面板强制存快照，下次点开秒显上次数据不归零
+      try {
+        var bodySnap = doc.getElementById('tdaily-body');
+        if (bodySnap && bodySnap._lastPageHtml && ui.page === 'overview' && !ui.detail) saveOpenSnapshot(bodySnap._lastPageHtml, true);
+        saveSnapshot();
+      } catch (e) {}
+    }
     if (scanState.running && !scanState.backfill) {
       try { scanState.stop = true; scanState.stopReason = 'close'; } catch (e) {} // 常规扫描停，后台补全继续（绝不连带暂停）
     }
@@ -5609,13 +5721,13 @@ window.__tdailyEmbeddedMain = function () {
         }).join('') + '</div>'
       : '<div class="tdaily-tier-avas-lab">最近陪你的角色</div><p class="tdaily-sub" style="margin:4px 0 0">还没聊过，去抽一张卡开聊吧。</p>';
     return '<div class="tdaily-card" id="tdaily-tier-card"><div class="tdaily-tier-flex">' + orbHtml(st) +
-      '<div style="flex:1;min-width:0"><div class="tdaily-card-lab">酒馆段位 · 累计陪伴 ' + fmtDur(st.allMinutes) + (st.pendingLines ? '（实算 ' + fmtDur(st.realMinutes) + ' + 待补估算 ' + fmtDur(st.estMinutes) + '）' : '（全部实算）') + '</div>' +
+      '<div style="flex:1;min-width:0"><div class="tdaily-card-lab">酒馆段位 · 累计陪伴 ' + fmtDur(st.allMinutes) + ((st.pendingLines || st.unreadableLines) ? '（实算 ' + fmtDur(st.realMinutes) + ' + 估算 ' + fmtDur(st.estMinutes) + '）' : '（全部实算）') + '</div>' +
       '<div class="tdaily-topname">' + esc(st.rankTier.name) + '</div>' +
       '<div class="tdaily-rank-track"><div class="tdaily-rank-fill first" style="width:' + Math.max(3, Math.round(st.rankTier.progress * 100)) + '%"></div></div>' +
       (st.durationAnomaly ? '<p class="tdaily-sub" style="color:var(--tdaily-accent);font-weight:650">这次扫出的累计（' + fmtDur(st.durationAnomaly.rawMinutes) + '）比上次完整记录（' + fmtDur(st.durationAnomaly.snapMinutes) + '）少了一截，先按上次完整记录显示，没有覆盖。等自动重扫补完会自己核对；一直不对就去设置点「重新计算」。</p>' : '') +
       '<p class="tdaily-sub tdaily-tier-next">' + (st.rankTier.next
         ? '距「' + esc(st.rankTier.next) + '」还差 ' + fmtDur(st.rankTier.remainMin)
-        : '已经是最高段位了') + (st.pendingLines ? '。还有 ' + st.pendingLines + ' 条线待补全，空闲时后台慢慢补，补完数字更准' : '') + '。</p></div></div>' +
+        : '已经是最高段位了') + (st.pendingLines ? '。还有 ' + st.pendingLines + ' 条线补全中，补完自动合并' : (st.unreadableLines ? '。' + st.unreadableLines + ' 条线读不到，已按估算计' : '')) + '。</p></div></div>' +
       recentHtml + tierLadderHtml(st) + '</div>';
   }
   function coverHtml(st) {
@@ -5660,7 +5772,7 @@ window.__tdailyEmbeddedMain = function () {
         ? (st.pendingLines
           ? ' · 已扫实算 ' + fmtDur(st.rangeRealMinutes) + ' + 待补估算 ' + fmtDur(st.rangeEstMinutes) + '（' + st.pendingLines + ' 条线后台补全中，补完合并；累计 ' + fmtDur(st.allMinutes) + ' = 实算 ' + fmtDur(st.realMinutes) + ' + 估算 ' + fmtDur(st.estMinutes) + '）'
           : ' · 全部已扫实算')
-        : (st.pendingLines ? ' · 还有 ' + st.pendingLines + ' 条线待补全，估算未计入本档，补完合并' : '')) + '</div>' +
+        : (st.pendingLines ? ' · 还有 ' + st.pendingLines + ' 条线补全中，今日先按已读到的算，补完自动合并' : (st.unreadableLines ? ' · ' + st.unreadableLines + ' 条线读不到，今日先按已读到的算，累计已含估算' : ''))) + '</div>' +
       '<div class="tdaily-stack">' + stack + '<span class="tdaily-sub">' + st.ranking.length + ' 位角色陪你' +
       (top ? ' · 今日最常陪你的是 ' + esc(top.name) : '') + '</span></div>' +
       renderBoardEntry() + tierCardHtml(st) + titleCardHtml(st) +
@@ -6018,7 +6130,7 @@ window.__tdailyEmbeddedMain = function () {
       rankSegHtml() +
       (scanState.running
         ? '<p class="tdaily-sub" id="tdaily-rank-scanning" style="margin-top:10px">扫描中，数据还不全，排行先按已扫到的算，扫完会自动更新。</p>'
-        : (st.pendingLines ? '<p class="tdaily-sub" style="margin-top:10px">还有 ' + st.pendingLines + ' 条线待补全，楼层和时长先按已扫到的算，补完会自动更新；关掉面板也会后台补。</p>' : '')) +
+        : (st.pendingLines ? '<p class="tdaily-sub" style="margin-top:10px">还有 ' + st.pendingLines + ' 条线补全中，楼层和时长先按已读到的算，补完自动合并；关掉面板也会后台补。</p>' : (st.unreadableLines ? '<p class="tdaily-sub" style="margin-top:10px">' + st.unreadableLines + ' 条线读不到已跳过，累计按估算计。</p>' : ''))) +
       (rows ? rows + moreBtn : '<div class="tdaily-board-state">' + emptyArt() +
         '<div class="tdaily-board-state-title">' + L + '还没有排行</div>' +
         '<p>这段时间还没聊过，换个周期看看，或者去开一条新线。</p></div>');
@@ -6050,7 +6162,7 @@ window.__tdailyEmbeddedMain = function () {
           ? (st.pendingLines
             ? ' · 已扫实算 ' + fmtDur(st.rangeRealMinutes) + ' + 待补估算 ' + fmtDur(st.rangeEstMinutes) + '（' + st.pendingLines + ' 条线后台补全中，补完合并；累计 ' + fmtDur(st.allMinutes) + ' = 实算 ' + fmtDur(st.realMinutes) + ' + 估算 ' + fmtDur(st.estMinutes) + '）'
             : ' · 全部已扫实算')
-          : (st.pendingLines ? ' · 还有 ' + st.pendingLines + ' 条线待补全，估算未计入本档，补完合并' : '')) + '</div>' +
+          : (st.pendingLines ? ' · 还有 ' + st.pendingLines + ' 条线补全中，今日先按已读到的算，补完自动合并' : (st.unreadableLines ? ' · ' + st.unreadableLines + ' 条线读不到，今日先按已读到的算，累计已含估算' : ''))) + '</div>' +
         '<div class="tdaily-stack">' + stack + '<span class="tdaily-sub">' + st.ranking.length + ' 位角色陪你' +
         (top ? ' · ' + L + '最常陪你的是 ' + esc(top.name) : '') + '</span></div>' +
         '<div class="tdaily-rows">' +
@@ -6109,7 +6221,7 @@ window.__tdailyEmbeddedMain = function () {
       group('hd', '图片高清', settings.hdImages !== false ? '已打开' : '已关闭',
         row('酒馆图片高清', '把整个酒馆里糊的缩略图换成原图，聊天头像、角色大图、背景图都清楚，不用再装高清插件。小列表头像保持原样省内存；卡很多、手机吃紧可以关掉，关掉立即恢复',
           switchBtn('hd-toggle', settings.hdImages !== false, '酒馆图片高清开关'))) +
-      group('scan', '统计与扫描', bp.pending ? '还差 ' + bp.pending + ' 条待补' : '已补全',
+      group('scan', '统计与扫描', bp.pending ? '还差 ' + bp.pending + ' 条待补' : (bp.unreadable ? '已补全结束 · ' + bp.unreadable + ' 条读不到估算' : '已全部补全'),
         row('多久没聊算一段结束', '影响陪伴时长估算，默认 60 分钟',
           segCtl('gap', [[30, '30分'], [60, '60分'], [90, '90分']], settings.gapMin)) +
         row('沉睡线提醒', '多久没碰的线算沉睡',
@@ -6122,7 +6234,7 @@ window.__tdailyEmbeddedMain = function () {
         '<div class="tdaily-set-desc" id="tdaily-backfill-text">' + esc(backfillText(bp)) + '</div>' +
         '<div class="tdaily-progress-track"><div class="tdaily-progress-fill" id="tdaily-backfill-bar" style="width:' + bpPct + '%"></div></div>' +
         '<div class="tdaily-set-desc"><span id="tdaily-backfill-pct">' + bpPct + '%</span> · 还差 <span id="tdaily-backfill-pending">' + bp.pending + '</span> 条' +
-        (bp.stuck ? '（' + bp.stuck + ' 条连续读失败先跳过）' : '') +
+        (bp.stuck ? '（' + bp.stuck + ' 条读失败，约 ' + bp.retrySec + ' 秒后自动重试）' : '') + (bp.unreadable ? '（' + bp.unreadable + ' 条读不到已跳过估算）' : '') +
         ' <button class="tdaily-btn" data-tdaily-action="scan-retry" style="padding:2px 12px">继续补全</button></div>' +
         '<div class="tdaily-set-desc" id="tdaily-backfill-status">' + esc(backfillStatusText(bp)) + '</div>' +
         '<div class="tdaily-set-lab" style="margin-top:8px">最近补全记录</div>' +
@@ -6408,9 +6520,9 @@ window.__tdailyEmbeddedMain = function () {
           else if (ui.reviewRange === 'year') { setRenderRange('year', ui.reviewYear); st = computeStats('year', Date.now(), ui.reviewYear); }
           else { setRenderRange(ui.reviewRange, curY); st = computeStats(ui.reviewRange); }
         } else if (ui.page === 'rank') {
-          if (ui.rankRange === 'all') { setRenderRange('year', 'all'); st = computeStats('year', Date.now(), 'all'); }
-          else if (ui.rankRange === 'year') { setRenderRange('year', curY); st = computeStats('year', Date.now(), curY); }
-          else { setRenderRange(ui.rankRange, curY); st = computeStats(ui.rankRange); }
+          if (ui.rankRange === 'all') { setRenderRange('year', 'all'); st = computeStats('year', Date.now(), 'all', true); }
+          else if (ui.rankRange === 'year') { setRenderRange('year', curY); st = computeStats('year', Date.now(), curY, true); }
+          else { setRenderRange(ui.rankRange, curY); st = computeStats(ui.rankRange, Date.now(), undefined, true); }
         } else {
           setRenderRange('day', curY); st = computeStats('day');
         }
@@ -6486,10 +6598,30 @@ window.__tdailyEmbeddedMain = function () {
     if (pct < 0) return '正在找最近聊过的卡，找到就显示进度';
     return '本次扫描已处理 ' + Math.min(scanProcessed(), scanState.found) + '/' + scanState.found + ' 条线 · ' + pct + '%（补全总线数看设置页）';
   }
-  function topProgressHtml() {
-    if (!scanState.running && !backfillProgress().pending) return '';
-    var pct = Math.max(0, scanPct());
-    return '<div class="tdaily-top-progress' + (scanPct() < 0 ? ' tdaily-scan-indeterminate' : '') + '" id="tdaily-top-progress"><div class="tdaily-top-progress-fill tdaily-progress-fill" id="tdaily-top-progress-fill" style="width:' + pct + '%"></div></div>';
+  // 顶部进度卡【只认 backfillProgress done/total】：本批scanPct每批/重开从0走是进度往回退根源，绝不再用
+  function progressCardNote(bp) {
+    if (bp.pending) {
+      return '还差 ' + bp.pending + ' 条' + fmtEta(bp.etaSec) +
+        (bp.stuck ? ' · ' + bp.stuck + ' 条读失败，约 ' + bp.retrySec + ' 秒后自动重试' : '') +
+        (bp.newLines ? ' · 新发现 ' + bp.newLines + ' 条线' : '') +
+        ' · 今日时长先按已读到的算，不等补完才显示';
+    }
+    if (scanState.running && !scanState.backfill) return '先看上次完整数据，当前聊天在后台更新，好了数字直接变准';
+    return bp.unreadable
+      ? '补全结束了，' + bp.unreadable + ' 条读不到已跳过并按估算计，其余全量合并'
+      : '全部读完了，时长已按全量合并';
+  }
+  function topProgressHtml(bpOpt) {
+    var bp = bpOpt || backfillProgress();
+    if (!bp.total) return '';
+    var title = bp.pending ? '补全 ' + bp.done + '/' + bp.total + ' 条线'
+      : (scanState.running && !scanState.backfill ? '后台更新中 · 上次数据秒显'
+        : '已全部补全 ' + bp.done + '/' + bp.total + ' 条线');
+    return '<div class="tdaily-progress-card" id="tdaily-backfill-progress" aria-label="补全进度">' +
+      '<div class="tdaily-progress-row"><b id="tdaily-backfill-title">' + esc(title) + '</b>' +
+      '<span class="tdaily-progress-pct" id="tdaily-progress-pct">' + bp.pct + '%</span></div>' +
+      '<div class="tdaily-top-progress" id="tdaily-top-progress"><div class="tdaily-top-progress-fill" id="tdaily-backfill-top-bar" style="width:' + bp.pct + '%"></div></div>' +
+      '<div class="tdaily-progress-note" id="tdaily-progress-note">' + esc(progressCardNote(bp)) + '</div></div>';
   }
   var lastScanUiAt = 0;
   function updateScanUi(force) {
@@ -6498,9 +6630,7 @@ window.__tdailyEmbeddedMain = function () {
     if (!force && scanState.running && nowUi - lastScanUiAt < 1000) return; // 最多1秒刷一次
     lastScanUiAt = nowUi;
     perfState.scanUiUpdates = (perfState.scanUiUpdates || 0) + 1;
-    var pct = Math.max(0, scanPct());
-    var fill = doc.getElementById('tdaily-top-progress-fill');
-    if (fill) fill.style.transform = 'scaleX(' + (pct / 100) + ')';
+    var pct = Math.max(0, scanPct()); // 只给首次扫描大卡用；顶部条下面只认bp.pct
     var pctEl = doc.getElementById('tdaily-scan-pct');
     if (pctEl) pctEl.textContent = scanPct() >= 0 ? pct + '%' : '…';
     var txtEl = doc.getElementById('tdaily-scan-text');
@@ -6529,15 +6659,21 @@ window.__tdailyEmbeddedMain = function () {
     if (bpDiagEl) bpDiagEl.textContent = backfillText(bp);
     var bpLogEl = doc.getElementById('tdaily-backfill-log');
     if (bpLogEl && bfLogLines.length) bpLogEl.textContent = bfLogLines.slice(-8).join('\n');
-    var bpMini = doc.getElementById('tdaily-backfill-progress');
-    if (bpMini) bpMini.textContent = '补全 ' + bp.done + '/' + bp.total + ' · ' + bpPct + '%' + fmtEta(bp.etaSec) + (bp.ratePerMin ? ' · 约 ' + bp.ratePerMin + ' 条/分钟' : '') + (bp.stuck ? ' · ' + bp.stuck + ' 条读失败先跳过' : '');
-    var bpTopBar = doc.getElementById('tdaily-backfill-top-bar'); if (bpTopBar) bpTopBar.style.width = bpPct + '%';
+    var bpTopBar = doc.getElementById('tdaily-backfill-top-bar');
+    if (bpTopBar) bpTopBar.style.width = bpPct + '%'; // 只用width，不叠transform双重缩放
+    var bpTitle = doc.getElementById('tdaily-backfill-title');
+    if (bpTitle) bpTitle.textContent = bp.pending ? '补全 ' + bp.done + '/' + bp.total + ' 条线'
+      : (scanState.running && !scanState.backfill ? '后台更新中 · 上次数据秒显' : '已全部补全 ' + bp.done + '/' + bp.total + ' 条线');
+    var bpTopPct = doc.getElementById('tdaily-progress-pct');
+    if (bpTopPct) bpTopPct.textContent = bpPct + '%';
+    var bpNote = doc.getElementById('tdaily-progress-note');
+    if (bpNote) bpNote.textContent = progressCardNote(bp);
   }
   function backfillText(bp) {
-    return '已补全 ' + bp.done + '/' + bp.total + ' 条线（全部线口径，' + bp.pct + '%）' +
-      (bp.pending ? '，还差 ' + bp.pending + ' 条' + fmtEta(bp.etaSec) + '，开着面板也补、关掉面板也补；没补完前累计含估算' +
-        (bp.stuck ? '；其中 ' + bp.stuck + ' 条连续读失败先跳过，点继续补全再试' : '')
-        : '，全部补完了，时长是全量算的');
+    return (bp.pending ? '补全 ' : '已全部补全 ') + bp.done + '/' + bp.total + ' 条线（' + bp.pct + '%）' +
+      (bp.pending ? '，还差 ' + bp.pending + ' 条' + fmtEta(bp.etaSec) + '，开着面板也补、关掉面板也补；今日先按已读到的算，累计含估算' +
+        (bp.stuck ? '；其中 ' + bp.stuck + ' 条读失败，约 ' + bp.retrySec + ' 秒后自动重试' : '')
+        : (bp.unreadable ? '，其中 ' + bp.unreadable + ' 条读不到已跳过并按估算计，其余全量合并' : '，全部读完了，时长已按全量合并'));
   }
   function backfillStatusText(bp) {
     var t = '状态：' + bp.status;
@@ -6549,27 +6685,25 @@ window.__tdailyEmbeddedMain = function () {
   function scanProgressHtml() {
     var bp = backfillProgress();
     var backfillLine = bp.pending
-      ? '<div class="tdaily-sub" id="tdaily-backfill-progress">还有 ' + bp.pending + ' 条旧线在后台慢慢补，补完数据自动更新，先看已有数据就行。</div>'
+      ? '<div class="tdaily-sub">还有 ' + bp.pending + ' 条线补全中，先看已有数据就行。</div>'
       : '';
     if (scanState.error) {
       if (hasUsableData() || (scanState.silent && !scanState.showCard)) {
-        return '<div class="tdaily-scan-mini" id="tdaily-scan-mini"><span id="tdaily-scan-text">' + esc(scanState.error) + '</span>' +
+        return topProgressHtml(bp) + '<div class="tdaily-scan-mini" id="tdaily-scan-mini"><span id="tdaily-scan-text">' + esc(scanState.error) + '</span>' +
           '<button data-tdaily-action="scan-retry">重试</button></div>';
       }
       return '<div class="tdaily-scan-error" id="tdaily-scan-error"><div id="tdaily-scan-text">' + esc(scanState.error) + '</div>' +
         backfillLine + '<button class="tdaily-btn tdaily-btn-primary" data-tdaily-action="scan-retry" style="margin-top:8px">重试更新</button></div>';
     }
-    if (!scanState.running) return bp.pending ? topProgressHtml() +
-      '<span class="tdaily-scan-pill" id="tdaily-backfill-progress"><span id="tdaily-backfill-top-bar" style="display:none"></span>后台补全 ' + bp.done + '/' + bp.total + ' · ' + bp.pct + '%</span>' : '';
+    if (!scanState.running) return topProgressHtml(bp); // 补全中/已结束都同一张小卡，数字条宽同源
     if (hasUsableData() || scanState.silent || !scanState.showCard ||
         (scanState.found > 0 && scanProcessed() >= scanState.found)) {
-      // 有数据/增量检查/已全处理完：只顶部细条+小药丸，绝不大卡盖正文
-      return topProgressHtml() + '<span class="tdaily-scan-pill" id="tdaily-scan-count">' + esc(scanCountText()) + '</span>';
+      return topProgressHtml(bp); // 增量扫描也只显补全小卡，不另走一套会倒退的本批进度
     }
     var pct = Math.max(0, scanPct());
     var circ = 2 * Math.PI * 26;
     var off = circ * (1 - pct / 100);
-    return topProgressHtml() + '<div class="tdaily-progress"><div class="tdaily-ring-wrap">' +
+    return topProgressHtml(bp) + '<div class="tdaily-progress"><div class="tdaily-ring-wrap">' +
       '<span style="position:relative;width:64px;height:64px;flex:none">' +
       '<svg class="tdaily-ring" width="64" height="64" viewBox="0 0 64 64">' +
       '<circle class="tdaily-ring-bg" cx="32" cy="32" r="26"></circle>' +
@@ -6889,28 +7023,29 @@ window.__tdailyEmbeddedMain = function () {
       // 绝不误判成第一次扫描出大卡。缓存读完再正式渲染。
       if (bodyEl) bodyEl.innerHTML = snapHtml
         ? '<div class="tdaily-page-anim">' + snapHtml + '</div>'
-        : '<div class="tdaily-empty"><div class="tdaily-h1">正在打开你的日报…</div><p>马上就好。</p></div>';
+        : '<div class="tdaily-empty"><div class="tdaily-h1">正在打开你的日报…</div><p id="tdaily-open-loading">先显示上次数据，马上就好。</p></div>';
       bindCharDetailClicks(doc.getElementById('tdaily-body') || doc);
       updateScanSlot(); syncNav();
-      var openedAt = Date.now();
       cacheReady.then(function () {
         if (destroyed || !ui.open) return;
+        includeCurrentChat(); // 当前聊天先纳入，今日数字打开就是准的
         renderBody(); syncNav();
-        if (!hasUsableData() || hasStaleSummaries()) maybeScan({}); // 没数据首次扫；旧楼层缓存打开就自动纠正
+        scheduleIdleBackfill(400);
+        setTimeout(function () { if (!destroyed && ui.open) maybeScan({ open: true }); }, hasUsableData() ? 120 : 30);
       });
-      setTimeout(function () { // 缓存读太久也别一直等
-        if (!destroyed && ui.open && !cacheReadySettled && Date.now() - openedAt >= 3000) renderBody();
+      setTimeout(function () { // 缓存读太久也绝不用空数据渲染归零，只更新等待文案
+        if (destroyed || !ui.open || cacheReadySettled) return;
+        var loadEl = doc.getElementById('tdaily-open-loading');
+        if (loadEl) loadEl.textContent = '缓存读得有点慢，先别关，读完自动显示上次数据；右上角 × 随时能关。';
       }, 3100);
       return;
     }
+    includeCurrentChat();
     renderBody();
     syncNav();
-    scheduleIdleBackfill(400); // 开面板也继续补（低并发只刷进度条），不再死活不变
-    // 流畅优先：面板开着时后台扫描暂停；但没数据、旧楼层缓存、全是7楼异常
-    // 必须打开就自动纠正（以前有数据就不扫，旧楼数一直留着是7楼持久根源）
-    if (!hasUsableData() || hasStaleSummaries() || (lastFloorSanity && lastFloorSanity.anomaly)) {
-      setTimeout(function () { if (!destroyed && ui.open) maybeScan({}); }, 30);
-    }
+    scheduleIdleBackfill(400); // 开面板也继续补
+    // 首屏先秒显，延迟120ms静默增量扫描（90秒节流在maybeScan），扫完finishScan只重渲染一次
+    setTimeout(function () { if (!destroyed && ui.open) maybeScan({ open: true }); }, hasUsableData() ? 120 : 30);
   }
   function closePanel() { forceClosePanel(); }
   function maybeScan(opts) {
@@ -6926,23 +7061,19 @@ window.__tdailyEmbeddedMain = function () {
         else { hostWin.localStorage.setItem(aKey, '1'); log('检测到多角色楼数异常相同（疑似旧指纹误杀），自动重扫纠正'); }
       } catch (e) {}
     }
-    var needScan = opts.force || stale || anomaly || !cache.updatedAt || Date.now() - scanState.lastRun > 5 * 60 * 1000;
+    var needScan = opts.force || stale || anomaly || !cache.updatedAt || Date.now() - scanState.lastRun > (opts.open ? 90 * 1000 : 5 * 60 * 1000);
     if (!needScan || scanState.running) return;
     var hasCache = hasUsableData();
     var silent = hasCache;
     var lastRender = 0;
     scanAll(function () {
-      if (!ui.open) return;
+      if (!ui.open || !scanState.running) return; // 结束时finishScan统一重渲染一次
       var now = Date.now();
-      if (scanState.running) {
-        // 扫描中只刷进度条/数字，不整页重算重渲染（卡顿主因之一）
-        if (doc.getElementById('tdaily-top-progress') || doc.getElementById('tdaily-scan-text')) { updateScanUi(); return; }
-        if (now - lastRender < 1500) return;
-      }
+      if (doc.getElementById('tdaily-top-progress') || doc.getElementById('tdaily-scan-text')) { updateScanUi(); return; }
+      if (now - lastRender < 1500) return;
       lastRender = now;
       renderBody();
     }, { silent: silent, showCard: !hasCache });
-    renderBody(); // 先显示缓存数据，后台增量更新
   }
   function onPanelClick(e, btnOverride) {
     ui._forceRender = true; // 用户操作引起的重渲染不受输入保护拦截
@@ -7613,7 +7744,7 @@ window.__tdailyEmbeddedMain = function () {
         bar.id = 'tdaily-update-progress';
         bar.setAttribute('data-no-capture', '1');
         bar.style.cssText = 'position:fixed;left:12px;right:12px;top:68px;z-index:2147483645;pointer-events:none;background:#fff8fb;color:#5b2438;border:1px solid #efc3d4;border-radius:14px;padding:12px 16px;font-size:14px;box-shadow:0 6px 24px rgba(0,0,0,.12)';
-        bar.innerHTML = '<div style="display:flex;align-items:center;gap:10px"><div id="tdaily-update-progress-text" style="flex:1;min-width:0;font-size:17px;font-weight:800"></div><button id="tdaily-update-cancel" style="pointer-events:auto;flex:none;min-height:36px;padding:6px 14px;border-radius:999px;border:1px solid #d98aae;background:#fff;color:#8a2f52;font-size:13px">取消</button></div><div style="height:14px;border-radius:99px;background:#f3dce6;margin-top:10px;overflow:hidden"><div id="tdaily-update-progress-fill" style="height:100%;width:0%;border-radius:99px;background:linear-gradient(90deg,#c95d8d,#e58ab0);transition:width .3s"></div></div>';
+        bar.innerHTML = '<div style="display:flex;align-items:center;gap:10px"><div id="tdaily-update-progress-text" style="flex:1;min-width:0;font-size:17px;font-weight:800"></div><button id="tdaily-update-cancel" style="pointer-events:auto;flex:none;min-height:36px;padding:6px 14px;border-radius:999px;border:1px solid #d98aae;background:#fff;color:#8a2f52;font-size:13px">取消</button></div><div style="height:4px;border-radius:99px;background:#f3dce6;margin-top:10px;overflow:hidden"><div id="tdaily-update-progress-fill" style="height:100%;width:0%;border-radius:99px;background:linear-gradient(90deg,#c95d8d,#e58ab0);transition:width .3s"></div></div>';
         var cancelBtn = bar.querySelector('#tdaily-update-cancel');
         if (cancelBtn) cancelBtn.addEventListener('click', function (ev) { ev.preventDefault(); ev.stopPropagation(); cancelUpdate(); });
         (doc.documentElement || doc.body).appendChild(bar);
@@ -8069,7 +8200,7 @@ window.__tdailyEmbeddedMain = function () {
       checkUpdate: checkUpdate, doUpdate: doUpdate, cancelUpdate: cancelUpdate, fetchRemoteVersion: fetchRemoteVersion, persistMainCache: persistMainCache, loadMainCache: loadMainCache, loadMainCachePrev: loadMainCachePrev, clearMainCacheSlots: clearMainCacheSlots, validateRemoteCode: validateRemoteCode, smokeTestRemote: smokeTestRemote, switchToRemoteCode: switchToRemoteCode, hotSwitchToRemote: hotSwitchToRemote, showUpdateProgress: showUpdateProgress, checkPanelCollapse: checkPanelCollapse, ensureEntry: ensureEntry, openPanel: openPanel, raisePanel: raisePanel, selfHealMainCache: selfHealMainCache, getMainCacheInfo: function () { return mainCacheInfo; }, cleanText: cleanText, stripStatusBlocks: stripStatusBlocks, renderSettings: renderSettings, getUi: function () { return ui; }, motionAllowed: motionAllowed, themeCss: themeCss,
       parseListResponse: parseListResponse, parseChatResponse: parseChatResponse, itemFileName: itemFileName,
       itemFingerprint: itemFingerprint, scanRecent: scanRecent, includeCurrentChat: includeCurrentChat,
-      actionablePendingCount: actionablePendingCount, getLog: function () { return logLines.slice(); }, getBackfillLog: function () { return bfLogLines.slice(); }, summaryDone: summaryDone, pruneDonePending: pruneDonePending, dedupeCacheKeys: dedupeCacheKeys, canonicalChatKey: canonicalChatKey, deferJob: deferJob, backfillText: backfillText, backfillStatusText: backfillStatusText,
+      actionablePendingCount: actionablePendingCount, isPermanentReadError: isPermanentReadError, markUnreadable: markUnreadable, pendingRetryWaitMs: pendingRetryWaitMs, topProgressHtml: topProgressHtml, progressCardNote: progressCardNote, getLog: function () { return logLines.slice(); }, getBackfillLog: function () { return bfLogLines.slice(); }, summaryDone: summaryDone, pruneDonePending: pruneDonePending, dedupeCacheKeys: dedupeCacheKeys, canonicalChatKey: canonicalChatKey, deferJob: deferJob, backfillText: backfillText, backfillStatusText: backfillStatusText,
       estimateGenres: estimateGenres, gachaTagsFor: gachaTagsFor, gachaInfoFor: gachaInfoFor,
       normalizeModel: normalizeModel, extractModel: extractModel, extractModelDetail: extractModelDetail, cleanModelName: cleanModelName, computeSleep: computeSleep, computeModels: computeModels,
       parseListResponse2: parseListResponse, computeRankTier: computeRankTier, encodePk: encodePk, decodePk: decodePk, pkLeaderboard: pkLeaderboard, pkReportPayload: pkReportPayload, renderPkBoardRows: renderPkBoardRows, renderMemory: renderMemory, tierLadderHtml: tierLadderHtml, renderPk: renderPk, recalculateAllTimes: recalculateAllTimes, backupStatsCache: backupStatsCache, restoreStatsBackup: restoreStatsBackup, loadStatsBackup: loadStatsBackup, isStatsCollapse: isStatsCollapse, mergeCacheData: mergeCacheData, getRecalcState: function () { return recalcState; }, kwWeight: kwWeight, renamePk: renamePk, addPkAlias: addPkAlias, playerFp: playerFp, renderBoardPage: renderBoardPage, consentCardHtml: consentCardHtml, pkJoined: pkJoined, joinPk: joinPk, exitPk: exitPk, removePkRow: removePkRow, openCharDetail: openCharDetail, closeCharDetail: closeCharDetail, goChatWithChar: goChatWithChar, currentCharIdx: currentCharIdx, boardAvatar: boardAvatar, avatarImg: avatarImg, hdOriginalUrl: hdOriginalUrl, hdShouldSwap: hdShouldSwap, hdSwap: hdSwap, hdRestore: hdRestore, hdSetEnabled: hdSetEnabled, hdScanRoot: hdScanRoot, getHdState: function () { return { observing: !!hdObserver, swapped: hdSwapped, queued: hdQueue.length }; }, THEMES: THEMES, migrateTheme: migrateTheme, THEME_MIGRATE: THEME_MIGRATE, renderBoardEntry: renderBoardEntry, renderReview: renderReview, renderRank: renderRank, renderOverview: renderOverview, scanCountText: scanCountText, scanPct: scanPct, scanProcessed: scanProcessed, updateScanUi: updateScanUi, loadSnapshot: loadSnapshot, saveSnapshot: saveSnapshot, freezeStats: freezeStats, unfreezeStats: unfreezeStats, getFrozenStats: function () { return frozenStats; }, persistBoardCache: persistBoardCache, restoreBoardCache: restoreBoardCache, hdInOwnPanel: hdInOwnPanel, charKeywords: charKeywords, posterImgs: posterImgs, loadOpenSnapshot: loadOpenSnapshot, saveOpenSnapshot: saveOpenSnapshot, preserveImgs: preserveImgs, updateScanSlot: updateScanSlot, DEFAULT_PK_SERVER: DEFAULT_PK_SERVER, loadPk: loadPk, backupIdentity: backupIdentity, restoreIdentity: restoreIdentity, applyIdentity: applyIdentity, identitySnapshot: identitySnapshot, reportPkAuto: reportPkAuto, fetchPkBoard: fetchPkBoard, manualRefreshBoard: manualRefreshBoard, getPkAutoState: function () { return pkAutoState; }, resetPkAutoThrottle: resetPkAutoThrottle, shapeFingerprint: shapeFingerprint, availableYears: availableYears, rangeBounds: rangeBounds,
@@ -8093,7 +8224,7 @@ window.__tdailyEmbeddedMain = function () {
 })();
 
 };
-/* 酒馆日报加载头 v0.6.7：镜像同步切换 + IndexedDB 异步切换。
+/* 酒馆日报加载头 v0.6.8：镜像同步切换 + IndexedDB 异步切换。
  * 防事故规矩：
  * - 本体入口先同步注入，绝不等 IndexedDB（v0.4.8 异步等 IDB 毒入口教训）。
  * - localStorage 镜像比本体新就同步跑镜像版；镜像没存上（配额）只存了 IndexedDB 时，
@@ -8102,7 +8233,7 @@ window.__tdailyEmbeddedMain = function () {
  * - 缓存 eval 报错/没注册入口/版本对不上：清缓存+记失败，立刻回本体（入口不丢）。
  * - 同一缓存版打开失败计数>=2（塌陷/打不开）：清缓存回本体，绝不反复毒入口。 */
 (function () {
-  var EMBEDDED = '0.6.7';
+  var EMBEDDED = '0.6.8';
   var hostWin = window;
   try { if (window.parent && window.parent !== window && window.parent.document) hostWin = window.parent; } catch (e) {}
   hostWin.__tdailyEmbeddedVersion = EMBEDDED;
